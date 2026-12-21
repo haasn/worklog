@@ -4,7 +4,10 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-SOURCES = {}
+from .importers.activitywatch import ActivityWatch
+from .importers.jsonl import JsonLines
+
+SOURCES = {'jsonl': JsonLines, 'activitywatch': ActivityWatch}
 
 
 def xdg(name: str, default: str) -> Path:
