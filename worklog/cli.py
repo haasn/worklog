@@ -1,0 +1,87 @@
+import argparse
+import json
+import sys
+from contextlib import nullcontext
+from datetime import UTC, date, datetime
+
+from .config import SOURCES, Config
+from .journal import Journal, events
+from .runner import locked, read_state, run
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(prog='worklog', description='Local activity journal')
+    commands = parser.add_subparsers(dest='command', required=True)
+    poll = commands.add_parser('import', help='poll one or all enabled sources')
+    poll.add_argument('source', nargs='?', choices=sorted(SOURCES))
+    poll.add_argument('--dry-run', action='store_true', help='preview counts without writing')
+    show = commands.add_parser('events', help='list observations across machines')
+    show.add_argument('--date', type=date.fromisoformat, help='UTC start date (YYYY-MM-DD)')
+    show.add_argument('--source', help='event source namespace')
+    status = commands.add_parser('status', help='show local importer health')
+    sources = commands.add_parser('sources', help='list registered importers')
+    for sub in (poll, show, status, sources):
+        sub.add_argument('--json', action='store_true', help='emit JSON Lines')
+    return parser.parse_args(argv)
+
+
+def execute(args, config):
+    def output(record, text):
+        print(json.dumps(record) if args.json else text)
+
+    root = config.root / 'activity'
+    if args.command == 'events':
+        for event in events(root, args.date.isoformat() if args.date else None):
+            if args.source and event['source'] != args.source:
+                continue
+            label = ' '.join(event[k] for k in ('ts', 'machine', 'source', 'type', 'project', 'branch') if k in event)
+            if 'project' not in event and 'cwd' in event.get('data', {}):
+                label += f" {event['data']['cwd']}"
+            if 'duration' in event:
+                label += f" {event['duration']}s"
+            output(event, label)
+        return 0
+    if args.command == 'sources':
+        for name in sorted(SOURCES):
+            enabled = name in config.enabled
+            output({'name': name, 'enabled': enabled}, f'{name}: {"enabled" if enabled else "disabled"}')
+        return 0
+    if args.command == 'status':
+        for name in config.enabled:
+            state = read_state(config.root / 'state' / f'{name}.json')
+            state.pop('cursor', None)
+            if 'checkpoint' in state:
+                age = datetime.now(UTC) - datetime.fromisoformat(state['checkpoint'])
+                state['age_seconds'] = int(age.total_seconds())
+            summary = ' '.join(f'{key}={value}' for key, value in state.items())
+            output({'name': name, **state}, f'{name}: {summary or "never polled"}')
+        return 0
+
+    if args.source and args.source not in config.enabled:
+        raise ValueError(f'{args.source} is not enabled')
+    if not config.enabled:
+        raise ValueError('no importers enabled; configure [importers.NAME] in config.toml')
+    failed = False
+    journal = Journal(root, config.machine, args.dry_run)
+    with nullcontext() if args.dry_run else locked(config.root):
+        for name in [args.source] if args.source else config.enabled:
+            try:
+                counts = run(config, name, journal)
+            except Exception as exc:
+                print(f'{name}: {exc}', file=sys.stderr)
+                failed = True
+                continue
+            stats = {key: counts[key] for key in ('new', 'updated', 'duplicate')}
+            summary = ', '.join(f'{value} {key}' for key, value in stats.items())
+            prefix = 'preview ' if args.dry_run else ''
+            output({'name': name, 'dry_run': args.dry_run, **stats}, f'{prefix}{name}: {summary}')
+    return int(failed)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    try:
+        return execute(args, Config.load())
+    except (OSError, ValueError, OverflowError) as exc:
+        print(f'worklog: {exc}', file=sys.stderr)
+        return 1
