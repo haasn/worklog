@@ -1,0 +1,76 @@
+import fcntl
+import json
+import os
+import tempfile
+from collections import Counter
+from contextlib import contextmanager
+from copy import deepcopy
+from datetime import UTC, datetime
+from pathlib import Path
+
+from .config import SOURCES, Config
+from .journal import Journal, sync_dir
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec='seconds')
+
+
+@contextmanager
+def locked(root: Path):
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (root / 'import.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def read_state(path: Path) -> dict:
+    try:
+        state = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        return {}
+    if not isinstance(state, dict) or not isinstance(state.get('cursor', {}), dict):
+        raise ValueError(f'invalid checkpoint: {path}')
+    return state
+
+
+def save_state(path: Path, state: dict) -> None:
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        try:
+            tmp.write(json.dumps(state, allow_nan=False).encode() + b'\n')
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            os.replace(tmp.name, path)
+            sync_dir(path.parent)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
+def run(config: Config, name: str, journal: Journal) -> Counter:
+    """Poll a single source under the caller's lock, committing one batch at a time."""
+    path = config.root / 'state' / f'{name}.json'
+    state = read_state(path)
+    counts = Counter()
+    try:
+        importer = SOURCES[name](**config.enabled[name])
+        # An importer may mutate its cursor while preparing the next batch.
+        cursor = deepcopy(state.get('cursor'))
+        for batch in importer.poll(config.machine, cursor):
+            if not isinstance(batch.cursor, dict):
+                raise ValueError('expected a cursor object')
+            checkpoint = json.loads(json.dumps(batch.cursor, allow_nan=False))
+            counts.update(journal.append(batch.events))
+            if not journal.dry_run:
+                updated = dict(state, cursor=checkpoint, checkpoint=now())
+                save_state(path, updated)
+                state = updated
+    except Exception as exc:
+        if not journal.dry_run:
+            save_state(path, dict(state, error=type(exc).__name__, failed=now()))
+        raise
+    if not journal.dry_run:
+        state.pop('error', None)
+        state.pop('failed', None)
+        save_state(path, dict(state, success=now()))
+    return counts
