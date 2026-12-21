@@ -1,0 +1,35 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from worklog.config import Config, config_path, set_enabled
+
+
+class ConfigTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=tmp.name))
+        self.file = config_path()
+        self.file.parent.mkdir()
+
+    def test_edit_preserves_comments_and_other_importers(self):
+        self.file.write_text("[importers.pi]\npath = 'old#path' # keep\n[importers.claude]")
+        path = 'example #1 "sessions"'
+        set_enabled('pi', False)
+        self.assertEqual(Config.load().enabled, {'claude': {}})
+        set_enabled('pi', True, path)
+        self.assertIn('# keep', self.file.read_text())
+        self.assertEqual(Config.load().enabled['pi'], {'path': str(Path(path).absolute())})
+        set_enabled('claude', False)
+        self.assertNotIn('claude', Config.load().enabled)
+
+    def test_reject_unsupported_edits_without_overwriting(self):
+        for original in ('importers.pi.enabled = true', 'importers = { pi = {} }', '[invalid'):
+            with self.subTest(original=original):
+                self.file.write_text(original)
+                with self.assertRaises(ValueError):
+                    set_enabled('pi', False)
+                self.assertEqual(self.file.read_text(), original)
