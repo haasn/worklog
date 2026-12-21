@@ -4,7 +4,7 @@ import sys
 from contextlib import nullcontext
 from datetime import UTC, date, datetime
 
-from .config import SOURCES, Config
+from .config import SOURCES, Config, set_enabled
 from .journal import Journal, events
 from .runner import locked, read_state, run
 
@@ -20,7 +20,12 @@ def parse_args(argv):
     show.add_argument('--source', help='event source namespace')
     status = commands.add_parser('status', help='show local importer health')
     sources = commands.add_parser('sources', help='list registered importers')
-    for sub in (poll, show, status, sources):
+    enable = commands.add_parser('enable', help='enable an importer without polling it')
+    enable.add_argument('source', choices=['claude', 'pi'])
+    enable.add_argument('path', nargs='?', help='Claude history file or Pi sessions directory')
+    disable = commands.add_parser('disable', help='stop polling an importer but keep its settings')
+    disable.add_argument('source', choices=sorted(SOURCES))
+    for sub in (poll, show, status, sources, enable, disable):
         sub.add_argument('--json', action='store_true', help='emit JSON Lines')
     return parser.parse_args(argv)
 
@@ -28,6 +33,9 @@ def parse_args(argv):
 def execute(args, config):
     def output(record, text):
         print(json.dumps(record) if args.json else text)
+
+    def show_source(name, enabled):
+        output({'name': name, 'enabled': enabled}, f'{name}: {"enabled" if enabled else "disabled"}')
 
     root = config.root / 'activity'
     if args.command == 'events':
@@ -41,10 +49,14 @@ def execute(args, config):
                 label += f" {event['duration']}s"
             output(event, label)
         return 0
+    if args.command in ('enable', 'disable'):
+        active = args.command == 'enable'
+        set_enabled(args.source, active, args.path if active else None)
+        show_source(args.source, active)
+        return 0
     if args.command == 'sources':
         for name in sorted(SOURCES):
-            enabled = name in config.enabled
-            output({'name': name, 'enabled': enabled}, f'{name}: {"enabled" if enabled else "disabled"}')
+            show_source(name, name in config.enabled)
         return 0
     if args.command == 'status':
         for name in config.enabled:
@@ -60,7 +72,7 @@ def execute(args, config):
     if args.source and args.source not in config.enabled:
         raise ValueError(f'{args.source} is not enabled')
     if not config.enabled:
-        raise ValueError('no importers enabled; configure [importers.NAME] in config.toml')
+        raise ValueError('no importers enabled; run worklog enable SOURCE first')
     failed = False
     journal = Journal(root, config.machine, args.dry_run)
     with nullcontext() if args.dry_run else locked(config.root):

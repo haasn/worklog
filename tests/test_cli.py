@@ -30,6 +30,22 @@ class CliTest(unittest.TestCase):
         self.assertEqual(result.returncode, status, result.stderr)
         return [json.loads(line) for line in result.stdout.splitlines()]
 
+    def test_enable_disable(self):
+        self.config.unlink()
+        self.env['CLAUDE_CONFIG_DIR'] = str(self.base)
+        self.assertEqual(self.cli('enable', 'claude'), [{'name': 'claude', 'enabled': True}])
+        self.assertFalse(self.root.exists())
+        self.assertEqual(self.cli('import')[0]['new'], 1)
+        self.cli('disable', 'claude')
+        self.cli('import', 'claude', status=1)
+        self.cli('enable', 'claude', str(self.history))
+        self.env['CLAUDE_CONFIG_DIR'] = str(self.root)
+        self.cli('disable', 'claude')
+        self.cli('enable', 'claude')
+        self.assertEqual(self.cli('import')[0]['new'], 0)
+        self.cli('enable', 'pi', str(self.base))
+        self.assertEqual(self.cli('import', 'pi')[0]['new'], 0)
+
     def test_preview_and_local_state(self):
         self.assertEqual(self.cli('import', '--dry-run')[0]['new'], 1)
         self.assertFalse(self.root.exists())
