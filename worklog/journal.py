@@ -1,0 +1,102 @@
+"""Daily JSON Lines files. Only the polling runner may write them."""
+
+import json
+import os
+import re
+from collections import Counter, defaultdict
+from collections.abc import Iterable
+from pathlib import Path
+
+from .model import Event, normalize
+
+Index = dict[tuple[str, str], Event]
+
+
+def sync_dir(path: Path) -> None:
+    fd = os.open(path, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def merge(index: Index, event: Event) -> str:
+    key = event['source'], event['id']
+    previous = index.get(key)
+    if previous is None:
+        index[key] = event
+        return 'new'
+    comparable = dict(previous, machine=event['machine'])
+    if 'duration' in previous and 'duration' in event:
+        comparable['duration'] = event['duration']
+    if comparable != event:
+        raise ValueError(f'conflicting observation {key!r}')
+    if 'duration' not in event or event['duration'] <= previous['duration']:
+        return 'duplicate'
+    index[key] = event
+    return 'updated'
+
+
+def load(path: Path, index: Index) -> int:
+    """Return the end of the last complete line, ignoring an unfinished append."""
+    with path.open('rb') as stream:
+        for number, line in enumerate(stream, 1):
+            if not line.endswith(b'\n'):
+                return stream.tell() - len(line)
+            try:
+                event = normalize(json.loads(line), path.parent.name)
+                if event['ts'][:10] != path.name:
+                    raise ValueError('incorrect UTC day')
+                merge(index, event)
+            except ValueError as exc:
+                raise ValueError(f'{path}:{number}: {exc}') from exc
+        return stream.tell()
+
+
+def events(root: Path, day: str | None = None) -> list[Event]:
+    index = {}
+    for path in sorted(root.glob(f'*/{day or "*"}')):
+        if re.fullmatch(r'\d{4}-\d{2}-\d{2}', path.name) and path.is_file():
+            load(path, index)
+    return sorted(index.values(), key=lambda e: (e['ts'], e['source'], e['id']))
+
+
+class Journal:
+    def __init__(self, root: Path, machine: str, dry_run: bool = False):
+        if not re.fullmatch(r'[\w-][\w.-]*', machine, re.ASCII):
+            raise ValueError('invalid hostname')
+        self.directory = root / machine
+        self.dry_run = dry_run
+        self.preview: dict[Path, Index] = {}
+
+    def append(self, batch: Iterable[Event]) -> Counter:
+        groups = defaultdict(list)
+        for raw in batch:
+            event = normalize(raw, self.directory.name)
+            groups[self.directory / event['ts'][:10]].append(event)
+
+        counts = Counter()
+        for path, group in groups.items():
+            index = {}
+            end = load(path, index) if path.exists() else 0
+            if self.dry_run:
+                index = self.preview.setdefault(path, index)
+            lines = []
+            for event in group:
+                result = merge(index, event)
+                counts[result] += 1
+                if result != 'duplicate':
+                    lines.append(json.dumps(event, separators=(',', ':')) + '\n')
+            if self.dry_run:
+                continue
+            self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with path.open('ab') as stream:
+                if stream.tell() != end:
+                    stream.truncate(end)
+                stream.write(''.join(lines).encode())
+                stream.flush()
+                os.fsync(stream.fileno())
+        if groups and not self.dry_run:
+            sync_dir(self.directory)
+            sync_dir(self.directory.parent)
+        return counts
