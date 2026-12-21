@@ -6,25 +6,21 @@ Requires Python 3.11+ on Linux. Run `python3 -m worklog --help` from the checkou
 
 ## Try it
 
-Enable either or both coding agent histories in `~/.config/worklog/config.toml`:
-
-```toml
-[importers.claude]
-# path = "~/.claude/history.jsonl"
-
-[importers.pi]
-# path = "~/.pi/agent/sessions"
-```
-
-Each configured section enables its importer unless `enabled = false`. Without configuration, no source is polled. `activitywatch` is registered but **not yet implemented**; leave it disabled.
+Enable the histories you use. This only changes configuration; collection starts with `import`.
 
 ```sh
+python3 -m worklog enable claude      # ~/.claude/history.jsonl
+python3 -m worklog enable pi          # ~/.pi/agent/sessions
 python3 -m worklog sources
 python3 -m worklog import --dry-run   # read and validate, preview counts
 python3 -m worklog import             # or specify one source: import claude
 python3 -m worklog status
 python3 -m worklog events --date 2026-03-01 --source claude --json
 ```
+
+For a nonstandard location, pass a Claude history file or Pi sessions directory after the name, e.g. `python3 -m worklog enable pi ~/other/sessions`. Relative paths are saved as absolute paths. `python3 -m worklog disable pi` keeps the path, checkpoint and journal. Re-enabling without a path reuses the saved setting.
+
+These commands edit `[importers.claude]` and `[importers.pi]` in `~/.config/worklog/config.toml`. Each section enables its importer unless `enabled = false`. Without configuration, no source is polled. `activitywatch` is registered but not yet implemented.
 
 Every command supports `--json` for JSON Lines on stdout. Errors go to stderr. Import exits nonzero if any importer failed, after trying the others. Run it manually or from a scheduler. A missed run delays collection only while the upstream history is retained.
 
