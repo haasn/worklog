@@ -1,0 +1,10 @@
+__pycache__/
+/activity/
+/state/
+/spool/
+/import.lock
+/config.toml
+/build/
+/dist/
+*.egg-info/
+.venv/
