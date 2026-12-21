@@ -7,7 +7,7 @@ The journal records observations, not sessions, client assignments or hours. An 
 ```text
 activity/desktop/2026-12-21       # synced, append-only
 activity/laptop/2026-12-21
-state/jsonl.json                  # local resume position and status
+state/claude.json                 # local resume position and status
 import.lock                       # local writer lock
 ```
 
@@ -65,6 +65,6 @@ A stopped timer delays imports, not observations, **provided the source kept rec
 
 ## Adding an importer
 
-Create a module in `worklog/importers/` and register its class in `worklog.config.SOURCES`. Use a fixed, filename-safe name. Constructor keyword arguments come from `[importers.NAME]` excluding `enabled`. Follow the `Importer` protocol in `worklog/importers/__init__.py`; `jsonl.py` is a working example.
+Create a module in `worklog/importers/` and register its class in `worklog.config.SOURCES`. Use a fixed, filename-safe name. Constructor keyword arguments come from `[importers.NAME]` excluding `enabled`. Follow the `Importer` protocol in `worklog/importers/__init__.py`; `claude.py` is a working example.
 
 `poll(machine, cursor)` receives `None` on first use. Yield `Batch(events, cursor)` with JSON-compatible values. Each cursor must safely resume after its batch, even if the next batch fails. Leave the input unchanged: dry runs call the same method. The runner owns all journal and state writes. Raise an exception for incomplete or invalid input that cannot be retried by resuming at the proposed cursor. Keep diagnostics free of credentials and private content.

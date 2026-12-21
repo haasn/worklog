@@ -4,7 +4,7 @@
 
 - Local JSONL journals, replay and duration extension handling, chronological reads.
 - Short-lived polling runner, per-source checkpoints, writer locking and dry runs.
-- CLI, JSONL spool input, Claude Code and Pi history importers, and isolated integration tests.
+- CLI, Claude Code and Pi history importers, and isolated integration tests.
 
 ## Next: ActivityWatch
 

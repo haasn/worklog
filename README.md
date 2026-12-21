@@ -6,36 +6,7 @@ Requires Python 3.11+ on Linux. Run `python3 -m worklog --help` from the checkou
 
 ## Try it
 
-The JSONL importer reads an append-only input file. For example, put this line (including a final newline) in `~/observations.jsonl`:
-
-```jsonl
-{"ts":"2026-03-01T10:00:00Z","source":"editor","id":"demo:1","type":"edit","project":"example"}
-```
-
-Create `~/.config/worklog/config.toml`:
-
-```toml
-[importers.jsonl]
-path = "~/observations.jsonl"
-```
-
-Each configured section enables its importer unless `enabled = false`. Without configuration, no source is polled. `activitywatch` is registered but **not yet implemented**; leave it disabled.
-
-```sh
-python3 -m worklog sources
-python3 -m worklog import --dry-run   # read and validate, preview counts
-python3 -m worklog import jsonl       # omit jsonl to poll all enabled sources
-python3 -m worklog status
-python3 -m worklog events --date 2026-03-01 --source editor --json
-```
-
-Every command supports `--json` for JSON Lines on stdout. Errors go to stderr. Import exits nonzero if any importer failed, after trying the others. Run it manually or from a scheduler. A missed run delays collection only while the upstream history is retained.
-
-Input uses the [journal format](docs/data-model.md), with `v` and `machine` filled in automatically if omitted. Use stable IDs and an absolute or `~/` path outside the journal. Only feed trusted records: the JSONL importer preserves metadata, not just the required fields. It resumes at a byte offset and restarts on file replacement or detected truncation. Don't rewrite records in place. An unfinished line waits for the next poll.
-
-## Coding agent histories
-
-Enable either or both in `config.toml`:
+Enable either or both coding agent histories in `~/.config/worklog/config.toml`:
 
 ```toml
 [importers.claude]
@@ -45,7 +16,21 @@ Enable either or both in `config.toml`:
 # path = "~/.pi/agent/sessions"
 ```
 
-Run `python3 -m worklog import --dry-run` to preview counts, then `python3 -m worklog import claude` or `python3 -m worklog import pi`. The first poll covers all available history. Subsequent polls resume at complete lines, including in older Pi sessions that have been reopened. The default paths respect `CLAUDE_CONFIG_DIR` and `PI_CODING_AGENT_DIR`.
+Each configured section enables its importer unless `enabled = false`. Without configuration, no source is polled. `activitywatch` is registered but **not yet implemented**; leave it disabled.
+
+```sh
+python3 -m worklog sources
+python3 -m worklog import --dry-run   # read and validate, preview counts
+python3 -m worklog import             # or specify one source: import claude
+python3 -m worklog status
+python3 -m worklog events --date 2026-03-01 --source claude --json
+```
+
+Every command supports `--json` for JSON Lines on stdout. Errors go to stderr. Import exits nonzero if any importer failed, after trying the others. Run it manually or from a scheduler. A missed run delays collection only while the upstream history is retained.
+
+## Coding agent histories
+
+The first poll covers all available history. Subsequent polls resume at complete lines, including in older Pi sessions that have been reopened. The default paths respect `CLAUDE_CONFIG_DIR` and `PI_CODING_AGENT_DIR`.
 
 Each recorded submission produces one `agent.prompt` or `agent.command` point. Commands include inputs starting with `/` or `!` and Pi's `bashExecution` messages. **The journal includes directory paths** in `data.cwd`, but no prompts, command text, pasted content or outputs. No project or Git branch is inferred from today's checkout.
 
