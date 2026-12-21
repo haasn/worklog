@@ -5,9 +5,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .importers.activitywatch import ActivityWatch
+from .importers.claude import Claude
 from .importers.jsonl import JsonLines
+from .importers.pi import Pi
 
-SOURCES = {'jsonl': JsonLines, 'activitywatch': ActivityWatch}
+SOURCES = {'jsonl': JsonLines, 'activitywatch': ActivityWatch, 'claude': Claude, 'pi': Pi}
 
 
 def xdg(name: str, default: str) -> Path:
