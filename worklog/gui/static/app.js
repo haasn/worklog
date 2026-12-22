@@ -5,12 +5,14 @@ import {
 import {createEditor} from './editor.js';
 import {manage, ruleEditor, taskEditor} from './manage.js';
 import {correctSession, review} from './review.js';
+import {settings, settingsEditor} from './settings.js';
 
 const views = {
   overview: ['Activity reporting', 'Overview', 'Understand how your journal adds up, from recorded activity to rounded time.'],
   timeline: ['Activity reporting', 'Timeline', 'Follow consolidated work sessions and trace them back to the original journal observations.'],
   review: ['Classification', 'Review', 'Resolve ambiguous or unmatched work and revisit manual decisions as your journal changes.'],
   tasks: ['Classification', 'Tasks & rules', 'Name your work and teach the report how to match the evidence that belongs to it.'],
+  settings: ['Preferences', 'Settings', 'Configure how Worklog groups observations, allocates calendar dates and rounds time.'],
 };
 
 const byId = id => document.getElementById(id);
@@ -125,13 +127,14 @@ function render() {
   const timezone = byId('timezone');
   timezone.hidden = !state;
   if (state) timezone.textContent = state.policy.timezone;
-  controls.hidden = view === 'tasks';
+  controls.hidden = view === 'tasks' || view === 'settings';
   const actions = [];
   if (state && view === 'overview') actions.push(el('button', {type: 'button', onclick: () => downloadSummary(state.summary)}, '↓ Download JSON'));
   if (state && view === 'tasks') actions.push(
     el('button', {type: 'button', disabled: !state.records.tasks.some(task => !task.archived), onclick: () => ruleEditor(state, edit)}, '+ New rule'),
     el('button', {type: 'button', class: 'primary', onclick: () => taskEditor(edit)}, '+ New task'),
   );
+  if (state && view === 'settings') actions.push(el('button', {type: 'button', class: 'primary', onclick: () => settingsEditor(state, edit)}, 'Edit policy'));
   byId('heading-actions').replaceChildren(...actions);
   const reviewCount = byId('review-count');
   const count = state?.sessions.filter(session => session.status === 'unassigned' || session.status === 'conflict').length ?? 0;
@@ -140,7 +143,7 @@ function render() {
   if (state) {
     const nodes = {
       overview: () => overview(state, showDrill), timeline: () => [timeline()],
-      review: () => review(state, inspect, correct, edit), tasks: () => manage(state, edit),
+      review: () => review(state, inspect, correct, edit), tasks: () => manage(state, edit), settings: () => settings(state),
     };
     content.replaceChildren(...nodes[view]());
   }

@@ -221,3 +221,11 @@ dialog.inspector { margin: 0 0 0 auto; width: min(39rem, 100%); max-width: 100%;
 .decision-anchors ul { margin: .2rem 0 0; padding-left: 1.15rem; }
 .decision-anchors p { margin-top: .25rem; }
 .inspector-summary button { display: block; margin-top: .8rem; }
+
+.policy-list > div { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, .65fr) minmax(0, 1.35fr); gap: .35rem .75rem; align-items: baseline; padding: .8rem 1rem; border-top: 1px solid var(--line); font-size: .87rem; }
+.policy-list dt { font-weight: 750; }
+.policy-value { justify-self: start; color: #413284; background: var(--accent-light); border-radius: 6px; padding: .12rem .45rem; overflow-wrap: anywhere; max-width: 100%; }
+@media (max-width: 650px) {
+  .policy-list > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .policy-list .record-meta { grid-column: span 2; }
+}

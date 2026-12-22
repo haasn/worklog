@@ -9,7 +9,7 @@ export function recordKey(record) {
   return record ? {id: record.id, revision: record.revision} : {};
 }
 
-function previewContent(before, after) {
+function previewContent(before, after, details) {
   const old = before.summary;
   const next = after.summary;
   const signatures = data => {
@@ -29,6 +29,7 @@ function previewContent(before, after) {
   return [
     el('div', {class: 'preview-label'}, el('strong', null, 'Preview only · nothing saved'),
       el('p', null, `Current report filters · ${period.start ?? 'Open start'} → ${period.end_exclusive ?? 'Open end'} · ${period.timezone}`)),
+    ...(details ? [details] : []),
     el('div', {class: 'table-wrap', tabindex: '0', role: 'region', 'aria-label': 'Preview totals'}, el('table', {class: 'preview-table'},
       el('thead', null, el('tr', null, ['Report totals', 'Current', 'Preview'].map(header => el('th', {scope: 'col'}, header)))),
       el('tbody', null, [
@@ -60,7 +61,7 @@ export function createEditor(dialog, saved) {
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
 
-  return function edit(state, query, {kind, heading, intro, fields = [], build, success, undo}) {
+  return function edit(state, query, {kind, heading, intro, fields = [], build, success, undo, previewDetails}) {
     title.textContent = heading;
     const draft = el('fieldset', {class: 'editor-fields'}, fields);
     const preview = el('div', {class: 'preview', hidden: true});
@@ -101,8 +102,8 @@ export function createEditor(dialog, saved) {
           dialog.close();
           saved(query, success, undo?.(result));
         } else {
+          preview.replaceChildren(...previewContent(state, result, previewDetails?.(state, result)));
           body = payload;
-          preview.replaceChildren(...previewContent(state, result));
           draft.hidden = true;
           preview.hidden = back.hidden = false;
           submit.textContent = 'Save changes';
