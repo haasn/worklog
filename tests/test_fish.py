@@ -20,7 +20,7 @@ class FishTest(unittest.TestCase):
         return list(self.fish.poll('desktop', cursor))
 
     def test_partial_tail_and_metadata(self):
-        data = entry(r'git diff private\nmore') + b'  paths:\n    - private\n'
+        data = entry(r'git diff private\nmore') + b'  added_when: 101\n  paths:\n    - private\n'
         self.path.write_bytes(data + entry('private')[:-1])
         first, = self.poll()
         event, = first.events

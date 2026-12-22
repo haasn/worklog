@@ -22,6 +22,9 @@ PROGRAMS = frozenset('''
 '''.split())
 
 
+METADATA = (b'  added_when:', b'  paths:', b'    - ')
+
+
 def history_path() -> Path:
     base = Path(os.environ.get('XDG_DATA_HOME', ''))
     if not base.is_absolute():
@@ -31,11 +34,11 @@ def history_path() -> Path:
 
 def entries(stream: BytesIO) -> Iterator[tuple[int, str]]:
     # Fish escapes newlines in the command itself. Only the following `when`
-    # line is required; optional path annotations can arrive later.
+    # line is required; optional metadata can arrive later.
     for line in stream:
         if not line.endswith(b'\n'):
             return
-        if line.startswith((b'  paths:', b'    - ')) or not line.strip():
+        if line.startswith(METADATA) or not line.strip():
             continue
         start = stream.tell() - len(line)
         if not line.startswith(b'- cmd: '):
@@ -67,8 +70,7 @@ class Fish:
                 digest = prefix
         if offset == len(snapshot):
             return
-        if offset and all(line.startswith((b'  paths:', b'    - '))
-                          for line in snapshot[offset:].splitlines()):
+        if offset and all(line.startswith(METADATA) for line in snapshot[offset:].splitlines()):
             return
 
         # Fish can compact, reorder or merge histories from concurrent shells.
