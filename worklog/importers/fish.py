@@ -18,7 +18,7 @@ PROGRAMS = frozenset('''
     bash cargo cat cd clang cmake cp curl diff dnf docker echo emacs fd find fish
     gcc gh git go grep hg less ls make man meson mkdir mv ninja node npm nvim
     patch pip podman popd pushd pwd pytest python python3 rg rm rsync rustc sh
-    ssh sudo systemctl tar tmux vi vim wget yarn zsh
+    ssh sudo systemctl tar tmux vi vim wget yarn zed zsh
 '''.split())
 
 

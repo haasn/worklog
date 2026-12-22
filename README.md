@@ -95,7 +95,7 @@ Each worktree resumes independently. Rewritten logs are replayed; expired entrie
 
 `worklog enable fish` reads from `$XDG_DATA_HOME/fish/fish_history` on the next import (default `~/.local/share/fish/fish_history`). For a named history, pass its file explicitly. No shell hooks are required.
 
-Each saved command produces one `shell.command` point with second precision. Only recognized literal first words such as `git` and `make` appear in `data.program`. Arguments, path annotations and unknown command names are omitted. History does not reliably supply a working directory, branch or runtime.
+Each saved command produces one `shell.command` point with second precision. Only recognized literal first words such as `zed`, `git`, `make`, and `ninja` appear in `data.program`. These are development signals, not proof the command succeeded or a measure of working time. Arguments, path annotations and unknown command names are omitted. History does not reliably supply a working directory, branch or runtime.
 
 Fish can merge or prune history. Worklog checks the previously consumed bytes and replays changed history without deleting earlier observations. Entries with the same second and recorded program are counted by occurrence, so replacing one with another in that group is indistinguishable from replay. Commands fish never saved or pruned before polling cannot be recovered.
 

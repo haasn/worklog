@@ -27,10 +27,9 @@ class FishTest(unittest.TestCase):
         self.assertEqual(event['data'], {'program': 'git'})
         self.assertEqual(event['ts'], '1970-01-01T00:01:40+00:00')
         self.assertEqual(self.poll(first.cursor), [])
-        self.path.write_bytes(data + entry('private') + entry('/private/bin/git'))
+        self.path.write_bytes(data + entry('private') + entry('/private/bin/git') + entry('zed private'))
         second, = self.poll(first.cursor)
-        self.assertEqual(len(second.events), 2)
-        self.assertTrue(all('data' not in e for e in second.events))
+        self.assertEqual([e.get('data') for e in second.events], [None, None, {'program': 'zed'}])
         self.assertNotIn('private', repr((first, second)))
 
     def test_ties_resume_and_rewrite(self):
