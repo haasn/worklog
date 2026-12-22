@@ -1,6 +1,6 @@
 # Journal format, version 1
 
-The journal records observations, not sessions, client assignments or hours. An importer may discard sensitive fields and normalize names. It must not infer that the user worked between two observations.
+The journal records observations, not sessions, client assignments or hours. An importer may normalize names, but knows nothing about projects: which entries belong to one is up to the reports, and can change later. It must not infer that the user worked between two observations.
 
 ## Layout
 
@@ -40,7 +40,7 @@ One UTF-8 JSON object per line, terminated by LF. Examples from `activity/deskto
 | `duration` | Optional finite, nonnegative seconds measured by the source. Absent means a point observation; zero is a valid measurement. |
 | `data` | Optional object of source-specific JSON metadata, e.g. app category, worktree ID or command category. |
 
-Omit unknown optional fields. Keep additional metadata inside `data`. Readers ignore unknown fields and report unsupported versions. Never copy full command lines, prompts, transcripts, window titles, URLs or API responses by default. Allowlist the fields to keep before writing anything to the synced tree.
+Omit unknown optional fields. Keep additional metadata inside `data`. Readers ignore unknown fields and report unsupported versions. Allowlist the fields to keep, and never copy whole transcripts or API responses. Pass free text which can contain credentials, such as command lines and prompts, through `importers.text.redact`. Reports hide `data.title` of ActivityWatch, except for configured parts; do not store private text under another name.
 
 ## Identity and replay
 
@@ -50,7 +50,7 @@ For records without IDs, derive a stable fingerprint from immutable source field
 
 The writer suppresses repeats in its own daily file. Readers also deduplicate across machines. Ignore differences in `machine` for otherwise identical copies. For a growing heartbeat with the same start and payload, take the largest observed duration, never the sum. Append an extension only if it increases the known duration. Flag other conflicting payloads for inspection rather than silently choosing a winner. Source edits and deletions are not automatically mirrored.
 
-Forge observations can be enriched on replay with a previously missing repository label or item reference, and ActivityWatch windows with a missing app ID. Keep the first known repository label, since a repository can be renamed; differing item references still conflict.
+A replay can add details which were not recorded before, as listed in `_ENRICHABLE` in `journal.py`, and a branch. Keep the first known value, since a repository, branch or issue can be renamed; differing item references still conflict. IDs must not change when recording more.
 
 A shell command, an editor save and a commit are distinct observations even if simultaneous. Preventing overlapping work time from being counted twice is a reporting concern, not deduplication.
 
@@ -67,6 +67,6 @@ A stopped timer delays imports, not observations, **provided the source kept rec
 
 ## Adding an importer
 
-Create a module in `worklog/importers/` and register its class in `worklog.config.SOURCES`. Use a fixed, filename-safe name. Constructor keyword arguments come from `[importers.NAME]` excluding `enabled`. Follow the `Importer` protocol in `worklog/importers/__init__.py`; `claude.py` is a working example.
+Create a module in `worklog/importers/` and register its class in `worklog.config.SOURCES`. Use a fixed, filename-safe name. Constructor keyword arguments come from `[source.NAME]` excluding `enabled`. Follow the `Importer` protocol in `worklog/importers/__init__.py`; `claude.py` is a working example.
 
-`poll(machine, cursor)` receives `None` on first use. Yield `Batch(events, cursor)` with JSON-compatible values. Each cursor must safely resume after its batch, even if the next batch fails. Leave the input unchanged: dry runs call the same method. The runner owns all journal and state writes. Raise an exception for incomplete or invalid input that cannot be retried by resuming at the proposed cursor. Keep diagnostics free of credentials and private content.
+`poll(machine, cursor)` receives `None` on first use. Yield `Batch(events, cursor)` with JSON-compatible values. Each cursor must safely resume after its batch, even if the next batch fails. Increase the `revision` of an importer when it records more, to replay the retained history once. Leave the input unchanged: dry runs call the same method. The runner owns all journal and state writes. Raise an exception for incomplete or invalid input that cannot be retried by resuming at the proposed cursor. Keep diagnostics free of credentials and private content.
