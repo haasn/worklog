@@ -1,0 +1,129 @@
+"""Attribute observations to user-defined projects and tasks."""
+
+import re
+from collections import defaultdict
+from collections.abc import Iterable, Iterator
+from datetime import datetime
+from fnmatch import translate
+from pathlib import PurePosixPath
+from typing import NamedTuple
+
+from ..model import Event
+from .projects import SELECTORS, _data_values, git_projects, resolve_project, scalar_values, selector_path, selector_value
+
+Attribute = tuple[str, str]
+_PATHS = {key: selector_path(key) for key in SELECTORS if key != 'project'}
+_DIRECTORIES = ('data.cwd', 'data.directory')
+SECOND = 10**6
+
+
+def microseconds(value: str) -> int:
+    stamp = datetime.fromisoformat(value)
+    return int(stamp.timestamp()) * SECOND + stamp.microsecond
+
+
+class Entry(NamedTuple):
+    event: Event
+    start: int
+    end: int
+    attributes: tuple[Attribute, ...]
+
+    @property
+    def ref(self) -> tuple[str, str]:
+        return self.event['source'], self.event['id']
+
+
+class Owners(NamedTuple):
+    """The projects and tasks an entry belongs to; several projects are ambiguous."""
+    projects: frozenset[str] = frozenset()
+    tasks: frozenset[str] = frozenset()
+
+
+def _attributes(event: Event, project: str | None) -> Iterator[Attribute]:
+    if project is not None:
+        yield 'project', project
+    for key, path in _PATHS.items():
+        for value in scalar_values(selector_value(event, path, project)):
+            yield key, value
+    yield from _data_values(event.get('data', {}))
+
+
+def entries(events: Iterable[Event]) -> list[Entry]:
+    """Resolve attributes independently of any projects, tasks or policy."""
+    events = list(events)
+    known = git_projects(events)
+    result = []
+    for event in events:
+        start = microseconds(event['ts'])
+        project = resolve_project(event, known)
+        result.append(Entry(event, start, start + round(event.get('duration', 0) * SECOND),
+                            tuple(_attributes(event, project.name if project is not None else None))))
+    return sorted(result, key=lambda entry: (entry.start, entry.ref))
+
+
+class Matcher:
+    """Find which records match any attribute of an entry.
+
+    Values are exact, except that a directory includes everything below it and
+    `*` matches anything.
+    """
+
+    def __init__(self, records: Iterable[dict]):
+        self._exact: dict[Attribute, set[str]] = defaultdict(set)
+        self._patterns: dict[str, list[tuple[re.Pattern[str], str]]] = defaultdict(list)
+        self._cache: dict[Attribute, frozenset[str]] = {}
+        for record in records:
+            for item in record['match']:
+                field, value = item['field'], item['value']
+                if '*' in value:
+                    pattern = translate(re.sub(r'([\[?])', r'[\1]', value))
+                    self._patterns[field].append((re.compile(pattern), record['id']))
+                else:
+                    if field in _DIRECTORIES:
+                        value = value.rstrip('/') or '/'
+                    self._exact[field, value].add(record['id'])
+
+    def _lookup(self, attribute: Attribute) -> frozenset[str]:
+        field, value = attribute
+        found = set(self._exact.get(attribute, ()))
+        if field in _DIRECTORIES:
+            for parent in PurePosixPath(value).parents:
+                found |= self._exact.get((field, str(parent)), set())
+        found.update(owner for pattern, owner in self._patterns.get(field, ()) if pattern.match(value))
+        return frozenset(found)
+
+    def __call__(self, attributes: Iterable[Attribute]) -> set[str]:
+        found: set[str] = set()
+        for attribute in attributes:
+            if (owners := self._cache.get(attribute)) is None:
+                owners = self._cache[attribute] = self._lookup(attribute)
+            found |= owners
+        return found
+
+
+def _prefer(projects: set[str], over: dict[str, set[str]]) -> frozenset[str]:
+    preferred = {project for project in projects
+                 if not any(project in over[other] for other in projects if other != project)}
+    return frozenset(preferred or projects)  # Contradictory preferences need another decision.
+
+
+def classify(items: list[Entry], records: dict[str, list[dict]]) -> list[Owners]:
+    projects = {project['id']: set(project['over']) for project in records['projects']}
+    links = {task['id']: projects.keys() & set(task['projects']) for task in records['tasks']}
+    # A task whose projects were all deleted must not start matching everywhere.
+    orphaned = {task['id'] for task in records['tasks'] if task['projects'] and not links[task['id']]}
+    overrides = {tuple(entry['ref']): entry['project_id'] for entry in records['entries']
+                 if entry['project_id'] is None or entry['project_id'] in projects}
+    match_projects = Matcher(records['projects'])
+    match_tasks = Matcher(task for task in records['tasks'] if task['id'] not in orphaned)
+    result = []
+    for entry in items:
+        if overrides and entry.ref in overrides:
+            chosen = overrides[entry.ref]
+            owners = frozenset((chosen,)) if chosen is not None else frozenset()
+        else:
+            owners = _prefer(match_projects(entry.attributes), projects)
+        tasks = frozenset(task for task in match_tasks(entry.attributes)
+                          if not links[task] or links[task] & owners)
+        result.append(Owners(owners, tasks))
+    return result
