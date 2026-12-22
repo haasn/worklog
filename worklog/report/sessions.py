@@ -11,6 +11,8 @@ from .matching import SECOND, Entry, Owners, microseconds
 
 # Shorter runs of another task do not end a session.
 MIN_SWITCH = 15 * 60 * SECOND
+# Unmatched time below this belongs to the work both before and after it.
+MAX_GAP = 30 * 60 * SECOND
 _FORGES = {'github', 'gitlab', 'forgejo'}
 _PRESENCE = {'desktop.idle', 'desktop.active'}
 # Stands in for a project where several match.
@@ -143,7 +145,8 @@ def _spans(items: list[Item], grace: int) -> list[Span]:
     """Divide a block by what is being worked on.
 
     Unmatched activity belongs to the match before it, unless it lasts long
-    enough to stand on its own.
+    enough to stand on its own. It has to last longer between matches of the
+    same work.
     """
     start, end = items[0].start, max(item.end for item in items)
     boundaries: dict[int, tuple[list[Item], list[Item]]] = defaultdict(lambda: ([], []))
@@ -182,7 +185,10 @@ def _spans(items: list[Item], grace: int) -> list[Span]:
         idle = following - stamp
         if active:
             add(stamp, following, last if last in active else active[-1])
-        elif idle < MIN_SWITCH or (idle <= grace and number + 1 < len(stamps)):
+        elif idle < MIN_SWITCH or (number + 1 < len(stamps) and (
+                idle <= grace or idle < MAX_GAP and any(
+                    _same_work(last.owners.tasks, last.owners.projects, item.owners.tasks, item.owners.projects)
+                    for item in boundaries[following][1]))):
             add(stamp, following, last)
         else:
             add(stamp, following, None)
