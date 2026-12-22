@@ -97,6 +97,15 @@ Omit `instances` to use only GitHub.com. The same username is used on each insta
 
 Worklog replays the [retained public Events feed](https://docs.github.com/en/rest/activity/events#list-public-events-for-a-user) (up to 300 events from the past 30 days), including pushes, issue and pull request lifecycle events, comments, reviews and releases. It stores only the instance-scoped event ID, event type, time and numeric repository ID when supplied. The feed can be delayed, omit activity and truncate busy histories; anonymous requests also count toward GitHub's rate limit. Polling does not reconstruct missing history or measure time worked.
 
+To include private GitHub events, create a fine-grained personal access token with the **Events: Read-only** account permission. Save it as one line in a regular file owned by you with mode `0600`. In the same importer section, add:
+
+```toml
+[importers.github.token_files]
+"github.com" = "~/.config/worklog/tokens/github"
+```
+
+The key must match a configured HTTPS instance. Worklog checks the token account before importing. Keep tokens out of TOML, and use an unsynced journal if private activity metadata should stay local. The timeline limit still applies.
+
 ## Git reflogs
 
 `worklog enable git` looks for repositories directly inside `~/dev`. Pass a different parent directory or a single repository with `worklog enable git PATH`. Linked worktrees are included even outside that directory. Only file-backed `HEAD` reflogs are read, not branch logs or the commit graph. Reftable is not supported.

@@ -1,4 +1,4 @@
-"""Import public GitHub user events, including GitHub Enterprise Server feeds."""
+"""Import GitHub user events, including GitHub Enterprise Server feeds."""
 
 from .forge import PublicForge, has_next
 
@@ -20,6 +20,7 @@ class GitHub(PublicForge):
     domain = 'github.com'
     api_path = '/api/v3'
     headers = {'Accept': 'application/vnd.github+json'}
+    auth_scheme = 'Bearer'
 
     def instance(self, value):
         origin, url = super().instance(value)
@@ -28,7 +29,9 @@ class GitHub(PublicForge):
         return origin, url
 
     def pages(self, url, since, auth):
-        resource = f'users/{self.username}/events/public'
+        resource = f'users/{self.username}/events'
+        if auth is None:
+            resource += '/public'
         for page in range(1, 4):
             rows, headers = self.page(url, resource, auth=auth, per_page=100, page=page)
             if rows:
@@ -37,7 +40,7 @@ class GitHub(PublicForge):
                 break
 
     def classify(self, row, *, private):
-        if row.get('public') is False:
+        if not private and row.get('public') is False:
             return None, None
         event_type = row.get('type')
         repo = row.get('repo') or {}
