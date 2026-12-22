@@ -2,7 +2,7 @@ import {downloadSummary} from './api.js';
 import {shade} from './colors.js';
 import {el} from './dom.js';
 import {fieldName, pickAttribute} from './fields.js';
-import {firstRun, labelPage, suggestionPanel} from './labels.js';
+import {editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, popoverOpen} from './picker.js';
 import {isShort, pickTask, preferProject, sessionDays, sessionRows} from './sessions.js';
@@ -169,18 +169,38 @@ function settingsPage() {
 
 const render = {report: reportPage, review: reviewPage, projects: () => labelPage('projects'), tasks: () => labelPage('tasks'), settings: settingsPage};
 
+function navigation(current) {
+  const selected = current === 'report' && query().get('project');
+  const owner = selected && state.report ? project(selected)?.id ?? selected : selected;
+  const item = (key, active, changes, target, ...content) => {
+    const node = link(changes, target, content);
+    node.className = 'nav-item';
+    node.dataset.focus = `page-${key}`;
+    if (active) node.setAttribute('aria-current', 'page');
+    return node;
+  };
+  const pageItem = (key, changes = {}, label = pages[key], ...extra) => item(key, key === current && !(key === 'report' && owner), changes, key, label, extra);
+  const count = state.report ? pending().count : 0;
+  const times = state.report?.project_seconds ?? {};
+  // Clicking the selected project again shows all of them.
+  const projectItem = (id, seconds, ...content) => item(id, id === owner, {project: id === owner ? null : id}, 'report',
+    content, seconds > 0 && el('span', {class: 'sum'}, hours(seconds)));
+  const rows = (state.report?.projects ?? []).filter(row => !row.archived || times[row.id]).sort((a, b) => a.name.localeCompare(b.name));
+  return [pageItem('report', {project: null}), pageItem('review', {}, 'Review', count > 0 && el('span', {class: 'count'}, count)), pageItem('tasks'),
+    el('div', {class: 'nav-projects'}, el('h2', null, 'Projects'),
+      rows.map(row => projectItem(row.id, times[row.id], dot(row.color), el('span', {class: 'nav-name'}, row.name))),
+      rows.length > 0 && (times.none > 0 || owner === 'none') && projectItem('none', times.none, el('span', {class: 'nav-name muted'}, 'Outside'))),
+    pageItem('projects', {}, 'All projects'),
+    el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': 'nav-new', disabled: !state.report, onclick: () => editLabel('projects')}, '+ New project'),
+    pageItem('settings')];
+}
+
 function show() {
   postponed = false;
   const name = Object.hasOwn(pages, page()) ? page() : 'report';
   const focus = document.activeElement?.closest?.('#content, #navigation') && document.activeElement.dataset.focus;
   document.title = `${pages[name]} · Worklog`;
-  byId('navigation').replaceChildren(...Object.entries(pages).map(([key, label]) => {
-    const node = link({}, key, label, key === 'review' && state.report && pending().count > 0 && el('span', {class: 'count'}, pending().count));
-    node.className = 'nav-item';
-    node.dataset.focus = `page-${key}`;
-    if (key === name) node.setAttribute('aria-current', 'page');
-    return node;
-  }));
+  byId('navigation').replaceChildren(...navigation(name));
   byId('content').setAttribute('aria-busy', String(state.busy));
   byId('error').replaceChildren(...(state.error ? [el('p', null, state.error), el('button', {type: 'button', onclick: load}, 'Retry'),
     location.search && el('button', {type: 'button', onclick: () => { history.pushState(null, '', location.pathname + location.hash); load(); }}, 'Clear filters')].filter(Boolean) : []));
