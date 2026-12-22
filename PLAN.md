@@ -6,6 +6,7 @@
 - Short-lived polling runner, per-source checkpoints, writer locking and dry runs.
 - CLI, importers for Claude Code, Pi, fish, Git reflogs and Zed command palette history, and isolated integration tests.
 - Local ActivityWatch focus and idle intervals with app categories and opt-in title matches.
+- GitHub, GitLab, and Forgejo activity, with per-forge instance lists and optional authentication.
 - Checkout installer and optional five-minute systemd user timer.
 
 ## Later
