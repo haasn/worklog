@@ -20,6 +20,14 @@ def sync_dir(path: Path) -> None:
         os.close(fd)
 
 
+def signature(path: Path) -> tuple[int, int] | None:
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    return info.st_size, info.st_mtime_ns
+
+
 def _forge_details(event):
     body = dict(event)
     data = dict(body.pop('data', {}))
@@ -99,7 +107,8 @@ class Journal:
             raise ValueError('invalid hostname')
         self.directory = root / machine
         self.dry_run = dry_run
-        self.preview: dict[Path, Index] = {}
+        # Parsed day files, so large days are not reread for every batch.
+        self.cache: dict[Path, tuple[Index, int, tuple[int, int] | None]] = {}
 
     def append(self, batch: Iterable[Event]) -> Counter:
         groups = defaultdict(list)
@@ -109,10 +118,12 @@ class Journal:
 
         counts = Counter()
         for path, group in groups.items():
-            index = {}
-            end = load(path, index) if path.exists() else 0
-            if self.dry_run:
-                index = self.preview.setdefault(path, index)
+            cached = self.cache.pop(path, None)
+            if cached and cached[2] == signature(path):
+                index, end, _ = cached
+            else:
+                index = {}
+                end = load(path, index) if path.exists() else 0
             lines = []
             for event in group:
                 if event['source'] == 'activitywatch' and event['type'] == 'window.focus':
@@ -128,15 +139,16 @@ class Journal:
                 if result != 'duplicate':
                     entry = index[event['source'], event['id']]
                     lines.append(json.dumps(entry, separators=(',', ':')) + '\n')
-            if self.dry_run:
-                continue
-            self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-            with path.open('ab') as stream:
-                if stream.tell() != end:
-                    stream.truncate(end)
-                stream.write(''.join(lines).encode())
-                stream.flush()
-                os.fsync(stream.fileno())
+            if not self.dry_run:
+                self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+                with path.open('ab') as stream:
+                    if stream.tell() != end:
+                        stream.truncate(end)
+                    stream.write(''.join(lines).encode())
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                    end = stream.tell()
+            self.cache[path] = index, end, signature(path)
         if groups and not self.dry_run:
             sync_dir(self.directory)
             sync_dir(self.directory.parent)
