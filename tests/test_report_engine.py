@@ -178,9 +178,23 @@ class ReportDecisionTests(unittest.TestCase):
         ]))
         self.assertEqual(spans(cropped), [('assigned', 'a', 120, 120, 900)])
 
-    def test_build_ignores_archived_rules_but_keeps_existing_explicit_assignment(self):
+    def test_build_keeps_rules_for_archived_tasks_until_expired_or_deleted(self):
         a = event('first', 0, project='a', duration=60)
-        catalog = records(tasks=[{'id': 'a', 'archived': True}, {'id': 'b', 'deleted': True}])
-        self.assertEqual(build([a], POLICY, catalog)['sessions'][0]['status'], 'unassigned')
-        catalog['decisions'] = [decision('explicit', 'assign', 0, 1, 'first', task_id='a')]
+        rule = {'id': 'rule', 'task_id': 'a', 'match': {'project': 'a'}}
+        catalog = records(tasks=[{'id': 'a', 'archived': True}], rules=[rule])
         self.assertEqual(build([a], POLICY, catalog)['sessions'][0]['task_id'], 'a')
+        for inactive in ({'before': DAY.date().isoformat()}, {'deleted': True}):
+            with self.subTest(inactive=inactive):
+                result = build([a], POLICY, dict(catalog, rules=[rule | inactive]))
+                self.assertEqual(result['sessions'][0]['status'], 'unassigned')
+
+    def test_build_keeps_manual_assignments_to_archived_but_not_deleted_tasks(self):
+        a = event('first', 0, duration=60)
+        catalog = records(tasks=[{'id': 'a', 'archived': True}, {'id': 'b', 'deleted': True}],
+                          rules=[], decisions=[
+                              decision('archived', 'assign', 0, 1, 'first', task_id='a'),
+                              decision('deleted', 'assign', 0, 1, 'first', task_id='b'),
+                          ])
+        result = build([a], POLICY, catalog)
+        self.assertEqual(result['sessions'][0]['task_id'], 'a')
+        self.assertEqual(result['stale'], ['deleted'])

@@ -143,8 +143,7 @@ class Rule:
 
 
 def rules(records: dict, zone: ZoneInfo) -> list[Rule]:
-    tasks = {task['id'] for task in records.get('tasks', ())
-             if not task.get('archived') and not task.get('deleted')}
+    tasks = {task['id'] for task in records.get('tasks', ()) if not task.get('deleted')}
 
     def day(value: str) -> datetime:
         target = date.fromisoformat(value)
