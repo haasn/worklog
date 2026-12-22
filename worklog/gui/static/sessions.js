@@ -25,19 +25,16 @@ const current = kind => state.report[kind].filter(row => !row.archived).sort(byN
 export const isShort = session => !session.rounded_seconds && session.status !== 'excluded';
 
 const projectsOf = session => [...new Set(session.parts.map(part => part.project_id))];
-/** Parts which round to zero next to others do not matter. */
-const mainParts = session => {
-  const counted = session.parts.filter(part => part.rounded_seconds);
-  return counted.length ? counted : session.parts;
-};
 
-/** The rounded time of the parts of a session which the report covers. */
-export function share(session) {
+/** The parts of a session which match the project and task filters. */
+function covered(session) {
   const params = query();
   const covers = (key, find, id) => !params.has(key) || (find(params.get(key))?.id ?? null) === id;
-  return session.parts.filter(part => covers('project', project, part.project_id) && covers('task', task, part.task_id))
-    .reduce((sum, part) => sum + part.rounded_seconds, 0);
+  return session.parts.filter(part => covers('project', project, part.project_id) && covers('task', task, part.task_id));
 }
+
+/** The rounded time of the parts of a session which the report covers. */
+export const share = session => covered(session).reduce((sum, part) => sum + part.rounded_seconds, 0);
 
 /** Edit a session, and keep showing its details if they were open. */
 function change(session, message, ...steps) {
@@ -51,27 +48,30 @@ function change(session, message, ...steps) {
   }).catch(() => {});  // Already shown.
 }
 
-export function pickTask(anchor, {sessions, onpick}) {
+/** Choose the task of whole sessions, or only of their parts in the project `owner`. */
+export function pickTask(anchor, {sessions, owner, onpick}) {
   const [session] = sessions;
-  const owners = new Set(sessions.flatMap(projectsOf));
-  const candidates = sessions.length === 1 ? session.parts.flatMap(part => part.candidates) : [];
+  const parts = sessions.flatMap(item => item.parts).filter(part => owner === undefined || part.project_id === owner);
+  const owners = new Set(parts.map(part => part.project_id));
+  const candidates = sessions.length === 1 ? parts.flatMap(part => part.candidates) : [];
+  const scope = owner === undefined ? {} : {project_id: owner ?? 'none'};
   const ids = sessions.map(item => item.id);
-  const clear = () => change(session, 'Removed the task', ['session', {op: 'label', ids, task_id: null}]);
+  const clear = () => change(session, 'Removed the task', ['session', {op: 'label', ids, ...scope, task_id: null}]);
   /** Label with a task, which is saved as well if it is new or gets more patterns. */
-  const label = row => askRules(anchor, {task: row, ids, onsubmit: patterns => change(session, `Labelled ${row.name}`, ['session',
-    {op: 'label', ids, ...(patterns || !row.id ? {task: taskRecord({...row, ...(patterns && {patterns})})} : {task_id: row.id})}])});
+  const label = row => askRules(anchor, {task: row, ids, owner: scope.project_id, onsubmit: patterns => change(session, `Labelled ${row.name}`, ['session',
+    {op: 'label', ids, ...scope, ...(patterns || !row.id ? {task: taskRecord({...row, ...(patterns && {patterns})})} : {task_id: row.id})}])});
   const tasks = current('tasks');
   const linked = tasks.filter(row => row.projects.some(id => owners.has(id)));
   const entry = heading => row => ({
-    label: row.name, color: row.color, heading, checked: sessions.length === 1 && row.id === session.task_id,
+    label: row.name, color: row.color, heading, checked: sessions.length === 1 && parts.some(part => part.task_id === row.id),
     detail: row.projects.map(id => project(id)?.name).filter(Boolean).join(', '), pick: () => onpick ? onpick(row.id, row.name) : label(row),
   });
   const suggested = tasks.filter(row => candidates.includes(row.id));
   const first = linked.filter(row => !suggested.includes(row));
   const rest = tasks.filter(row => !suggested.includes(row) && !linked.includes(row));
   const items = [...suggested.map(entry('Detected')), ...first.map(entry('Tasks')), ...rest.map(entry(first.length ? 'Other tasks' : 'Tasks'))];
-  if (!onpick && sessions.some(item => item.status !== 'unassigned')) items.push({label: 'No task', heading: 'Change', pick: clear});
-  if (!onpick && sessions.length === 1 && session.parts.some(part => part.labelled)) items.push({label: 'Back to automatic', heading: 'Change', pick: () => reset(session)});
+  if (!onpick && parts.some(part => part.task_id || part.candidates.length)) items.push({label: 'No task', heading: 'Change', pick: clear});
+  if (!onpick && sessions.length === 1 && parts.some(part => part.labelled)) items.push({label: 'Back to automatic', heading: 'Change', pick: () => reset(session)});
   openPicker(anchor, {
     items, label: 'Task', placeholder: tasks.length ? 'Find or create a task…' : 'Name a new task…',
     create: name => ({label: `Create “${name}”`, pick: () => {
@@ -175,24 +175,27 @@ function dayTrack(date, sessions) {
     }));
 }
 
-function taskButton(session) {
-  const parts = mainParts(session);
-  const chosen = parts.map(part => task(part.task_id)).find(Boolean);
-  const names = parts.flatMap(part => part.candidates).map(id => task(id)?.name).filter(Boolean).join(' or ');
-  return el('button', {type: 'button', 'data-focus': `task-${session.start}`, 'aria-haspopup': 'listbox',
+function taskButton(session, part) {
+  const chosen = task(part.task_id);
+  const names = part.candidates.map(id => task(id)?.name).filter(Boolean).join(' or ');
+  const label = chosen?.name ?? (names ? `${names}?` : '+ Task');
+  return el('button', {type: 'button', 'data-focus': `task-${session.start}-${part.project_id}-${part.task_id}`,
+    'aria-label': session.parts.length > 1 ? `${label}, ${partName(part)}` : null, 'aria-haspopup': 'listbox',
     class: `label ${chosen ? '' : names ? 'warning' : 'empty-label'}`, disabled: session.start === session.end,
-    onclick: event => pickTask(event.currentTarget, {sessions: [session]})},
-  chosen && dot(chosen.color), chosen?.name ?? (names ? `${names}?` : '+ Task'));
+    onclick: event => pickTask(event.currentTarget, {sessions: [session], owner: part.project_id})},
+  chosen && dot(chosen.color), label);
 }
 
-function projectNames(session) {
+const partName = part => project(part.project_id)?.name ?? (part.project_id ? 'Several projects' : 'No project');
+
+function projectName(session, part) {
   if (session.status === 'unclaimed') return el('span', {class: 'muted'}, session.hints.map(hint => hint.replace(/^(org|com|dev)\.([^.]+\.)*/, '')).join(', ') || 'No project');
-  return [
-    projectsOf(session).map(project).filter(Boolean).map(row => el('span', {class: 'project-name'}, dot(row.color), row.name)),
-    session.ambiguous.map(ids => el('button', {type: 'button', class: 'label warning', 'data-focus': `owner-${session.start}-${ids}`, 'aria-haspopup': 'listbox',
-      onclick: event => pickOwner(event.currentTarget, session, ids)}, `${names(ids)}?`)),
-  ];
+  const row = project(part.project_id);
+  return row ? el('span', {class: 'project-name'}, dot(row.color), row.name) : el('span', {class: 'muted'}, partName(part));
 }
+
+const ownerButtons = session => session.ambiguous.map(ids => el('button', {type: 'button', class: 'label warning', 'data-focus': `owner-${session.start}-${ids}`, 'aria-haspopup': 'listbox',
+  onclick: event => pickOwner(event.currentTarget, session, ids)}, `${names(ids)}?`));
 
 function tagLink(tag) {
   const number = tag['data.item_number'];
@@ -206,14 +209,24 @@ function tagLink(tag) {
 function sessionRow(session, siblings) {
   const open = expanded.has(session.id);
   const toggle = () => { if (!expanded.delete(session.id)) expanded.add(session.id); update(); };
-  const rounded = share(session);
+  const selected = covered(session);
+  const counted = selected.filter(part => part.rounded_seconds);
+  // The parts which round to zero are only worth showing among the details.
+  const parts = open ? session.parts : counted.length ? counted : selected.slice(0, 1);
+  const duration = (rounded, actual) => el('div', {class: 'session-duration'}, el('strong', null, hours(rounded)), el('small', null, hours(actual)));
+  const taskCell = part => el('div', {class: 'session-task'}, session.status === 'excluded' ? el('span', {class: 'badge'}, 'Excluded') : taskButton(session, part));
+  const single = parts.length === 1 || session.status === 'excluded';
+  const [part] = parts;
+  const details = [ownerButtons(session), session.tags.map(tagLink)];
   return el('li', {id: `session-${session.id}`, class: `session ${session.status}${open ? ' open' : ''}`},
     el('div', {class: 'session-row', onclick: event => { if (!event.target.closest('button, a')) toggle(); }},
       el('button', {type: 'button', class: 'session-time', 'aria-expanded': String(open), 'data-focus': `session-${session.start}`, onclick: toggle},
         el('span', {class: 'chevron', 'aria-hidden': 'true'}, '›'), sessionTimes(session, timezone())),
-      el('div', {class: 'session-task'}, session.status === 'excluded' ? el('span', {class: 'badge'}, 'Excluded') : taskButton(session)),
-      el('div', {class: 'session-projects'}, projectNames(session), session.tags.map(tagLink)),
-      el('div', {class: 'session-duration'}, el('strong', null, hours(rounded)), el('small', null, hours(session.actual_seconds)))),
+      single ? [taskCell(part), el('div', {class: 'session-projects'}, projectName(session, part), details),
+        duration(part.rounded_seconds, session.parts.length > 1 ? part.actual_seconds : session.actual_seconds)] : [
+        parts.map(item => el('div', {class: 'session-part'}, taskCell(item), el('div', {class: 'session-projects'}, projectName(session, item)),
+          duration(item.rounded_seconds, item.actual_seconds))),
+        details.flat().length > 0 && el('div', {class: 'session-projects session-details'}, details)]),
     open && sessionPanel(session, siblings));
 }
 
