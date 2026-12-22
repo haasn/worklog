@@ -4,6 +4,7 @@ import re
 import sys
 from contextlib import nullcontext
 from datetime import UTC, date, datetime
+from fnmatch import fnmatchcase
 
 from .config import SOURCES, Config, set_enabled
 from .journal import Journal, events
@@ -30,6 +31,27 @@ def boundary(value):
         raise argparse.ArgumentTypeError('expected an ISO date or timestamp') from None
 
 
+def selector(value):
+    field, sep, pattern = value.partition('=')
+    if not sep or not all(field.split('.')):
+        raise argparse.ArgumentTypeError('expected FIELD=PATTERN')
+    return field, pattern
+
+
+def matches(event, filters):
+    for field, patterns in filters.items():
+        value = event
+        for key in field.split('.'):
+            if not isinstance(value, dict) or key not in value:
+                return False
+            value = value[key]
+        items = value if isinstance(value, list) else [value]
+        if not any(fnmatchcase(str(item), pattern) for item in items
+                   if not isinstance(item, (list, dict)) for pattern in patterns):
+            return False
+    return True
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(prog='worklog', description='Local activity journal')
     commands = parser.add_subparsers(dest='command', required=True)
@@ -40,7 +62,15 @@ def parse_args(argv):
     show.add_argument('--date', type=date_prefix, help='UTC start date: YYYY, YYYY-MM or YYYY-MM-DD')
     show.add_argument('--after', type=boundary, help='start at or after ISO date/time (default UTC)')
     show.add_argument('--before', type=boundary, help='start before ISO date/time (default UTC)')
-    show.add_argument('--source', help='event source namespace')
+    filters = show.add_argument_group('case-sensitive shell patterns',
+                                      'Repeat a field for alternatives; different fields must all match.')
+    for field in ('source', 'machine', 'type', 'project', 'branch', 'device',
+                  'data.cwd', 'data.program', 'data.category'):
+        option = field.split('.')[-1]
+        filters.add_argument('--' + option, dest='selectors', action='append', metavar='PATTERN',
+                             type=lambda value, key=field: (key, value), help=f'match {field}')
+    filters.add_argument('--where', dest='selectors', action='append', type=selector,
+                         metavar='FIELD=PATTERN', help='match a field or list member, e.g. data.title_matches=mpv')
     status = commands.add_parser('status', help='show local importer health')
     sources = commands.add_parser('sources', help='list registered importers')
     enable = commands.add_parser('enable', help='enable an importer without polling it')
@@ -65,8 +95,11 @@ def execute(args, config):
 
     root = config.root / 'activity'
     if args.command == 'events':
+        filters = {}
+        for field, pattern in args.selectors or []:
+            filters.setdefault(field, []).append(pattern)
         for event in events(root, args.date, after=args.after, before=args.before):
-            if args.source and event['source'] != args.source:
+            if not matches(event, filters):
                 continue
             label = ' '.join(event[k] for k in ('ts', 'machine', 'source', 'type', 'project', 'branch') if k in event)
             if 'project' not in event and 'cwd' in event.get('data', {}):

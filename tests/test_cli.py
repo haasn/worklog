@@ -74,6 +74,18 @@ class CliTest(unittest.TestCase):
         event, = self.cli('events', '--source', 'git')
         self.assertEqual((event['project'], event['type']), ('project', 'git.commit'))
 
+    def test_event_selectors(self):
+        path = self.root / 'activity/desktop/2026-03-01'
+        path.parent.mkdir(parents=True)
+        event = dict(v=1, machine='desktop', ts='2026-03-01T12:00:00Z', source='activitywatch',
+                     id='1', type='window.focus', data=dict(category='media', title_matches=['one', 'two']))
+        path.write_text(json.dumps(event) + '\n')
+        args = ('events', '--machine=desktop', '--type=window.*', '--where=data.title_matches=t*')
+        self.assertEqual(len(self.cli(*args, '--category=editor', '--category=media')), 1)
+        self.assertEqual(self.cli(*args, '--category=editor'), [])
+        self.assertEqual(self.cli(*args, '--project=*'), [])
+        self.cli('events', '--where=bad', status=2)
+
     def test_event_dates(self):
         self.cli('import')
         self.assertEqual(len(self.cli('events', '--date=2026', '--after', '2026-02-01T01:00+01:00')), 1)
