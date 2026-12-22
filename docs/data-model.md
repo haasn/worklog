@@ -22,7 +22,7 @@ One UTF-8 JSON object per line, terminated by LF. Examples from `activity/deskto
 ```jsonl
 {"v":1,"ts":"2026-12-21T09:00:00.000000Z","machine":"desktop","source":"fish","id":"desktop:1797843600:git:1","type":"shell.command","data":{"program":"git"}}
 {"v":1,"ts":"2026-12-21T09:01:02.000000Z","machine":"desktop","source":"pi","id":"session42:entry7","type":"agent.prompt","project":"example","branch":"topic"}
-{"v":1,"ts":"2026-12-21T09:03:00.000000Z","machine":"desktop","source":"activitywatch","id":"desktop:window:827","type":"window.focus","duration":83.42,"data":{"app":"konsole"}}
+{"v":1,"ts":"2026-12-21T09:03:00.000000Z","machine":"desktop","source":"activitywatch","id":"desktop:window:827","type":"window.focus","duration":83.42,"data":{"category":"terminal"}}
 {"v":1,"ts":"2026-12-21T09:07:11.000000Z","machine":"desktop","source":"github","id":"github.com:review:1234","type":"review.submitted","project":"example"}
 ```
 
@@ -38,7 +38,7 @@ One UTF-8 JSON object per line, terminated by LF. Examples from `activity/deskto
 | `branch` | Optional branch observed at the time. Omit for detached or unknown HEAD. |
 | `device` | Optional user input device if known. A workstation importing a review doesn't establish where it was written. |
 | `duration` | Optional finite, nonnegative seconds measured by the source. Absent means a point observation; zero is a valid measurement. |
-| `data` | Optional object of source-specific JSON metadata, e.g. app name, worktree ID or command category. |
+| `data` | Optional object of source-specific JSON metadata, e.g. app category, worktree ID or command category. |
 
 Omit unknown optional fields. Keep additional metadata inside `data`. Readers ignore unknown fields and report unsupported versions. Never copy full command lines, prompts, transcripts, window titles, URLs or API responses by default. Allowlist the fields to keep before writing anything to the synced tree.
 

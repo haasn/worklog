@@ -13,6 +13,7 @@ python3 -m worklog enable claude      # ~/.claude/history.jsonl
 python3 -m worklog enable pi          # ~/.pi/agent/sessions
 python3 -m worklog enable fish        # ~/.local/share/fish/fish_history
 python3 -m worklog enable git         # ~/dev
+python3 -m worklog enable activitywatch  # local ActivityWatch server
 python3 -m worklog sources
 python3 -m worklog import --dry-run   # read and validate, preview counts
 python3 -m worklog import             # or specify one source: import claude
@@ -22,9 +23,17 @@ python3 -m worklog events --date 2026-03-01 --source claude --json
 
 For a nonstandard location, pass a history file, Pi sessions directory or Git source directory after the name, e.g. `python3 -m worklog enable pi ~/other/sessions`. Relative paths are saved as absolute paths. `python3 -m worklog disable pi` keeps the path, checkpoint and journal. Re-enabling without a path reuses the saved setting.
 
-These commands edit `[importers.NAME]` sections in `~/.config/worklog/config.toml`. Each section enables its importer unless `enabled = false`. Without configuration, no source is polled. `activitywatch` is registered but not yet implemented.
+These commands edit `[importers.NAME]` sections in `~/.config/worklog/config.toml`. Each section enables its importer unless `enabled = false`. Without configuration, no source is polled.
 
 Every command supports `--json` for JSON Lines on stdout. Errors go to stderr. Import exits nonzero if any importer failed, after trying the others. Run it manually or from a scheduler. A missed run delays collection only while the upstream history is retained.
+
+## ActivityWatch
+
+Requires a running [ActivityWatch](https://docs.activitywatch.net/en/latest/api/rest.html) server and watchers. Worklog reads local `currentwindow` and `afkstatus` buckets from `127.0.0.1:5600` (override `port` under `[importers.activitywatch]`). The first poll reads all available history. Later polls revisit the latest heartbeat in each bucket and append duration increases.
+
+**Window titles, app IDs, URLs and raw bucket names are never saved by this importer.** Exact app IDs in the [allowlist](worklog/importers/activitywatch.py) map to `terminal`, `editor` or `browser` in `data.category`. All other windows produce `window.focus` with timing but no category. Focus changes and `desktop.active` / `desktop.idle` intervals still reveal usage patterns. None of these intervals alone establishes working time.
+
+This filtering applies to worklog only. ActivityWatch itself may store full window titles and application names.
 
 ## Git reflogs
 
