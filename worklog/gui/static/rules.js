@@ -12,11 +12,12 @@ const order = field => field === 'branch' ? -1 : rank(field);
  *
  * `task` is a record or a draft of one. Calls `onsubmit` with its new patterns,
  * or with null to leave them alone, which includes when there is nothing to ask.
+ * With `owner`, only that project of the sessions counts.
  */
-export async function askRules(anchor, {task, ids, onsubmit}) {
+export async function askRules(anchor, {task, ids, owner, onsubmit}) {
   const {patterns = {}, projects = []} = task;
   // If the sessions have changed, labelling them fails with the same message.
-  const {attributes} = await post('/api/evidence', {ids, patterns, projects}).catch(() => ({attributes: []}));
+  const {attributes} = await post('/api/evidence', {ids, patterns, projects, ...(owner && {project_id: owner})}).catch(() => ({attributes: []}));
   if (!attributes.length) return onsubmit(null);
   const submit = el('button', {class: 'primary'});
   const matches = el('p', {class: 'hint', 'aria-live': 'polite'});

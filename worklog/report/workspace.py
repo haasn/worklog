@@ -114,9 +114,10 @@ class Workspace:
             self._owners = key, entries, matching.classify(entries, records)
         _, entries, owners = self._owners
         grace = settings.duration(policy['inactivity_grace']) // timedelta(microseconds=1)
-        key = key, grace, records['sessions']
+        block = settings.duration(policy['block']) // timedelta(microseconds=1)
+        key = key, grace, block, records['sessions']
         if self._sessions[0] != key:
-            self._sessions = key, sessions.build(entries, owners, records, grace)
+            self._sessions = key, sessions.build(entries, owners, records, grace, block)
         return Ledger(entries, owners, self._sessions[1], records, policy)
 
     def report(self, params: Mapping[str, str]) -> dict:
@@ -232,10 +233,14 @@ class Workspace:
                     'shared': [{'project_id': project, 'count': number} for project, number in shared.most_common()]}
 
     def evidence(self, body: dict) -> dict:
-        """List attributes of sessions which could identify a draft task, but do not yet match it."""
-        draft = _draft(body, 'ids')
+        """List attributes of sessions which could identify a draft task, but do not yet match it.
+
+        With `project_id`, only consider that part of the sessions.
+        """
+        draft = _draft(body, 'ids', 'project_id')
         if not isinstance(body.get('ids'), list):
             raise ValueError('choose a session')
+        part = body.get('project_id')
         matcher = Patterns([dict(draft, id='draft')])
         scope = set(draft['projects'])
         skipped = UNSPECIFIC | ({'project', 'repository'} if scope else set())
@@ -244,7 +249,7 @@ class Workspace:
             ledger = self._ledger()
             found = {item.index: item.owners for identity in body['ids'] for item in _session(ledger, identity).items}
             for index, owner in found.items():
-                if scope and not scope & owner.projects:
+                if scope and not scope & owner.projects or part is not None and part not in (owner.projects or {sessions.NONE}):
                     continue
                 entry = ledger.entries[index]
                 for field, value in entry.attributes:
@@ -450,8 +455,8 @@ def _session(ledger: Ledger, identity: object) -> sessions.Session:
 
 def _session_revision(ledger: Ledger, session: sessions.Session, detail: dict) -> str:
     # Automatic IDs can stay the same as the session grows or rules change.
-    state = (session.start, session.end, session.task, sorted(session.candidates), session.record,
-             overview.status(session), ledger.policy, detail)
+    parts = [(part.project, sorted(part.tasks), part.elapsed) for part in session.parts]
+    state = session.start, session.end, session.excluded, parts, session.record, ledger.policy, detail
     return sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
@@ -474,6 +479,18 @@ def _edit(session: sessions.Session, **fields: object) -> dict:
     if 'cover_end' in record:
         record = {**record, 'cover_end': max(record['cover_end'], end)}
     return {**record, 'start': start, 'end': end, **fields}
+
+
+def _label(session: sessions.Session, task: str | None, project: str | None) -> dict:
+    """Choose the task of a session, or of a single project in it."""
+    owners = {part.project or sessions.NONE for part in session.parts}
+    if project is not None and project not in owners:
+        raise ValueError('this session has changed; try again')
+    record = _edit(session, excluded=False)
+    if project is not None and len(owners) > 1:
+        return record | {'tasks': {**record.get('tasks', {}), project: task}}
+    record.pop('tasks', None)
+    return record | {'task_id': task}
 
 
 def _new(record: dict) -> dict:
@@ -513,6 +530,8 @@ def _session_edit(ledger: Ledger, body: dict, _: str) -> list[Change]:
         body = {key: value for key, value in body.items() if key != 'task'} | {'task_id': record['id']}
     expected = {'label': {'ids', 'task_id'}, 'exclude': {'ids', 'excluded'}, 'move': {'id', 'start', 'end'},
                 'split': {'id', 'at'}, 'merge': {'ids'}, 'reset': {'ids'}, 'add': {'start', 'end', 'task_id'}}
+    if operation == 'label' and 'project_id' in body:
+        expected['label'].add('project_id')
     if operation not in expected or body.keys() != expected[operation] | {'op'}:
         raise ValueError('invalid session edit')
     if 'task_id' in body and not saved:
@@ -533,11 +552,9 @@ def _session_edit(ledger: Ledger, body: dict, _: str) -> list[Change]:
             return _merge(ledger, selected)
         if any(session.start == session.end for session in selected):
             raise ValueError('this session has no duration; add time instead')
-        field = 'task_id' if operation == 'label' else 'excluded'
-        changes = {field: body[field]}
         if operation == 'label':
-            changes['excluded'] = False
-        return saved + [('sessions', _edit(session, **changes)) for session in selected]
+            return saved + [('sessions', _label(session, body['task_id'], body.get('project_id'))) for session in selected]
+        return [('sessions', _edit(session, excluded=body['excluded'])) for session in selected]
     session = _session(ledger, body['id'])
     if operation == 'move':
         start, end = _time(ledger, body['start']), _time(ledger, body['end'])
@@ -561,8 +578,18 @@ def _merge(ledger: Ledger, selected: list[sessions.Session]) -> list[Change]:
     if first.start == last.end:
         raise ValueError('these sessions have no duration')
     record = _edit(first, end=stamp(last.end), cover_end=_edit(last).get('cover_end', stamp(last.end)), excluded=False)
-    tasks = {session.task for session in selected if session.task is not None}
+    tasks = {task for session in selected for part in session.parts if len(part.tasks) == 1 for task in part.tasks}
     record.pop('task_id', None)
+    record.pop('tasks', None)
     if len(tasks) == 1:
         record['task_id'], = tasks
+    else:
+        # Keep what was chosen for a project, unless the sessions disagree.
+        chosen: dict[str, set[str | None]] = {}
+        for session in selected:
+            for part in session.parts:
+                if part.chosen:
+                    chosen.setdefault(part.project or sessions.NONE, set()).add(next(iter(part.tasks), None))
+        if kept := {project: next(iter(found)) for project, found in chosen.items() if len(found) == 1}:
+            record['tasks'] = kept
     return [*_make_room(ledger, first.start, last.end, first.id), ('sessions', record)]

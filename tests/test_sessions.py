@@ -45,25 +45,26 @@ class SessionsTest(unittest.TestCase):
 
     def spans(self, *args, **kwargs):
         return [((s.start - ORIGIN) / MINUTE, (s.end - ORIGIN) / MINUTE,
-                 'excluded' if s.excluded else 'conflict' if s.conflict else s.task)
-                for s in self.build(*args, **kwargs)]
+                 'excluded' if s.excluded else self.task(s)) for s in self.build(*args, **kwargs)]
+
+    def task(self, session):
+        """The tasks of the longest part."""
+        return '|'.join(sorted(session.parts[0].tasks)) or None
 
     def test_only_a_gap_over_the_grace_ends_a_session(self):
         events = [event(0, 'a'), event(10, 'c', machine='laptop'), event(20, 'a'), event(31, 'a')]
         self.assertEqual(self.spans(events), [(0, 20, 'A'), (31, 31, 'A')])
-        session = self.build(events)[0]
-        self.assertEqual(session.projects, {'a': 10 * MINUTE, 'c': 10 * MINUTE})
 
     def test_switching_tasks_splits_unless_brief(self):
         self.assertEqual(self.spans(points(0, 30, 'a') + points(35, 60, 'b')), [(0, 35, 'A'), (35, 60, 'B')])
         brief = points(0, 30, 'a') + points(35, 40, 'b') + points(45, 60, 'a')
         self.assertEqual(self.spans(brief), [(0, 60, 'A')])
 
-    def test_alternating_or_overlapping_tasks_conflict(self):
-        alternating = [event(minute, 'ab'[minute // 5 % 2]) for minute in range(0, 61, 5)]
-        self.assertEqual(self.spans(alternating), [(0, 60, 'conflict')])
+    def test_alternating_or_overlapping_tasks_share_a_session(self):
+        alternating = [event(minute, 'ab'[minute // 5 % 2]) for minute in range(0, 60, 5)] + [event(60)]
+        self.assertEqual(self.parts(alternating), [('a', 'A', 30), ('b', 'B', 30)])
         overlapping = [event(0, 'a', until=60), event(0, 'b', until=60, machine='laptop')]
-        self.assertEqual(self.spans(overlapping), [(0, 60, 'conflict')])
+        self.assertEqual(self.parts(overlapping), [('a', 'A', 60), ('b', 'B', 60)])
 
     def test_work_without_a_task_joins_a_task_of_the_same_project(self):
         plain = event(0, 'a', kind='plain')
@@ -75,7 +76,7 @@ class SessionsTest(unittest.TestCase):
                              event(18, 'a', kind='tagged'), event(27, 'a'), event(36, 'a')])
             with self.subTest(other=other):
                 sessions = build(items, classify(items, records), records, 10 * MINUTE)
-                self.assertEqual([session.task for session in sessions], expected)
+                self.assertEqual([self.task(session) for session in sessions], expected)
 
     def test_work_without_a_task_splits_between_projects_unless_brief(self):
         def spans(*args):
@@ -88,13 +89,16 @@ class SessionsTest(unittest.TestCase):
         events = points(0, 30, 'a') + points(35, 60, 'b')
         self.assertEqual(spans(events, edit(0, 35)), [(0, 35), (35, 60)])
         self.assertEqual(spans(events, edit(0, 20)), [(0, 35), (35, 60)])
+        # Labelling one part of it does not join another session either.
+        events += [event(12, 'b'), event(15, 'a')]
+        self.assertEqual(spans(events, edit(0, 35, tasks={'b': None})), [(0, 35), (35, 60)])
 
     def test_unmatched_activity_splits_off_unless_brief(self):
         events = points(0, 20, 'c') + points(25, 25) + points(30, 50, 'c')
         self.assertEqual(len(self.build(events)), 1)
         events = points(0, 20, 'c') + points(25, 60) + points(65, 85, 'c')
         first, other, last = self.build(events)
-        self.assertEqual((other.key, other.projects), (None, {None: 45 * MINUTE}))
+        self.assertEqual((other.unclaimed, other.end - other.start), (True, 45 * MINUTE))
 
     def test_unmatched_activity_between_the_same_work_belongs_to_it(self):
         for gap, project, expected in ((25, 'c', 1), (30, 'c', 3), (25, 'b', 3)):
@@ -107,8 +111,8 @@ class SessionsTest(unittest.TestCase):
             events = points(0, minutes, 'c') + points(minutes, 90)
             with self.subTest(minutes=minutes):
                 session, = self.build(events, edit(0, 90))
-                self.assertEqual((session.unclaimed, session.projects),
-                                 (unclaimed, {None if unclaimed else 'c': 90 * MINUTE}))
+                self.assertEqual((session.unclaimed, [part[:3] for part in session.parts]),
+                                 (unclaimed, [(None if unclaimed else 'c', frozenset(), 90 * MINUTE)]))
 
     def test_idle_clips_measured_time_and_only_bridges_the_grace(self):
         def spans(until):
@@ -117,6 +121,48 @@ class SessionsTest(unittest.TestCase):
         short, = spans(28)
         self.assertEqual((short.end - short.start, short.measured), (60 * MINUTE, 52 * MINUTE))
         self.assertEqual([s.end - s.start for s in spans(40)], [20 * MINUTE, 20 * MINUTE])
+
+    def parts(self, *args, **kwargs):
+        session, = self.build(*args, **kwargs)
+        return [(part.project, *sorted(part.tasks), part.elapsed / MINUTE) for part in session.parts]
+
+    def test_parts_get_every_block_in_which_they_match(self):
+        # Of 24 blocks, 4 only match a, 10 only b, 6 both, and 4 neither.
+        kinds = 'aabb..bbXXXbbXXXbbaa..bb'
+        events = [event(5 * number + offset, project) for number, kind in enumerate(kinds)
+                  for offset, project in ((1, 'a' if kind in 'aX' else None), (3, 'b' if kind in 'bX' else None))]
+        self.assertEqual(self.parts(events, edit(0, 120), tasks=()), [('b', 96), ('a', 60)])
+        # The last block is shorter.
+        self.assertEqual(self.parts([event(0, 'a', until=11), event(11, 'b', until=12)], tasks=()),
+                         [('a', 12), ('b', 2)])
+        # Both projects match, which only counts without a clear match.
+        self.assertEqual(self.parts([event(0, 'a', until=10), event(4, 'ab', until=20)], tasks=()),
+                         [('a', 10), ('several', 10)])
+
+    def test_tasks_of_one_project_have_separate_parts(self):
+        projects = [{'id': 'a', 'over': [], 'patterns': {'project': ['^a$']}}]
+        tasks = [{'id': name, 'projects': ['a'], 'patterns': {'branch': [f'^{name}']}} for name in ('x', 'xy')]
+        for branches, expected in ((('x', None, 'z', 'x'), {('x',): 20}),
+                                   ((None, 'x', None, 'xy'), {('x',): 15, ('x', 'xy'): 5})):
+            items = entries([event(5 * number, 'a', until=5 * number + 5, **({'branch': name} if name else {}))
+                             for number, name in enumerate(branches)])
+            records = {'projects': projects, 'tasks': tasks, 'entries': [], 'sessions': []}
+            with self.subTest(branches=branches):
+                session, = build(items, classify(items, records), records, 10 * MINUTE)
+                self.assertEqual({tuple(sorted(part.tasks)): part.elapsed / MINUTE for part in session.parts}, expected)
+
+    def test_chosen_tasks_apply_to_their_projects(self):
+        events = points(0, 60, 'a') + points(2, 60, 'c')
+        self.assertEqual(self.parts(events, edit(0, 60, task_id='A')), [('a', 'A', 60), ('c', 60)])
+        self.assertEqual(self.parts(events, edit(0, 60, task_id='B')), [('a', 'B', 60), ('c', 'B', 60)])
+        self.assertEqual(self.parts(events, edit(0, 60, task_id=None)), [('a', 60), ('c', 60)])
+        self.assertEqual(self.parts([], edit(0, 30, task_id='A')), [('a', 'A', 30)])
+        for tasks, expected in (({'c': 'B'}, [('a', 'A', 60), ('c', 'B', 60)]), ({'a': None}, [('a', 60), ('c', 60)]),
+                                ({'a': 'gone'}, [('a', 'A', 60), ('c', 60)])):
+            with self.subTest(tasks=tasks):
+                self.assertEqual(self.parts(events, edit(0, 60, tasks=tasks)), expected)
+        self.assertEqual(self.parts(events, edit(0, 60, task_id='A', tasks={'c': 'B'})),
+                         [('a', 'A', 60), ('c', 'B', 60)])
 
     def test_edited_sessions_replace_what_they_cover(self):
         events = points(0, 60, 'a')

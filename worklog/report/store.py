@@ -14,7 +14,7 @@ from .patterns import validate_patterns
 
 _FIELDS = {
     'tasks': {'name', 'color', 'archived', 'projects', 'patterns'},
-    'sessions': {'start', 'end', 'cover_start', 'cover_end', 'task_id', 'excluded'},
+    'sessions': {'start', 'end', 'cover_start', 'cover_end', 'task_id', 'tasks', 'excluded'},
     'entries': {'ref', 'project_id'},
 }
 _METADATA = {'v', 'id', 'revision', 'deleted'}
@@ -70,6 +70,11 @@ def _validate_session(record: dict) -> None:
         raise ValueError('session end must follow its start')
     if record.get('task_id') is not None and not _id(record['task_id']):
         raise ValueError('expected a task ID or null for the session')
+    # Overrides the task of the session for some of its projects.
+    tasks = record.get('tasks', {})
+    if not isinstance(tasks, dict) or not all(
+            _text(project) and (task is None or _id(task)) for project, task in tasks.items()):
+        raise ValueError('expected a task ID or null for each project')
     if type(record.setdefault('excluded', False)) is not bool:
         raise ValueError('excluded must be boolean')
 

@@ -84,6 +84,33 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(self.sessions(reset['report']), [('10:00', '10:55', 'unassigned', None, False)])
         self.assertEqual(self.sessions(self.undo(reset)['report']), self.sessions(merged['report']))
 
+    def test_labelling_one_project_of_a_session(self):
+        self.configure('other', {'name': 'Other', 'project': 'other'})
+        self.add('2026-03-02T10', 'other', step=7)
+        other = self.change('tasks', {'name': 'Else', 'projects': []})['saved'][0]
+
+        def parts(report):
+            session, = report['sessions']
+            return session['id'], {part['project_id']: (part['task_id'], part['labelled']) for part in session['parts']}
+        session, original = parts(self.workspace.report(DATE))
+        self.assertEqual(original, {'work': (None, False), 'other': (None, False)})
+        label = {'op': 'label', 'ids': [session]}
+        first = self.change('session', label | {'task_id': other['id'], 'project_id': 'other'})
+        session, found = parts(first['report'])
+        self.assertEqual(found, {'work': (None, False), 'other': (other['id'], True)})
+        second = self.change('session', label | {'ids': [session], 'task_id': self.task['id'], 'project_id': 'work'})
+        self.assertEqual(parts(second['report'])[1], {'work': (self.task['id'], True), 'other': (other['id'], True)})
+        self.assertEqual(parts(self.undo(second)['report'])[1], found)
+        # Without a project, the task is for all of the session.
+        everything = self.change('session', label | {'ids': [session], 'task_id': None})
+        self.assertEqual(parts(everything['report'])[1], {'work': (None, True), 'other': (None, True)})
+        with self.assertRaisesRegex(ValueError, 'has changed'):
+            self.change('session', label | {'ids': [session], 'task_id': None, 'project_id': 'missing'})
+        evidence = {'ids': [session], 'patterns': {}, 'projects': []}
+        for project, values in ((None, {'work', 'other'}), ('work', {'work'})):
+            found = self.workspace.evidence(evidence | ({'project_id': project} if project else {}))['attributes']
+            self.assertEqual({row['value'] for row in found if row['field'] == 'project'}, values)
+
     def test_ambiguous_entries_are_settled_once_per_pair_or_individually(self):
         self.configure('agent', {'name': 'Pi', 'source': 'pi'})
         pair = ('agent', 'work')

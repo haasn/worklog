@@ -47,17 +47,20 @@ def _local_timezone() -> str:
 
 
 def validate_policy(policy: dict) -> dict:
-    if not isinstance(policy, dict) or policy.keys() - {'timezone', 'inactivity_grace', 'rounding'}:
-        raise ValueError('expected timezone, inactivity_grace and rounding in [report]')
-    result = {'inactivity_grace': '10m', 'rounding': '15m', **policy}
+    if not isinstance(policy, dict) or policy.keys() - {'timezone', 'inactivity_grace', 'rounding', 'block'}:
+        raise ValueError('expected timezone, inactivity_grace, rounding and block in [report]')
+    result = {'inactivity_grace': '10m', 'rounding': '15m', 'block': '5m', **policy}
     result['timezone'] = _timezone(result['timezone']) if 'timezone' in result else _local_timezone()
-    for key in ('inactivity_grace', 'rounding'):
+    for key in ('inactivity_grace', 'rounding', 'block'):
         value = result[key]
         if key == 'rounding' and value == '0m':
             continue
         if not isinstance(value, str) or re.fullmatch(r'[1-9][0-9]*[smhd]', value) is None:
             raise ValueError(f'report.{key} must be a positive whole number followed by s, m, h, or d'
                              + (' or 0m' if key == 'rounding' else ''))
+    # Shorter blocks would only make reports slow.
+    if duration(result['block']) < timedelta(minutes=1):
+        raise ValueError('report.block must be at least 1m')
     return result
 
 

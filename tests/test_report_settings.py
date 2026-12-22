@@ -25,10 +25,10 @@ class ReportSettingsTest(unittest.TestCase):
         secrets = self.path.with_name('secrets.toml')
         secrets.write_text('# synthetic credentials\n')
         before = load_policy()
-        self.assertEqual(before, {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '15m'})
+        self.assertEqual(before, {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '15m', 'block': '5m'})
         configure('pi', ['enabled=true'])
         save_policy(timezone='Europe/Berlin', rounding='0m')
-        self.assertEqual(load_policy(), {'timezone': 'Europe/Berlin', 'inactivity_grace': '10m', 'rounding': '0m'})
+        self.assertEqual(load_policy(), {'timezone': 'Europe/Berlin', 'inactivity_grace': '10m', 'rounding': '0m', 'block': '5m'})
         self.assertIn('[importers.pi]\nenabled = true # manual', self.path.read_text())
         self.assertIn('timezone = "Europe/Berlin" # reporting timezone', self.path.read_text())
         self.assertIn('[report] # local', self.path.read_text())
@@ -37,12 +37,12 @@ class ReportSettingsTest(unittest.TestCase):
 
     def test_invalid_policy_is_rejected(self):
         for fields in ({'timezone': 'not/a/timezone'}, {'rounding': '0s'}, {'rounding': 15},
-                       {'inactivity_grace': '0m'}, {'inactivity_grace': '1.5m'}, {'unknown': '1m'}):
+                       {'inactivity_grace': '0m'}, {'inactivity_grace': '1.5m'}, {'block': '59s'}, {'unknown': '1m'}):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 save_policy(**fields)
         self.assertFalse(self.path.exists())
         self.assertEqual(validate_policy({'timezone': 'UTC', 'rounding': '0m'}),
-                         {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '0m'})
+                         {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '0m', 'block': '5m'})
 
     def test_refuses_unsupported_report_layout_without_writing(self):
         original = 'report = { timezone = "UTC" }\n[importers.pi]\n'

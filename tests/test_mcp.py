@@ -88,9 +88,10 @@ class McpTest(unittest.IsolatedAsyncioTestCase):
 
         task, = (await self.call(client, 'save_task', task={'name': 'Follow-up', 'projects': ['example']}))['saved']
         edit = {'op': 'label', 'sessions': [session], 'task_id': task['id']}
+        await self.call(client, 'edit_session', error='has changed', edit=edit | {'project_id': 'missing'})
         old = self.activity / 'desktop/2025-01-01'
         evidence = old.read_bytes()
-        saved = await self.call(client, 'edit_session', edit=edit)
+        saved = await self.call(client, 'edit_session', edit=edit | {'project_id': 'example'})
         dashboard = dispatch('GET', '/api/report', query, {})
         row, = dashboard['sessions']
         self.assertEqual(row['task_id'], task['id'])
