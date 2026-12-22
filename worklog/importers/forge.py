@@ -27,6 +27,22 @@ def has_next(headers):
     return bool(_next.search(headers.get('Link', '')))
 
 
+class ForgeHTTPError(RuntimeError):
+    def __init__(self, source, status):
+        super().__init__(f'{source} API returned HTTP {status}')
+        self.status = status
+
+
+def reference(repository, kind=None, number=None):
+    data = {}
+    if isinstance(repository, str) and re.fullmatch(r'[\w.-]+(?:/[\w.-]+)+', repository):
+        data['repository'] = repository
+    if kind and type(number) is int and number > 0:
+        data['item_kind'] = kind
+        data['item_number'] = number
+    return data
+
+
 def timestamp(row, field):
     try:
         stamp = datetime.fromisoformat(row[field])
@@ -129,7 +145,7 @@ class PublicForge:
                 headers = response.headers
         except HTTPError as exc:
             exc.close()
-            raise RuntimeError(f'{self.source} API returned HTTP {exc.code}') from None
+            raise ForgeHTTPError(self.source, exc.code) from None
         except (URLError, OSError, HTTPException):
             raise RuntimeError(f'{self.source} API request failed') from None
         except ValueError:
@@ -152,6 +168,9 @@ class PublicForge:
         if type(repository_id) is int and repository_id > 0:
             event['data'] = {'repository_id': repository_id}
         return event
+
+    def details(self, row, kind, repository_id, url, auth):
+        return {}
 
     def poll(self, machine, cursor):
         today = datetime.now(UTC).date()
@@ -189,7 +208,11 @@ class PublicForge:
                             continue
                         kind, repository_id = self.classify(row, private=private)
                         if kind:
-                            events.append(self.event(row, stamp, kind, machine, instance, repository_id))
+                            event = self.event(row, stamp, kind, machine, instance, repository_id)
+                            details = self.details(row, kind, repository_id, url, auth)
+                            if details:
+                                event.setdefault('data', {}).update(details)
+                            events.append(event)
                     if events:
                         # Offset pages can shift as new events arrive. Retry from the old boundary.
                         yield Batch(events, {'checked': dict(checked)})
