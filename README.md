@@ -79,7 +79,8 @@ Run `worklog gui` to open the dashboard. It prints a loopback URL and opens it i
 
 - **Projects** claim activity by its attributes, such as a detected project, directory, app or window title. Any one match is enough. With no projects yet, the dashboard suggests some from recent activity.
 - **Tasks** are labels for sessions. Click a session's label to choose or create one, or give a task attributes to have it detected.
-- **Report** covers one period. Click its title for a calendar, and add filters next to it. Open a session to split it, change its times, merge it with another or exclude it. Every change applies at once and can be undone.
+- The **sidebar** lists your projects with their hours in the selected period. Click one to see only its time.
+- **Report** covers one period, which you choose at the top, next to any filters. Click a column of the chart to open that day, month or year. Open a session to split it, change its times, merge it with another or exclude it. Every change applies at once and can be undone.
 - **Review** lists sessions without a task or with several possible ones, and activity matching several projects.
 - **Settings** has the timezone, rounding and the gap which ends a session.
 
