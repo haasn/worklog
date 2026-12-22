@@ -6,7 +6,7 @@ from contextlib import nullcontext
 from datetime import UTC, date, datetime
 from fnmatch import fnmatchcase
 
-from .config import SOURCES, Config, set_enabled
+from .config import SOURCES, Config, configure, set_enabled
 from .credentials import AUTH_SOURCES, configure_token
 from .journal import Journal, events
 from .runner import locked, read_state, run
@@ -75,6 +75,10 @@ def parse_args(argv):
                          metavar='FIELD=PATTERN', help='match a field or list member, e.g. data.title_matches=mpv')
     status = commands.add_parser('status', help='show local importer health')
     sources = commands.add_parser('sources', help='list registered importers')
+    settings = commands.add_parser('config', help='create or update a source profile (new profiles are manual by default)')
+    settings.add_argument('source', choices=sorted(SOURCES))
+    settings.add_argument('assignments', nargs='+', metavar='KEY=VALUE',
+                          help='e.g. path=~/dev, enabled=true, username=alice, instances=one.example,two.example')
     enable = commands.add_parser('enable', help='enable an importer without polling it')
     enable.add_argument('source', choices=sorted(SOURCES))
     enable.add_argument('path', nargs='?', help='history file, Zed database, Pi sessions directory, or Git repository root')
@@ -84,7 +88,7 @@ def parse_args(argv):
     auth.add_argument('source', choices=sorted(AUTH_SOURCES))
     auth.add_argument('instance', nargs='?', help='configured HTTPS instance (required if there are several)')
     auth.add_argument('--token-file', metavar='PATH', help='read the token from an existing private file instead of prompting')
-    for sub in (poll, show, status, sources, enable, disable, auth):
+    for sub in (poll, show, status, sources, settings, enable, disable, auth):
         sub.add_argument('--json', action='store_true', help='emit JSON Lines')
     args = parser.parse_args(argv)
     if args.command == 'import' and args.rescan and args.source is None:
@@ -125,6 +129,10 @@ def execute(args, config):
             if 'duration' in event:
                 label += f" {event['duration']}s"
             output(event, label)
+        return 0
+    if args.command == 'config':
+        configure(args.source, args.assignments)
+        show_source(args.source, args.source in Config.load().enabled)
         return 0
     if args.command in ('enable', 'disable'):
         active = args.command == 'enable'

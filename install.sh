@@ -61,8 +61,8 @@ ask() {
 
 offer() {
     echo "Detected $1 ($2)"
-    if ask "Enable $1?"; then
-        "$launcher" enable "$1"
+    if ask "Import $1 automatically?"; then
+        "$launcher" config "$1" enabled=true
     fi
 }
 
@@ -101,7 +101,7 @@ if ! command -v systemctl >/dev/null || ! systemctl --user daemon-reload; then
 elif systemctl --user is-active --quiet worklog-import.timer; then
     echo 'The worklog timer is already active.'
 elif [[ $sources != *': enabled'* ]]; then
-    echo 'Enable a source first with worklog enable SOURCE.'
+    echo 'Select a source first with worklog config SOURCE enabled=true.'
 else
     echo 'The first import reads all retained history. Check your hostname and journal sync first.'
     if ask 'Start importing every five minutes and enable at login?'; then

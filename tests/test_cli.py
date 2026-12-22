@@ -41,12 +41,12 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.cli('import'), [])
         self.assertEqual(self.cli('import', 'claude')[0]['new'], 0)
         self.assertEqual(self.cli('import'), [])
-        self.cli('enable', 'claude', str(self.history))
+        self.cli('config', 'claude', f'path={self.history}')
         self.env['CLAUDE_CONFIG_DIR'] = str(self.root)
         self.cli('disable', 'claude')
         self.cli('enable', 'claude')
         self.assertEqual(self.cli('import')[0]['new'], 0)
-        self.cli('enable', 'pi', str(self.base))
+        self.cli('config', 'pi', f'path={self.base}')
         self.assertEqual(self.cli('import', 'pi')[0]['new'], 0)
 
     def test_fish_default_and_compaction(self):
@@ -62,7 +62,7 @@ class CliTest(unittest.TestCase):
 
     def test_rescan(self):
         history = self.base / 'fish_history'
-        self.cli('enable', 'fish', str(history))
+        self.cli('config', 'fish', f'path={history}')
         history.write_text('- cmd: make test\n  when: 100\n')
         self.cli('import', 'fish')
         state = self.root / 'state/fish.json'
@@ -102,7 +102,7 @@ class CliTest(unittest.TestCase):
         self.assertNotIn('private', json.dumps(stored))
 
     def test_enable_activitywatch(self):
-        self.cli('enable', 'activitywatch', 'unexpected-path', status=1)
+        self.cli('config', 'activitywatch', 'path=unexpected-path', status=1)
         self.assertEqual(self.cli('enable', 'activitywatch'),
                          [{'name': 'activitywatch', 'enabled': True}])
         self.assertFalse(self.root.exists())
