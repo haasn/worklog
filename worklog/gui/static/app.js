@@ -219,7 +219,9 @@ function render() {
       review: () => review(state, inspect, correct, edit, {visibility: reviewVisibility, scope, catalog, widenPeriod: widenPeriod()}),
       tasks: () => manage(state, edit, {catalog, scope}), settings: () => settings(state, edit),
     };
-    content.replaceChildren(...nodes[view]());
+    const next = nodes[view]();
+    // Leave the live Settings controls attached so a refresh doesn't blur an edit.
+    if (view !== 'settings' || content.firstElementChild !== next[0]) content.replaceChildren(...next);
   }
 }
 
