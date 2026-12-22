@@ -56,6 +56,32 @@ class ReportEngineTests(unittest.TestCase):
         self.assertIn('inferred gap: shared session', result['sessions'][0]['reasons'])
         self.assertEqual(result['sessions'][0]['evidence'], [a, b])
 
+    def test_build_bridges_a_known_project_across_cwd_and_git_evidence(self):
+        git = event('commit', 0, project='placebo', source='git', kind='git.commit')
+        agent = event('prompt', 4, data={'cwd': '/home/user/dev/placebo/src'})
+        similar = event('similar', 6, data={'cwd': '/home/user/dev/not-placebo/src'})
+        lone = event('lone', 7, data={'cwd': '/home/user/dev/unknown/src'})
+        explicit = event('labelled', 8, project='other', data=agent['data'])
+        catalog = records(rules=[{'task_id': 'a', 'match': {'project': 'placeb?', 'source': 'pi'}},
+                                 {'task_id': 'b', 'match': {'project': 'Placebo'}}])
+        result = build([git, agent, similar, explicit, lone], POLICY, catalog)
+        work, = [s for s in result['sessions'] if s['actual_seconds']]
+        self.assertEqual((work['task_id'], work['actual_seconds'], work['measured_seconds']), ('a', 240, 0))
+        self.assertIn('inferred gap: shared project', work['reasons'])
+        self.assertEqual(work['evidence'], [git, agent])
+        self.assertEqual(work['evidence_projects'], ['placebo', 'placebo'])
+        self.assertNotIn('project', agent)
+        self.assertEqual({s['evidence_projects'][0] for s in result['sessions'] if not s['actual_seconds']},
+                         {'other', 'placebo', 'src'})
+
+    def test_build_does_not_bridge_unrelated_forge_items_by_repository_basename(self):
+        events = [event(f'host:event:{i}', i, source='forgejo', data={
+            'repository': repository, 'item_kind': 'issue', 'item_number': number})
+            for i, (repository, number) in enumerate((('team/foo', 1), ('team/foo', 2), ('elsewhere/foo', 1)))]
+        sessions = build(events, POLICY, records())['sessions']
+        self.assertEqual([s['evidence_projects'] for s in sessions], [['foo']] * 3)
+        self.assertEqual([s['actual_seconds'] for s in sessions], [0, 0, 0])
+
     def test_build_unions_measurements_and_isolates_conflicting_minutes(self):
         a = event('a-local', 0, project='a', duration=600)
         same = event('a-remote', 2, machine='laptop', project='a', duration=60)

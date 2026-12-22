@@ -8,6 +8,9 @@ from fnmatch import fnmatchcase
 from fractions import Fraction
 from zoneinfo import ZoneInfo
 
+from ..model import Event
+from .projects import scalar_values, selector_path, selector_value
+
 _CALENDAR = {'year': 4, 'month': 7, 'day': 10}
 _RAW = {'project', 'branch', 'repository', 'source', 'machine'}
 _DAY = timedelta(days=1)
@@ -58,7 +61,7 @@ def _parse_query(query: Mapping[str, str], policy: dict) -> _Query:
         if key in {'date', 'after', 'before', 'group_by', 'task'}:
             continue
         if key in _RAW or key == 'type' or (key.startswith('data.') and all(key.split('.'))):
-            filters.append((_selector_path(key), pattern))
+            filters.append((selector_path(key), pattern))
         else:
             raise ValueError(f'unknown report filter: {key!r}')
     return _Query(ZoneInfo(policy['timezone']), start, end, groups, query.get('task'), tuple(filters))
@@ -80,23 +83,11 @@ def _midnight(day: date, zone: ZoneInfo) -> datetime:
     return first
 
 
-def _selector_path(key: str) -> tuple[str, ...]:
-    return ('data', 'repository') if key == 'repository' else tuple(key.split('.'))
-
-
-def _evidence_value(event: dict, path: tuple[str, ...]) -> object:
-    value: object = event
-    for key in path:
-        if not isinstance(value, dict):
-            return None
-        value = value.get(key)
-    return value
-
-
-def _matches(value: object, pattern: str) -> bool:
-    items = value if isinstance(value, list) else [value]
-    return any(fnmatchcase(str(item), pattern) for item in items
-               if item is not None and not isinstance(item, (list, dict)))
+def _evidence(session: dict) -> Iterator[tuple[Event, str | None]]:
+    if 'evidence_projects' in session:
+        yield from zip(session['evidence'], session['evidence_projects'], strict=True)
+    else:
+        yield from ((event, event.get('project')) for event in session['evidence'])
 
 
 def _matching_sessions(result: dict, query: _Query) -> Iterator[tuple[dict, datetime, datetime, timedelta]]:
@@ -115,8 +106,9 @@ def _matching_sessions(result: dict, query: _Query) -> Iterator[tuple[dict, date
         elif left >= right:
             continue
         if query.filters and not any(
-                all(_matches(_evidence_value(event, path), pattern)
-                    for path, pattern in query.filters) for event in session['evidence']):
+                all(any(fnmatchcase(value, pattern)
+                        for value in scalar_values(selector_value(event, path, project)))
+                    for path, pattern in query.filters) for event, project in _evidence(session)):
             continue
         yield session, left, right, end - start
 
@@ -144,8 +136,9 @@ def _calendar_slices(start: datetime, end: datetime, zone: ZoneInfo,
         day = following
 
 
-def _raw_label(events: list[dict], path: tuple[str, ...]) -> str | None:
-    labels = {value for event in events if isinstance(value := _evidence_value(event, path), str)}
+def _raw_label(session: dict, path: tuple[str, ...]) -> str | None:
+    labels = {value for event, project in _evidence(session)
+              if isinstance(value := selector_value(event, path, project), str)}
     if len(labels) > 1:
         return '(multiple)'
     return next(iter(labels), None)
@@ -174,10 +167,11 @@ def summarize(result: dict, policy: dict, records: dict, query: Mapping[str, str
     first midnight, or the transition if midnight is skipped. Clip in elapsed
     time and apportion the original actual and rounded seconds without rerounding.
 
-    ``task`` matches a task ID exactly. Case-sensitive raw globs must all match
-    one evidence event (``repository`` aliases ``data.repository``). Filters
-    select whole accounted sessions, not individual observations. Each slice
-    contributes to one row, using all session evidence for raw labels: null for
+    ``task`` matches a task ID exactly. Case-sensitive selector globs must all
+    match one evidence event (``project`` uses the report identity; ``repository``
+    aliases ``data.repository``). Filters select whole accounted sessions, not
+    individual observations. Each slice contributes to one row, using all
+    session evidence for selector labels: null for
     missing, '(multiple)' for differing known labels. Grouping defaults to task;
     task labels use task names, falling back to IDs, with a null ID for unassigned
     work. Session counts are unique per row, not additive across calendar rows.
@@ -189,7 +183,7 @@ def summarize(result: dict, policy: dict, records: dict, query: Mapping[str, str
     parsed = _parse_query(query, policy)
     groups = parsed.groups
     calendar = max((name for name in groups if name in _CALENDAR), key=_CALENDAR.__getitem__, default=None)
-    raw_paths = {name: _selector_path(name) for name in groups if name in _RAW}
+    raw_paths = {name: selector_path(name) for name in groups if name in _RAW}
     tasks = {task['id']: task['name'] for task in records['tasks']} if 'task' in groups else {}
     rows: dict[tuple[tuple[str | None, ...], str | None], _Row] = {}
     totals = dict.fromkeys(('actual_seconds', 'rounded_seconds', 'unassigned_seconds',
@@ -209,7 +203,7 @@ def summarize(result: dict, policy: dict, records: dict, query: Mapping[str, str
         totals['rounded_seconds'] += rounded * portion
         if not (actual or rounded):
             continue
-        labels = {name: _raw_label(session['evidence'], path) for name, path in raw_paths.items()}
+        labels = {name: _raw_label(session, path) for name, path in raw_paths.items()}
         task_id = session['task_id'] if 'task' in groups and status == 'assigned' else None
         labels['task'] = tasks.get(task_id, task_id) if task_id is not None else 'Unassigned'
         for local_date, elapsed in _calendar_slices(start, end, parsed.zone, calendar):

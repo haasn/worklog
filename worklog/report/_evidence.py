@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 from ..journal import merge
 from ..model import Event
+from .projects import Project, git_projects, resolve_project, scalar_values, selector_path, selector_value
 
 Ref = tuple[str, str]
 Kind = Literal['work', 'edit', 'mask', 'assign', 'exclude']
@@ -43,6 +44,11 @@ class Observation:
     originals: tuple[Event, ...]
     start: datetime
     end: datetime
+    project_identity: Project | None
+
+    @property
+    def project(self) -> str | None:
+        return self.project_identity.name if self.project_identity is not None else None
 
     @property
     def ref(self) -> Ref:
@@ -76,15 +82,14 @@ class Observation:
                 yield 'forge item', scope, repo, *item
             else:
                 yield 'repository', self.machine, scope, repo
-        if 'project' in event:
-            yield 'project', self.machine, scope, event['project']
+        if self.project_identity is not None and self.project_identity.shared_stream:
+            yield 'project', self.machine, scope, self.project_identity.name
 
     def compatible(self, other: 'Observation') -> bool:
         # A broad project/session/directory key must not hide a known mismatch.
         if self.event.get('branch') != other.event.get('branch'):
             return False
-        project, other_project = self.event.get('project'), other.event.get('project')
-        if project is not None and other_project is not None and project != other_project:
+        if self.project is not None and other.project is not None and self.project != other.project:
             return False
         left, right = self.event.get('data', {}), other.event.get('data', {})
         repo_field = ('repository_id' if 'repository_id' in left and 'repository_id' in right
@@ -97,6 +102,7 @@ def observations(events: Iterable[Event]) -> list[Observation]:
     by_ref: dict[Ref, list[Event]] = defaultdict(list)
     for event in events:
         by_ref[event['source'], event['id']].append(event)
+    known = git_projects(copies[0] for copies in by_ref.values())
     result = []
     for ref, copies in by_ref.items():
         event = copies[0]
@@ -115,19 +121,9 @@ def observations(events: Iterable[Event]) -> list[Observation]:
             originals = (event,) if matches else tuple(ordered)
         start = timestamp(event['ts'])
         result.append(Observation(event, originals, start,
-                                  start + timedelta(seconds=event.get('duration', 0))))
+                                  start + timedelta(seconds=event.get('duration', 0)),
+                                  resolve_project(event, known)))
     return sorted(result, key=lambda obs: (obs.start, obs.ref))
-
-
-def _values(event: Event, selector: str) -> Iterator[str]:
-    if selector == 'repository':
-        selector = 'data.repository'
-    value = event
-    for part in selector.split('.'):
-        value = value.get(part) if isinstance(value, dict) else None
-    for entry in value if isinstance(value, list) else (value,):
-        if isinstance(entry, (str, int, float, bool)):
-            yield str(entry)
 
 
 @dataclass(frozen=True)
@@ -137,8 +133,9 @@ class Rule:
     start: datetime
     end: datetime
 
-    def matches(self, event: Event) -> bool:
-        return all(any(fnmatchcase(value, pattern) for value in _values(event, selector))
+    def matches(self, obs: Observation) -> bool:
+        return all(any(fnmatchcase(value, pattern) for value in scalar_values(
+            selector_value(obs.event, selector_path(selector), obs.project)))
                    for selector, pattern in self.selectors.items())
 
 
@@ -216,7 +213,7 @@ def claims(events: list[Observation], rule_list: list[Rule], grace: timedelta) -
         first = bisect_right(idle_ends.get(machine, ()), start)
         return gaps(start, end, (windows[i] for i in range(first, len(windows))))
 
-    matching = [[rule for rule in rule_list if rule.matches(obs.event)] for obs in events]
+    matching = [[rule for rule in rule_list if rule.matches(obs)] for obs in events]
     frontiers: dict[tuple, int] = {}
     bridges: dict[tuple[int, int], set[str]] = defaultdict(set)
     for number, obs in enumerate(events):

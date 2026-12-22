@@ -27,6 +27,7 @@ class SessionResult(TypedDict):
     task_id: str | None
     candidates: list[str]
     evidence: list[Event]
+    evidence_projects: list[str | None]
     reasons: list[str]
 
 
@@ -88,11 +89,13 @@ def _result(session: Session, events: list[Observation], nearby: set[int],
         reasons.add('matched task rules')
     if status == 'conflict':
         reasons.add('conflicting classifications')
+    evidence = [(original, events[number].project) for number in sorted(session.refs | nearby)
+                for original in events[number].originals]
     return {'id': identity, 'start': start, 'end': end, 'actual_seconds': actual.total_seconds(),
             'rounded_seconds': rounded.total_seconds(), 'status': status,
             'task_id': candidates[0] if status == 'assigned' else None, 'candidates': candidates,
-            'evidence': [original for number in sorted(session.refs | nearby)
-                         for original in events[number].originals],
+            'evidence': [original for original, _ in evidence],
+            'evidence_projects': [project for _, project in evidence],
             'reasons': sorted(reasons), 'measured_seconds': session.measured.total_seconds()}
 
 

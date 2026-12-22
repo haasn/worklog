@@ -2,6 +2,7 @@ import json
 import unittest
 from datetime import datetime
 
+from worklog.report.engine import build
 from worklog.report.summary import filtered_sessions, summarize
 
 
@@ -103,6 +104,19 @@ class SummaryTest(unittest.TestCase):
                             {'data.repository': 'other/*'}, {'branch': '*'}):
             with self.subTest(replacement=replacement):
                 self.assertEqual(self.summary([work], query | replacement)['rows'], [])
+
+    def test_summarize_filters_and_groups_by_the_full_journal_project_identity(self):
+        git = {'source': 'git', 'id': 'history', 'machine': 'host', 'type': 'git.commit',
+               'ts': '2026-02-01T00:00:00Z', 'project': 'placebo'}
+        agent = {'source': 'claude', 'id': 'prompt', 'machine': 'host', 'type': 'agent.prompt',
+                 'ts': '2026-03-01T00:00:00Z', 'duration': 60, 'data': {'cwd': '/dev/placebo/src'}}
+        report = build([git, agent], self.policy, self.records)
+        query = {'date': '2026-03', 'project': 'placebo', 'source': 'claude', 'group_by': 'project'}
+        row, = summarize(report, self.policy, self.records, query)['rows']
+        self.assertEqual((row['group'], row['actual_seconds']), ({'project': 'placebo'}, 60))
+        work, = filtered_sessions(report, self.policy, query)
+        self.assertEqual(work['evidence'], [agent])
+        self.assertEqual(filtered_sessions(report, self.policy, query | {'project': 'Placebo'}), [])
 
     def test_filtered_sessions_keeps_review_sessions_and_points_at_the_left_boundary(self):
         conflict = session('c', '2026-03-01T23:59:00Z', '2026-03-02T00:01:00Z',
