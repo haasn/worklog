@@ -20,7 +20,7 @@ Use the UTC date of the observation's **start**, not its import date. A delayed 
 One UTF-8 JSON object per line, terminated by LF. Examples from `activity/desktop/2026-12-21`:
 
 ```jsonl
-{"v":1,"ts":"2026-12-21T09:00:00.000000Z","machine":"desktop","source":"fish","id":"desktop:history:79ac:1","type":"git.command","data":{"command":"diff"}}
+{"v":1,"ts":"2026-12-21T09:00:00.000000Z","machine":"desktop","source":"fish","id":"desktop:1797843600:git:1","type":"shell.command","data":{"program":"git"}}
 {"v":1,"ts":"2026-12-21T09:01:02.000000Z","machine":"desktop","source":"pi","id":"session42:entry7","type":"agent.prompt","project":"example","branch":"topic"}
 {"v":1,"ts":"2026-12-21T09:03:00.000000Z","machine":"desktop","source":"activitywatch","id":"desktop:window:827","type":"window.focus","duration":83.42,"data":{"app":"konsole"}}
 {"v":1,"ts":"2026-12-21T09:07:11.000000Z","machine":"desktop","source":"github","id":"github.com:review:1234","type":"review.submitted","project":"example"}

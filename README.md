@@ -11,6 +11,7 @@ Enable the histories you use. This only changes configuration; collection starts
 ```sh
 python3 -m worklog enable claude      # ~/.claude/history.jsonl
 python3 -m worklog enable pi          # ~/.pi/agent/sessions
+python3 -m worklog enable fish        # ~/.local/share/fish/fish_history
 python3 -m worklog sources
 python3 -m worklog import --dry-run   # read and validate, preview counts
 python3 -m worklog import             # or specify one source: import claude
@@ -18,11 +19,19 @@ python3 -m worklog status
 python3 -m worklog events --date 2026-03-01 --source claude --json
 ```
 
-For a nonstandard location, pass a Claude history file or Pi sessions directory after the name, e.g. `python3 -m worklog enable pi ~/other/sessions`. Relative paths are saved as absolute paths. `python3 -m worklog disable pi` keeps the path, checkpoint and journal. Re-enabling without a path reuses the saved setting.
+For a nonstandard location, pass a Claude or fish history file or Pi sessions directory after the name, e.g. `python3 -m worklog enable pi ~/other/sessions`. Relative paths are saved as absolute paths. `python3 -m worklog disable pi` keeps the path, checkpoint and journal. Re-enabling without a path reuses the saved setting.
 
-These commands edit `[importers.claude]` and `[importers.pi]` in `~/.config/worklog/config.toml`. Each section enables its importer unless `enabled = false`. Without configuration, no source is polled. `activitywatch` is registered but not yet implemented.
+These commands edit `[importers.claude]`, `[importers.fish]` and `[importers.pi]` in `~/.config/worklog/config.toml`. Each section enables its importer unless `enabled = false`. Without configuration, no source is polled. `activitywatch` is registered but not yet implemented.
 
 Every command supports `--json` for JSON Lines on stdout. Errors go to stderr. Import exits nonzero if any importer failed, after trying the others. Run it manually or from a scheduler. A missed run delays collection only while the upstream history is retained.
+
+## Fish history
+
+`worklog enable fish` reads from `$XDG_DATA_HOME/fish/fish_history` on the next import (default `~/.local/share/fish/fish_history`). For a named history, pass its file explicitly. No shell hooks are required.
+
+Each saved command produces one `shell.command` point with second precision. Only recognized literal first words such as `git` and `make` appear in `data.program`. Arguments, path annotations and unknown command names are omitted. History does not reliably supply a working directory, branch or runtime.
+
+Fish can merge or prune history. Worklog checks the previously consumed bytes and replays changed history without deleting earlier observations. Entries with the same second and recorded program are counted by occurrence, so replacing one with another in that group is indistinguishable from replay. Commands fish never saved or pruned before polling cannot be recovered.
 
 ## Coding agent histories
 
