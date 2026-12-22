@@ -12,17 +12,21 @@ from .importers.activitywatch import ActivityWatch
 from .importers.claude import Claude
 from .importers.fish import Fish
 from .importers.forge import PublicForge
+from .importers.forgejo import Forgejo
 from .importers.git import Git
 from .importers.github import GitHub
 from .importers.pi import Pi
+from .importers.gitlab import GitLab
 
 SOURCES = {
     'activitywatch': ActivityWatch,
     'claude': Claude,
     'fish': Fish,
+    'forgejo': Forgejo,
     'git': Git,
     'github': GitHub,
     'pi': Pi,
+    'gitlab': GitLab,
 }
 
 
