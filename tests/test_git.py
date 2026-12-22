@@ -1,3 +1,5 @@
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,13 +19,36 @@ class GitTest(unittest.TestCase):
         self.root = Path(tmp.name)
         self.git = self.root / 'demo/.git'
         self.log = self.git / 'logs/HEAD'
-        self.log.parent.mkdir(parents=True)
+        self.git.parent.mkdir()
+        self.run_git('init', '-q', '-b', 'main')
+        self.log.parent.mkdir(exist_ok=True)
         self.source = Git(str(self.root))
+
+    def run_git(self, *args):
+        subprocess.run(['git', '-c', 'user.name=Private', '-c', 'user.email=private@example.org',
+                        '-c', 'commit.gpgsign=false', '-C', str(self.git.parent), *args], check=True,
+                       env={key: value for key, value in os.environ.items() if not key.startswith('GIT_')})
+
+    def test_commit_details(self):
+        for name in ('a.c', 'b c.h'):
+            (self.git.parent / name).touch()
+        self.run_git('add', '.')
+        self.run_git('commit', '-q', '-m', 'fixup! lib/a, tests: fix: it', '-m', 'Body: text',
+                     '-m', 'Sponsored-by: One\nSigned-off-by: Private\nsponsored-by: Two')
+        self.run_git('commit', '-q', '--allow-empty', '-m', 'Plain subject')
+        batch, = self.source.poll('desktop', None)
+        first, second = batch.events
+        self.assertEqual(first['branch'], 'main')
+        self.assertEqual(first['data'], {
+            'subject': 'fixup! lib/a, tests: fix: it', 'component': ['lib/a', 'tests'],
+            'sponsored-by': ['One', 'Two'], 'files': ['a.c', 'b c.h']})
+        self.assertEqual(second['data'], {'subject': 'Plain subject'})
 
     def test_linked_worktree_and_partial_tail(self):
         linked = self.git / 'worktrees/topic'
         other = linked / 'logs/HEAD'
         other.parent.mkdir(parents=True)
+        (linked / 'HEAD').write_text('b' * 40 + '\n')
         (linked / 'commondir').write_text('../..\n')
         checkout = self.root / 'topic'
         checkout.mkdir()

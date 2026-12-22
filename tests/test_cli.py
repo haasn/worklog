@@ -146,10 +146,10 @@ class CliTest(unittest.TestCase):
         self.env['HOME'] = str(self.base)
         log = self.base / 'dev/project/.git/logs/HEAD'
         log.parent.mkdir(parents=True)
-        log.write_text(f'{"0" * 40} {"1" * 40} A <a@example.org> 100 +0000\tcommit: example\n')
+        log.write_text(f'{"0" * 40} {"1" * 40} A <a@example.org> 100 +0000\tcheckout: moving from main to example\n')
         self.assertEqual(self.cli('import', 'git')[0]['new'], 1)
         event, = self.cli('events', '--source', 'git')
-        self.assertEqual((event['project'], event['type']), ('project', 'git.commit'))
+        self.assertEqual((event['project'], event['type']), ('project', 'git.checkout'))
 
     def test_event_selectors(self):
         path = self.root / 'activity/desktop/2026-03-01'

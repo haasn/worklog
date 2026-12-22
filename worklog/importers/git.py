@@ -2,8 +2,9 @@
 
 import os
 import re
+import subprocess
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -98,6 +99,52 @@ def branches(messages: list[bytes], branch: bytes | None, rebasing: bool) -> lis
     return result[::-1]
 
 
+# These create a commit, rather than move to one.
+COMMITS = {'git.commit', 'git.amend', 'git.cherry-pick', 'git.revert', 'git.am', 'git.merge', 'git.rebase.step'}
+COMPONENT = re.compile(r'(?:(?:fixup|squash|amend)! )*([^:]{1,60}): ')
+TRAILERS = {'sponsored-by', 'fixes', 'closes', 'see-also'}
+MAX_FILES = 64
+FORMAT = '%x01%H%x02%s%x02%(trailers:only,unfold)'
+
+
+def run_git(git: Path, *args: str, stdin: Iterable[str]) -> str:
+    # Ignore any repository chosen by the caller, as in a hook.
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    # Do not download objects missing from a partial clone.
+    result = subprocess.run(['git', f'--git-dir={git}', *args], input='\n'.join([*stdin, '']).encode(),
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            env=env | {'GIT_NO_LAZY_FETCH': '1'})
+    if result.returncode:
+        raise ValueError(f'git {args[0]} failed in {git}')
+    return result.stdout.decode('utf-8', 'replace')
+
+
+def describe(git: Path, commits: Iterable[str]) -> dict[str, dict[str, object]]:
+    """Read the subject, trailers and changed files of commits which still exist."""
+    checked = run_git(git, 'cat-file', '--batch-check', stdin=dict.fromkeys(commits))
+    present = [line.split()[0] for line in checked.splitlines() if line.split()[1] == 'commit']
+    if not present:
+        return {}
+    log = run_git(git, 'log', '--no-walk=unsorted', '--stdin', '-z', '--name-only', '--no-renames', '--diff-merges=off',
+                  '--no-show-signature', '--no-notes', '--no-color', '--encoding=UTF-8', f'--format={FORMAT}',
+                  stdin=present)
+    result = {}
+    for record in re.split(r'\x01(?=[0-9a-f]{40,64}\x02)', log)[1:]:
+        commit, subject, rest = record.split('\x02', 2)
+        trailers, _, files = rest.partition('\0')
+        details: dict[str, object] = {'subject': subject} if subject else {}
+        if match := COMPONENT.match(subject):
+            details['component'] = [part.strip() for part in match[1].split(',') if part.strip()]
+        for line in trailers.splitlines():
+            key, _, value = line.partition(':')
+            if key.lower() in TRAILERS and value.strip():
+                details.setdefault(key.lower(), []).append(value.strip())
+        if names := [name for name in files.removeprefix('\n').split('\0') if name]:
+            details['files'] = names[:MAX_FILES]
+        result[commit] = details
+    return result
+
+
 def mine(author: bytes, identities: frozenset[str] | None) -> bool:
     if identities is None:
         return True
@@ -141,7 +188,7 @@ def changes(path: Path, machine: str, project: str, key: str, position: dict | N
         position = {'offset': stream.tell(), 'digest': digest.hexdigest()}
         # Converted or copied repositories can carry other people's history.
         if not mine(author, identities):
-            yield None, position
+            yield None, position, None
             continue
         ts = datetime.fromtimestamp(int(seconds), UTC)
         event = Event(v=1, machine=machine, source='git', type=f'git.{kind}',
@@ -151,12 +198,12 @@ def changes(path: Path, machine: str, project: str, key: str, position: dict | N
             event['branch'] = branch
         if git.parent.name == 'worktrees':
             event['data'] = {'worktree': git.name}
-        yield event, position
+        yield event, position, new.decode() if event['type'] in COMMITS else None
 
 
 @dataclass
 class Git:
-    revision = 2
+    revision = 3
     path: str | None = None
     # Reflog identities to keep, as `Name <email>` or a bare email; None keeps all.
     identities: list[str] | None = None
@@ -175,7 +222,12 @@ class Git:
         pending = False
         for project, path in reflogs(root):
             key = sha256(os.fsencode(path)).hexdigest()
-            for event, position in changes(path, machine, project, key, positions.get(key), identities):
+            found = list(changes(path, machine, project, key, positions.get(key), identities))
+            commits = [commit for _, _, commit in found if commit is not None]
+            details = describe(path.parent.parent, commits) if commits else {}
+            for event, position, commit in found:
+                if commit in details:
+                    event['data'] = event.get('data', {}) | details[commit]
                 if event is not None:
                     events.append(event)
                 positions[key] = position
