@@ -41,7 +41,7 @@ def reflogs(root: Path) -> Iterator[tuple[str, Path]]:
                 yield project, path
 
 
-HEADER = re.compile(rb'([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) .* (\d+) [+-]\d{4}')
+HEADER = re.compile(rb'([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) (.*) (\d+) [+-]\d{4}')
 ACTIONS = re.compile(rb'(commit|checkout|rebase|reset|clone|pull|merge|cherry-pick|revert|am|bisect|branch|fetch)(?=[: (]|$)')
 
 
@@ -57,7 +57,16 @@ def action(message: bytes) -> str:
     return match[1].decode() if match else 'update'
 
 
-def changes(path: Path, machine: str, project: str, key: str, position: dict | None):
+def mine(author: bytes, identities: frozenset[str] | None) -> bool:
+    if identities is None:
+        return True
+    text = author.decode('utf-8', 'replace')
+    email = text.rpartition('<')[2].rpartition('>')[0]
+    return text in identities or email in identities
+
+
+def changes(path: Path, machine: str, project: str, key: str, position: dict | None,
+            identities: frozenset[str] | None = None):
     snapshot = path.read_bytes()
     offset = position['offset'] if position else 0
     digest = sha256(snapshot[:offset])
@@ -78,35 +87,53 @@ def changes(path: Path, machine: str, project: str, key: str, position: dict | N
         match = HEADER.fullmatch(header)
         if not match:
             raise ValueError(f'invalid HEAD reflog at byte {stream.tell() - len(line)}')
-        old, new, seconds = match.groups()
+        old, new, author, seconds = match.groups()
         kind = action(message)
         identity = sha256(b' '.join((old, new, seconds, kind.encode()))).hexdigest()
         counts[identity] += 1
         if stream.tell() <= offset:
             continue
         digest.update(line)
+        position = {'offset': stream.tell(), 'digest': digest.hexdigest()}
+        # Converted or copied repositories can carry other people's history.
+        if not mine(author, identities):
+            yield None, position
+            continue
         ts = datetime.fromtimestamp(int(seconds), UTC)
         event = Event(v=1, machine=machine, source='git', type=f'git.{kind}',
                       id=f'{machine}:{key}:{identity}:{counts[identity]}',
                       ts=ts.isoformat(), project=project)
-        yield event, {'offset': stream.tell(), 'digest': digest.hexdigest()}
+        yield event, position
 
 
 @dataclass
 class Git:
     path: str | None = None
+    # Reflog identities to keep, as `Name <email>` or a bare email; None keeps all.
+    identities: list[str] | None = None
+
+    def __post_init__(self):
+        if self.identities is not None and (
+                not isinstance(self.identities, list)
+                or not all(isinstance(i, str) and i.strip() for i in self.identities)):
+            raise ValueError('git identities must be a list of names or emails')
 
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
         root = Path(self.path or '~/dev').expanduser()
         positions = dict(cursor or {})
+        identities = None if self.identities is None else frozenset(self.identities)
         events = []
+        pending = False
         for project, path in reflogs(root):
             key = sha256(os.fsencode(path)).hexdigest()
-            for event, position in changes(path, machine, project, key, positions.get(key)):
-                events.append(event)
+            for event, position in changes(path, machine, project, key, positions.get(key), identities):
+                if event is not None:
+                    events.append(event)
                 positions[key] = position
+                pending = True
                 if len(events) == 512:
                     yield Batch(events, positions.copy())
                     events = []
-        if events:
+                    pending = False
+        if pending:
             yield Batch(events, positions)

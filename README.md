@@ -124,6 +124,8 @@ For private GitHub events, use a fine-grained personal access token with the **E
 
 `worklog import git` looks for repositories directly inside `~/dev`. Set a different parent directory or a single repository with `worklog config git path=PATH`. Linked worktrees are included even outside that directory. Only file-backed `HEAD` reflogs are read, not branch logs or the commit graph. Reftable is not supported.
 
+Repositories converted from another VCS can contain reflog entries written under the original authors' names and dates. To keep only your own ref updates, list your emails, or full `Name <email>` identities, with `worklog config git identities=me@example.org,old@example.org`. Without this setting, every entry is kept.
+
 Each entry records its local ref update time, the main repository directory name as `project`, and an action such as `git.commit`, `git.amend`, `git.checkout` or `git.rebase.step`. These are ref movements, not necessarily human actions. The importer omits messages, identities, URLs and full paths. It does not infer a historical branch from the current checkout or assume a checkout target was a branch.
 
 Each worktree resumes independently. Rewritten logs are replayed; expired entries cannot be recovered unless previously imported. Identical transitions of the same kind within a second are distinguished by occurrence. Moving the main repository changes the log identities and can cause reimports.
