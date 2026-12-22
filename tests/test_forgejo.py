@@ -11,7 +11,8 @@ class ForgejoTests(unittest.TestCase):
                                      backfill_days=5)
         now = datetime.now(UTC)
         row = {'id': 9, 'user_id': 12, 'act_user_id': 12, 'repo_id': 42,
-               'created': now.isoformat(), 'content': 'not journaled', 'op_type': 'approve_pull_request'}
+               'created': now.isoformat(), 'content': '["7", "not journaled"]',
+               'repo': {'full_name': 'org/repo'}, 'op_type': 'approve_pull_request'}
         old = dict(row, id=6, created=(now - timedelta(days=6)).isoformat())
         rows = [row, dict(row, id=8, act_user_id=13), dict(row, id=7, is_private=True), old]
         with patch.object(importer, 'page', return_value=(rows, {})) as page:
@@ -20,7 +21,8 @@ class ForgejoTests(unittest.TestCase):
                                      auth=None, page=1, limit=50, **{'only-performed-by': 'true'})
         self.assertEqual(batch.events, [{'v': 1, 'source': 'forgejo', 'machine': 'desk',
                                          'id': 'example.org/forge:event:9', 'ts': now.isoformat(),
-                                         'type': 'review.submitted', 'data': {'repository_id': 42}}])
+                                         'type': 'review.submitted', 'data': {'repository_id': 42,
+                                         'repository': 'org/repo', 'item_kind': 'pull_request', 'item_number': 7}}])
         self.assertEqual(checkpoint.cursor, {'checked': {'example.org/forge/alice': now.date().isoformat()}})
         self.assertEqual(importer.classify(rows[2], private=True), ('review.submitted', 42))
         self.assertEqual(importer.classify(rows[1], private=True), (None, None))

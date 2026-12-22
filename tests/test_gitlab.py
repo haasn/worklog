@@ -12,16 +12,23 @@ class GitLabTests(unittest.TestCase):
         instance = 'gitlab.example.org/alice'
         cursor = {'checked': {instance: (now.date() - timedelta(days=4)).isoformat()}}
         row = {'id': 33, 'project_id': 42, 'created_at': now.isoformat(), 'action_name': 'accepted',
-               'target_type': 'MergeRequest', 'target_title': 'not journaled'}
-        first_page = [row], {'X-Next-Page': '2'}
+               'target_type': 'MergeRequest', 'target_iid': 8, 'target_title': 'not journaled'}
+        note = dict(row, id=34, action_name='commented on', target_type='Note', target_iid=70,
+                    note={'noteable_type': 'MergeRequest', 'noteable_iid': 8, 'body': 'not journaled'})
+        first_page = [row, note], {'X-Next-Page': '2'}
         api = 'https://gitlab.example.org/api/v4'
-        with patch.object(importer, 'page', side_effect=[first_page, RuntimeError('unavailable')]) as page:
+        project = {'path_with_namespace': 'org/repo'}
+        with (patch.object(importer, 'request', return_value=(project, {})) as lookup,
+              patch.object(importer, 'page', side_effect=[first_page, RuntimeError('unavailable')]) as page):
             batches = importer.poll('desk', cursor)
             batch = next(batches)
             self.assertEqual(batch.cursor, cursor)
             self.assertEqual(batch.events[0], {'v': 1, 'source': 'gitlab', 'machine': 'desk',
                                                'id': 'gitlab.example.org:event:33', 'ts': now.isoformat(),
-                                               'type': 'pull_request.merged', 'data': {'repository_id': 42}})
+                                               'type': 'pull_request.merged', 'data': {'repository_id': 42,
+                                               'repository': 'org/repo', 'item_kind': 'pull_request', 'item_number': 8}})
+            self.assertEqual(batch.events[1]['data'], batch.events[0]['data'])
+            lookup.assert_called_once_with(api, 'projects/42', None)
             with self.assertRaisesRegex(RuntimeError, 'unavailable'):
                 next(batches)
             page.assert_called_with(api, 'users/alice/events', auth=None, page=2, per_page=100, sort='desc',

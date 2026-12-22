@@ -3,7 +3,7 @@
 from datetime import timedelta
 from itertools import count
 
-from .forge import PublicForge, has_next
+from .forge import ForgeHTTPError, PublicForge, has_next, reference
 
 
 _ACTIONS = {
@@ -22,6 +22,10 @@ class GitLab(PublicForge):
     windowed = True
     auth_scheme = 'Bearer'
     login_field = 'username'
+
+    def __init__(self, **options):
+        super().__init__(**options)
+        self._repositories = {}
 
     def pages(self, url, since, auth):
         # GitLab's exclusive date filter uses the instance's time zone, not UTC.
@@ -44,3 +48,32 @@ class GitLab(PublicForge):
         else:
             kind = _ACTIONS.get(target, {}).get(action)
         return kind, row.get('project_id')
+
+    def repository(self, repository_id, url, auth):
+        if type(repository_id) is not int or repository_id <= 0:
+            return None
+        key = url, repository_id
+        if key not in self._repositories:
+            name = None
+            # A read_user token can read events but may be rejected by the Projects API.
+            for credentials in (None, auth) if auth else (None,):
+                try:
+                    project, _ = self.request(url, f'projects/{repository_id}', credentials)
+                    name = project.get('path_with_namespace') if isinstance(project, dict) else None
+                    break
+                except ForgeHTTPError as exc:
+                    if exc.status not in (401, 403, 404):
+                        raise
+            self._repositories[key] = name
+        return self._repositories[key]
+
+    def details(self, row, kind, repository_id, url, auth):
+        repository = self.repository(repository_id, url, auth)
+        target = row.get('target_type')
+        number = row.get('target_iid')
+        if target == 'Note':
+            note = row.get('note') or {}
+            target = note.get('noteable_type')
+            number = note.get('noteable_iid')
+        item = {'Issue': 'issue', 'MergeRequest': 'pull_request'}.get(target)
+        return reference(repository, item, number)

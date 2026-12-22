@@ -102,8 +102,18 @@ def execute(args, config):
             if not matches(event, filters):
                 continue
             label = ' '.join(event[k] for k in ('ts', 'machine', 'source', 'type', 'project', 'branch') if k in event)
-            if 'project' not in event and 'cwd' in event.get('data', {}):
-                label += f" {event['data']['cwd']}"
+            data = event.get('data', {})
+            if 'project' not in event and 'cwd' in data:
+                label += f" {data['cwd']}"
+            repository = data.get('repository')
+            number = data.get('item_number')
+            if repository or number:
+                if not repository and 'repository_id' in data:
+                    repository = f"repo:{data['repository_id']}"
+                label += f" {repository or ''}"
+                if number:
+                    merge_request = event['source'] == 'gitlab' and data.get('item_kind') == 'pull_request'
+                    label += f"{'!' if merge_request else '#'}{number}"
             if 'duration' in event:
                 label += f" {event['duration']}s"
             output(event, label)

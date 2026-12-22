@@ -1,8 +1,9 @@
 """Import actions performed by a Forgejo account."""
 
+import json
 from itertools import count
 
-from .forge import PublicForge
+from .forge import PublicForge, reference
 
 
 _ACTIONS = {
@@ -48,3 +49,28 @@ class Forgejo(PublicForge):
         if not private and (row.get('is_private') is True or (row.get('repo') or {}).get('private') is True):
             return None, None
         return _ACTIONS.get(row.get('op_type')), row.get('repo_id')
+
+    def details(self, row, kind, repository_id, url, auth):
+        repository = (row.get('repo') or {}).get('full_name')
+        if kind.startswith(('pull_request.', 'review.')) or row.get('op_type') == 'comment_pull':
+            item = 'pull_request'
+        elif kind.startswith('issue.') or row.get('op_type') == 'comment_issue':
+            item = 'pull_request' if (row.get('comment') or {}).get('pull_request_url') else 'issue'
+        else:
+            return reference(repository)
+        # Forgejo prefixes legacy activity content with the index and puts it first in newer JSON arrays.
+        content = row.get('content')
+        number = None
+        if isinstance(content, str):
+            if content.startswith('['):
+                try:
+                    parts = json.loads(content)
+                except ValueError:
+                    parts = []
+                if isinstance(parts, list) and parts:
+                    number = parts[0]
+            else:
+                number = content.partition('|')[0]
+        if isinstance(number, str) and len(number) <= 19 and number.isascii() and number.isdecimal():
+            number = int(number)
+        return reference(repository, item, number)

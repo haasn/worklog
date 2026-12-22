@@ -1,6 +1,6 @@
 """Import GitHub user events, including GitHub Enterprise Server feeds."""
 
-from .forge import PublicForge, has_next
+from .forge import PublicForge, has_next, reference
 
 
 _ACTIONS = {
@@ -52,3 +52,16 @@ class GitHub(PublicForge):
                 and (payload.get('pull_request') or {}).get('merged') is True):
             action = 'merged'
         return _ACTIONS.get(event_type, {}).get(action), repo.get('id')
+
+    def details(self, row, kind, repository_id, url, auth):
+        repository = (row.get('repo') or {}).get('name')
+        event_type = row.get('type')
+        payload = row.get('payload') or {}
+        if event_type in ('PullRequestEvent', 'PullRequestReviewEvent', 'PullRequestReviewCommentEvent'):
+            number = (payload.get('pull_request') or {}).get('number') or payload.get('number')
+            return reference(repository, 'pull_request', number)
+        if event_type in ('IssuesEvent', 'IssueCommentEvent'):
+            issue = payload.get('issue') or {}
+            item = 'pull_request' if isinstance(issue.get('pull_request'), dict) else 'issue'
+            return reference(repository, item, issue.get('number'))
+        return reference(repository)
