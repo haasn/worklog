@@ -14,3 +14,6 @@ worklog = "worklog.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["worklog*"]
+
+[tool.setuptools.package-data]
+"worklog.gui" = ["static/*", "static/**/*"]

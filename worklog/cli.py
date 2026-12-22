@@ -87,6 +87,9 @@ def parse_args(argv):
     auth = commands.add_parser('auth', help='save an existing API token for a configured source')
     auth.add_argument('source', choices=sorted(AUTH_SOURCES))
     auth.add_argument('--token-file', metavar='PATH', help='read the token from an existing private file instead of prompting')
+    gui = commands.add_parser('gui', help='open the local reporting dashboard')
+    gui.add_argument('--port', type=int, default=0, help='loopback port (default: choose an available port)')
+    gui.add_argument('--no-browser', action='store_true', help='print the URL without opening a browser')
     for sub in (poll, show, status, sources, settings, enable, disable, auth):
         sub.add_argument('--json', action='store_true', help='emit JSON Lines')
     args = parser.parse_args(argv)
@@ -98,6 +101,12 @@ def parse_args(argv):
 
 
 def execute(args):
+    if args.command == 'gui':
+        from .gui.server import launch
+
+        launch(args.port, open_browser=not args.no_browser)
+        return 0
+
     def output(record, text):
         print(json.dumps(record, default=str) if args.json else text)
 
