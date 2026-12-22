@@ -1,9 +1,11 @@
 """Serve reports and edits from an incrementally updated view of the journal."""
 
+import json
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
+from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from stat import S_ISREG
 from threading import Lock
@@ -141,10 +143,12 @@ class Workspace:
                          'policy': ledger.policy, 'projects': ledger.records['projects'],
                          'tasks': ledger.records['tasks']}
 
-    def session(self, identity: str) -> dict:
+    def session(self, identity: str, *, reviewed: bool = False) -> dict:
         with self._lock:
             ledger = self._ledger()
-            return overview.detail(ledger, _session(ledger, identity))
+            session = _session(ledger, identity)
+            detail = overview.detail(ledger, session)
+            return detail | {'revision': _session_revision(ledger, session, detail)} if reviewed else detail
 
     # Attribute discovery
 
@@ -276,12 +280,21 @@ class Workspace:
 
     # Edits
 
-    def change(self, action: str, body: dict, params: Mapping[str, str] | None = None) -> dict:
+    def change(self, action: str, body: dict, params: Mapping[str, str] | None = None, *,
+               session_revisions: Mapping[str, str] | None = None) -> dict:
         """Apply an edit and return its inverse, refreshing the report only when requested."""
         with self._lock:
             ledger = self._ledger()
             if params is not None:
                 overview.parse(params, ledger.records, ledger.policy)
+            if action == 'session' and session_revisions is not None:
+                ids = [body['id']] if 'id' in body else body.get('ids', [])
+                if session_revisions.keys() != set(ids):
+                    raise ValueError('expected reviewed revisions for the selected sessions')
+                for identity, revision in session_revisions.items():
+                    session = _session(ledger, identity)
+                    if revision != _session_revision(ledger, session, overview.detail(ledger, session)):
+                        raise ValueError('this session has changed; review it again before editing')
             if action == 'config':
                 result = _save_config(_config_changes(ledger, body))
             elif action == 'prefer':
@@ -433,6 +446,13 @@ def _session(ledger: Ledger, identity: object) -> sessions.Session:
         if session.id == identity:
             return session
     raise ValueError('this session has changed; try again')
+
+
+def _session_revision(ledger: Ledger, session: sessions.Session, detail: dict) -> str:
+    # Automatic IDs can stay the same as the session grows or rules change.
+    state = (session.start, session.end, session.task, sorted(session.candidates), session.record,
+             overview.status(session), ledger.policy, detail)
+    return sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
 def _time(ledger: Ledger, value: object) -> int:
