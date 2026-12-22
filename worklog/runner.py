@@ -47,7 +47,7 @@ def save_state(path: Path, state: dict) -> None:
             Path(tmp.name).unlink(missing_ok=True)
 
 
-def run(config: Config, name: str, journal: Journal) -> Counter:
+def run(config: Config, name: str, journal: Journal, *, rescan: bool = False) -> Counter:
     """Poll a single source under the caller's lock, committing one batch at a time."""
     path = config.root / 'state' / f'{name}.json'
     state = read_state(path)
@@ -55,7 +55,7 @@ def run(config: Config, name: str, journal: Journal) -> Counter:
     try:
         importer = SOURCES[name](**config.enabled[name])
         # An importer may mutate its cursor while preparing the next batch.
-        cursor = deepcopy(state.get('cursor'))
+        cursor = None if rescan else deepcopy(state.get('cursor'))
         for batch in importer.poll(config.machine, cursor):
             if not isinstance(batch.cursor, dict):
                 raise ValueError('expected a cursor object')
