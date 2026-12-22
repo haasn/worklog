@@ -5,7 +5,7 @@ import {
 import {createEditor} from './editor.js';
 import {manage, taskEditor, tasksInScope} from './manage.js';
 import {correctSession, review} from './review.js';
-import {settings, settingsEditor} from './settings.js';
+import {settings} from './settings.js';
 import {isDataKey, observedInput, projectScope, selectorCatalog, selectorLabels} from './selectors.js';
 
 const views = {
@@ -43,6 +43,7 @@ function refreshReport(success, undo) {
 }
 const openEditor = createEditor(byId('editor'), (_query, success, undo) => refreshReport(success, undo));
 const edit = options => openEditor(state, activeQuery, options);
+edit.policySaved = undo => refreshReport('Accounting policy updated.', undo);
 
 function notify(message, undo) {
   byId('notice').hidden = !message;
@@ -207,7 +208,6 @@ function render() {
   if (state && view === 'tasks') actions.push(
     el('button', {type: 'button', class: 'primary', onclick: () => taskEditor(edit, {catalog, project: scope?.exact})}, '+ New task'),
   );
-  if (state && view === 'settings') actions.push(el('button', {type: 'button', class: 'primary', onclick: () => settingsEditor(state, edit)}, 'Edit policy'));
   byId('heading-actions').replaceChildren(...actions);
   const reviewCount = byId('review-count');
   const count = state?.sessions.filter(session => session.status === 'unassigned' || session.status === 'conflict').length ?? 0;
@@ -217,7 +217,7 @@ function render() {
     const nodes = {
       overview: () => overview(state, showDrill, widenPeriod()), timeline: () => [timeline()],
       review: () => review(state, inspect, correct, edit, {visibility: reviewVisibility, scope, catalog, widenPeriod: widenPeriod()}),
-      tasks: () => manage(state, edit, {catalog, scope}), settings: () => settings(state),
+      tasks: () => manage(state, edit, {catalog, scope}), settings: () => settings(state, edit),
     };
     content.replaceChildren(...nodes[view]());
   }
@@ -249,6 +249,7 @@ async function load(query, nextScope = scope) {
     updateTaskFilter(draftScope());
     updateControlCounts();
     render();
+    return result;
   } catch (error) {
     if (controller.signal.aborted) return;
     showError(state ? `${error.message} The previous report is still displayed.` : error.message);
