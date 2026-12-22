@@ -101,6 +101,8 @@ def parse_args(argv):
     gui = commands.add_parser('gui', help='open the local reporting dashboard')
     gui.add_argument('--port', type=int, default=0, help='loopback port (default: choose an available port)')
     gui.add_argument('--no-browser', action='store_true', help='print the URL without opening a browser')
+    mcp = commands.add_parser('mcp', help='serve the reporting workspace over MCP stdio')
+    mcp.add_argument('--read-only', action='store_true', help='only expose review tools')
     for sub in (poll, show, status, sources, settings, enable, disable, auth):
         sub.add_argument('--json', action='store_true', help='emit JSON Lines')
     args = parser.parse_args(argv)
@@ -145,6 +147,15 @@ def _report(args):
 def execute(args):
     if args.command == 'report':
         return _report(args)
+    if args.command == 'mcp':
+        try:
+            from .mcp import serve
+        except ModuleNotFoundError as exc:
+            if exc.name != 'mcp':
+                raise
+            raise ValueError("MCP support requires the optional SDK; install with 'pip install worklog[mcp]'") from None
+        serve(read_only=args.read_only)
+        return 0
     if args.command == 'gui':
         from .gui.server import launch
 
