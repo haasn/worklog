@@ -13,7 +13,8 @@ import {formatDate, hours} from './time.js';
 
 const pages = {report: 'Report', review: 'Review', projects: 'Projects', tasks: 'Tasks', settings: 'Settings'};
 const groupings = {project: 'Project', task: 'Task', day: 'Day', month: 'Month', year: 'Year', source: 'Source', machine: 'Machine', repository: 'Repository'};
-const reserved = ['date', 'after', 'before', 'group_by', 'project', 'task'];
+const kept = ['date', 'after', 'before', 'group_by'];
+const reserved = [...kept, 'project', 'task'];
 const byId = id => document.getElementById(id);
 const openGroups = new Set();
 
@@ -42,6 +43,7 @@ function filterBar() {
   const choose = (anchor, key, none) => openPicker(anchor, {label: groupings[key], placeholder: `${groupings[key]}…`, items: [
     ...[...state.report[`${key}s`]].sort((a, b) => a.name.localeCompare(b.name)).map(row => ({label: row.name, color: row.color, checked: row.id === query().get(key), pick: () => navigate({[key]: row.id})})),
     {label: none, pick: () => navigate({[key]: 'none'})}]});
+  const active = [...params.keys()].filter(key => !kept.includes(key));
   return el('div', {class: 'filters'},
     owner && named('project', owner, 'Outside your projects'), label && named('task', label, 'No task'),
     [...params].filter(([key]) => !reserved.includes(key)).map(([key, value]) =>
@@ -55,7 +57,8 @@ function filterBar() {
           {label: 'Task', pick: () => choose(anchor, 'task', 'No task')}],
         onpick: (field, value) => navigate({[field]: value}),
       });
-    }}, '+ Filter'));
+    }}, '+ Filter'),
+    active.length > 0 && el('button', {type: 'button', class: 'quiet', onclick: () => navigate(Object.fromEntries(active.map(key => [key, null])))}, 'Clear'));
 }
 
 function totals() {
