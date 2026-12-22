@@ -70,7 +70,8 @@ def _review_tools(server: FastMCP, workspace: Workspace) -> None:
     @server.tool(annotations=_READ)
     def list_sessions(query: Query | None = None, status: Status | None = None,
                       offset: Offset = 0, limit: Limit = 25) -> dict[str, Any]:
-        """Find sessions by period, project, task, entry selectors or review status, newest first."""
+        """Find sessions by period, project, task, entry selectors or review status, newest first.
+        Parts are the time per project and task; parallel work counts for each, so they can overlap."""
         result = workspace.review(query.params() if query else {})
         rows = [row for row in reversed(result['sessions']) if status is None or row['status'] == status]
         return {'period': result['summary']['period'], **_page('sessions', rows, offset, limit)}
@@ -157,6 +158,7 @@ class LabelSessions(ToolInput):
     op: Literal['label']
     sessions: SessionRefs
     task_id: str | None
+    project_id: str | None = Field(None, description='Only label this part of the sessions; "none" is a part without a project')
 
 
 class ExcludeSessions(ToolInput):
@@ -254,9 +256,12 @@ def _write_tools(server: FastMCP, workspace: Workspace) -> None:
     @server.tool(annotations=_WRITE)
     def edit_session(edit: SessionEdit) -> dict[str, Any]:
         """Label, clear (label with null), include/exclude, reset, merge, add, move or split a session.
+        A label applies to the projects of its task, unless limited to one project of the session.
         Get each selected session's current revision first. Add, move and merge can trim overlapping edits.
         Use ISO timestamps with offsets (otherwise interpreted in the report timezone)."""
         body = edit.model_dump(exclude={'session', 'sessions'})
+        if body.get('project_id') is None:
+            body.pop('project_id', None)
         revisions = {}
         if isinstance(edit, MoveSession | SplitSession):
             body['id'] = edit.session.id
