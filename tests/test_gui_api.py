@@ -134,6 +134,19 @@ class GuiApiTest(unittest.TestCase):
             self.assertEqual(self.request(query)['records']['projects'], [restored])
             self.assertEqual(build.call_count, 1)
 
+    def test_report_edit_and_undo(self):
+        project = self.request('edit/projects?date=all', {'name': 'Example', 'match': [
+            {'field': 'project', 'value': 'example'}]})
+        row, = [row for row in project['report']['summary']['rows'] if row['project_id']]
+        self.assertEqual((row['group']['project'], row['actual_seconds']), ('Example', 120))
+        session = self.request('report?date=all&project=Example')['sessions'][0]
+        self.assertEqual(self.request(f'session?id={session["id"]}')['entries'][0]['ref'], ['git', 'first'])
+        self.assertEqual(self.request('match', {'match': [{'field': 'source', 'value': 'fish'}]})['count'], 1)
+        self.assertEqual(self.request('values?field=project&search=OTH')['values'], [{'value': 'other', 'count': 1}])
+        undo = project['undo']
+        self.assertEqual(self.request(f'edit/{undo["action"]}?date=all', undo['body'])['report']['projects'], [])
+        self.assertIn('unknown', self.request('edit/unknown', {}, status=400)['error'])
+
     def test_cli_and_http_export_the_same_summary(self):
         expected = self.request('state?after=2025-02-01&before=2025-02-02&group_by=day,source&project=ex*')
         command = [sys.executable, '-m', 'worklog', 'report', '--after', '2025-02-01', '--before', '2025-02-02',
