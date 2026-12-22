@@ -5,7 +5,7 @@ import {firstRun, labelPage, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, popoverOpen} from './picker.js';
 import {isShort, pickTask, preferProject, sessionDays, sessionRows} from './sessions.js';
-import {currentToast, dismiss, edit, href, load, navigate, onChange, page, project, query, refresh, state, task} from './state.js';
+import {currentToast, dismiss, edit, link, load, navigate, onChange, page, project, query, refresh, state, task} from './state.js';
 import {formatDate, hours} from './time.js';
 
 const pages = {report: 'Report', review: 'Review', projects: 'Projects', tasks: 'Tasks', settings: 'Settings'};
@@ -13,14 +13,6 @@ const groupings = {project: 'Project', task: 'Task', day: 'Day', month: 'Month',
 const reserved = ['date', 'after', 'before', 'group_by', 'project', 'task'];
 const byId = id => document.getElementById(id);
 const openGroups = new Set();
-
-function link(changes, target, ...content) {
-  return el('a', {href: href(changes, target), onclick: event => {
-    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    event.preventDefault();
-    navigate(changes, target);
-  }}, content);
-}
 
 /** What needs a decision. Without any tasks, there is nothing to choose from. */
 function pending() {

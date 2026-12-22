@@ -1,4 +1,5 @@
 import {api} from './api.js';
+import {el} from './dom.js';
 
 /** The report on screen. The query lives in the URL, so that it survives a reload. */
 export const state = {report: null, error: null, busy: false};
@@ -43,6 +44,14 @@ export function navigate(changes, target) {
   toast = null;
   if (location.search === before) update();
   else load();
+}
+
+export function link(changes, target, ...content) {
+  return el('a', {href: href(changes, target), onclick: event => {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    navigate(changes, target);
+  }}, content);
 }
 
 export async function load() {
