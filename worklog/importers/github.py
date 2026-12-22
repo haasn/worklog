@@ -22,8 +22,8 @@ class GitHub(PublicForge):
     headers = {'Accept': 'application/vnd.github+json'}
     auth_scheme = 'Bearer'
 
-    def instance(self, value):
-        origin, url = super().instance(value)
+    def parse_instance(self, value):
+        origin, url = super().parse_instance(value)
         if origin in ('github.com', 'api.github.com'):
             return 'github.com', 'https://api.github.com'
         return origin, url

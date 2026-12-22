@@ -9,6 +9,7 @@ from unittest.mock import patch
 from worklog.cli import main
 from worklog.config import config_path
 from worklog.credentials import tokens_for
+from worklog.importers.forgejo import Forgejo
 from worklog.importers.github import GitHub
 
 
@@ -21,7 +22,9 @@ class AuthTest(unittest.TestCase):
         self.secrets = self.config.with_name('secrets.toml')
 
     def test_auth_stores_secrets_separately_and_import_uses_them(self):
-        settings = '[importers.github]\nusername = "octocat" # keep\n'
+        unused_token = self.config.parent / 'unused-legacy-token'
+        settings = ('[importers.github]\nusername = "octocat" # keep\n'
+                    f'token_files = {{ "github.com" = "{unused_token}" }}\n')
         self.config.write_text(settings)
         output = io.StringIO()
         with patch('worklog.credentials.getpass', return_value='fixture-secret'), redirect_stdout(output):
@@ -51,6 +54,20 @@ class AuthTest(unittest.TestCase):
             self.assertEqual(main(args), 0)
         self.assertEqual(tokens_for('forgejo'), {'forge.example.org': 'fixture'})
         self.assertIn('enabled = false', self.config.read_text())
+
+    def test_saved_token_is_not_used_for_a_different_api_url(self):
+        settings = '[importers.forgejo]\nusername = "alice"\ninstance = "{}"\n'
+        self.config.write_text(settings.format('https://forge.example.org/one'))
+        with patch('worklog.credentials.getpass', return_value='fixture'), redirect_stdout(io.StringIO()):
+            self.assertEqual(main(['auth', 'forgejo']), 0)
+
+        for url in ('https://forge.example.org/two', 'http://forge.example.org/one'):
+            with self.subTest(url=url), redirect_stdout(io.StringIO()):
+                self.config.write_text(settings.format(url))
+                with patch.object(Forgejo, 'request', return_value=([], {})) as request:
+                    self.assertEqual(main(['import', 'forgejo', '--dry-run']), 0)
+                request.assert_called_once_with(f'{url}/api/v1', 'users/alice/activities/feeds', None,
+                                                page=1, limit=50, **{'only-performed-by': 'true'})
 
     def test_auth_rejects_multiple_legacy_instances_before_prompting(self):
         self.config.write_text('[importers.forgejo]\nusername = "alice"\n'

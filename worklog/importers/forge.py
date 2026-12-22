@@ -83,31 +83,30 @@ class PublicForge:
             instance = instances[0]
         elif instance is None:
             instance = self.domain
-        origin, url = self.instance(instance)
-        self.instances = {origin: url}
+        self.origin, self.api_url = self.parse_instance(instance)
         if backfill_days is not None:
             if not self.windowed:
                 raise ValueError(f'{self.source} always reads the full retained feed')
             if type(backfill_days) is not int or not 1 <= backfill_days <= 36500:
                 raise ValueError(f'{self.source}.backfill_days must be between 1 and 36500')
         self.backfill_days = 30 if backfill_days is None else backfill_days
-        self.tokens = {}
-        self.token_files = {}
+        self.token: str | None = None
+        self.token_file: Path | None = None
         if token_files is not None:
             if not isinstance(token_files, dict) or self.auth_scheme is None:
                 raise ValueError(f'{self.source} does not accept this token_files configuration')
-            for instance, path in token_files.items():
-                _, url = self.instance(instance)
-                if url not in self.instances.values() or not url.startswith('https://'):
-                    raise ValueError(f'{self.source} token files require a configured HTTPS instance')
+            for endpoint, path in token_files.items():
+                _, url = self.parse_instance(endpoint)
+                if url != self.api_url or not url.startswith('https://'):
+                    raise ValueError(f'{self.source} token files require the configured HTTPS instance')
                 if not isinstance(path, str) or not path or '\x00' in path:
                     raise ValueError(f'invalid {self.source} token file path')
                 path = Path(path).expanduser()
-                if not path.is_absolute() or url in self.token_files:
-                    raise ValueError(f'{self.source} requires one absolute token file path per instance')
-                self.token_files[url] = path
+                if not path.is_absolute() or self.token_file is not None:
+                    raise ValueError(f'{self.source} requires one absolute token file path')
+                self.token_file = path
 
-    def instance(self, value):
+    def parse_instance(self, value):
         error = ValueError(f'invalid {self.source} instance URL')
         if not isinstance(value, str) or not value or re.search(r'[\s\x00-\x1f\x7f\\?#]', value):
             raise error
@@ -130,20 +129,20 @@ class PublicForge:
         return origin, f'{parsed.scheme}://{origin}{self.api_path}'
 
     def use_tokens(self, tokens: dict[str, str]) -> None:
-        for instance, token in tokens.items():
-            _, url = self.instance(instance)
-            if url not in self.instances.values():
+        for endpoint, token in tokens.items():
+            _, url = self.parse_instance(endpoint)
+            if url != self.api_url:
                 continue
-            if not url.startswith('https://') or url in self.tokens:
-                raise ValueError(f'{self.source} requires one token per configured HTTPS instance')
-            self.tokens[url] = token
+            if not url.startswith('https://') or self.token is not None:
+                raise ValueError(f'{self.source} requires one token for the configured HTTPS instance')
+            self.token = token
 
-    def auth(self, url):
-        token = self.tokens.get(url)
+    def auth(self):
+        token = self.token
         if token is None:
-            if url not in self.token_files:
+            if self.token_file is None:
                 return None
-            token = self.read_token(self.token_files[url])
+            token = self.read_token(self.token_file)
         return {'Authorization': f'{self.auth_scheme} {token}'}
 
     def read_token(self, path: Path) -> str:
@@ -175,13 +174,13 @@ class PublicForge:
             raise RuntimeError(f'{self.source} API did not return an event list')
         return rows, headers
 
-    def event(self, row, stamp, kind, machine, instance, repository_id):
+    def event(self, row, stamp, kind, machine, repository_id):
         native_id = row.get('id')
         if (type(native_id) is not int or native_id <= 0) and not (
                 isinstance(native_id, str) and re.fullmatch(r'[0-9]+', native_id)):
             raise RuntimeError(f'invalid {self.source} event ID')
         event = {'v': 1, 'source': self.source, 'machine': machine,
-                 'id': f'{instance}:event:{native_id}', 'ts': stamp.isoformat(), 'type': kind}
+                 'id': f'{self.origin}:event:{native_id}', 'ts': stamp.isoformat(), 'type': kind}
         if type(repository_id) is int and repository_id > 0:
             event['data'] = {'repository_id': repository_id}
         return event
@@ -192,53 +191,47 @@ class PublicForge:
     def poll(self, machine, cursor):
         today = datetime.now(UTC).date()
         checked = dict((cursor or {}).get('checked', {}))
-        first_error = None
-        for instance, url in self.instances.items():
-            private = url in self.tokens or url in self.token_files
-            key = f'{instance}/{self.username.lower()}' + (':private' if private else '')
-            since = None
-            if self.windowed:
-                if key in checked:
-                    through = date.fromisoformat(checked[key])
-                    since = min(today, through) - timedelta(days=2)
-                else:
-                    since = today - timedelta(days=self.backfill_days)
-            try:
-                auth = self.auth(url)
-                if auth:
-                    profile, _ = self.request(url, 'user', auth)
-                    login = profile.get(self.login_field) if isinstance(profile, dict) else None
-                    if not isinstance(login, str) or login.lower() != self.username.lower():
-                        raise RuntimeError(f'{self.source} token does not belong to the configured account')
-                previous = None
-                for rows in self.pages(url, since, auth):
-                    ids = [row.get('id') for row in rows]
-                    if ids == previous:
-                        raise RuntimeError(f'{self.source} API repeated an event page')
-                    previous = ids
-                    events = []
-                    reached_boundary = False
-                    for row in rows:
-                        stamp = timestamp(row, self.time_field)
-                        if since is not None and stamp.date() < since:
-                            reached_boundary = True
-                            continue
-                        kind, repository_id = self.classify(row, private=private)
-                        if kind:
-                            event = self.event(row, stamp, kind, machine, instance, repository_id)
-                            details = self.details(row, kind, repository_id, url, auth)
-                            if details:
-                                event.setdefault('data', {}).update(details)
-                            events.append(event)
-                    if events:
-                        # Offset pages can shift as new events arrive. Retry from the old boundary.
-                        yield Batch(events, {'checked': dict(checked)})
-                    if reached_boundary and self.ordered:
-                        break
-                if self.windowed:
-                    checked[key] = today.isoformat()
-                    yield Batch([], {'checked': dict(checked)})
-            except RuntimeError as exc:
-                first_error = first_error or exc
-        if first_error is not None:
-            raise first_error
+        url = self.api_url
+        auth = self.auth()
+        private = auth is not None
+        key = f'{self.origin}/{self.username.lower()}' + (':private' if private else '')
+        since = None
+        if self.windowed:
+            if key in checked:
+                through = date.fromisoformat(checked[key])
+                since = min(today, through) - timedelta(days=2)
+            else:
+                since = today - timedelta(days=self.backfill_days)
+        if private:
+            profile, _ = self.request(url, 'user', auth)
+            login = profile.get(self.login_field) if isinstance(profile, dict) else None
+            if not isinstance(login, str) or login.lower() != self.username.lower():
+                raise RuntimeError(f'{self.source} token does not belong to the configured account')
+        previous = None
+        for rows in self.pages(url, since, auth):
+            ids = [row.get('id') for row in rows]
+            if ids == previous:
+                raise RuntimeError(f'{self.source} API repeated an event page')
+            previous = ids
+            events = []
+            reached_boundary = False
+            for row in rows:
+                stamp = timestamp(row, self.time_field)
+                if since is not None and stamp.date() < since:
+                    reached_boundary = True
+                    continue
+                kind, repository_id = self.classify(row, private=private)
+                if kind:
+                    event = self.event(row, stamp, kind, machine, repository_id)
+                    details = self.details(row, kind, repository_id, url, auth)
+                    if details:
+                        event.setdefault('data', {}).update(details)
+                    events.append(event)
+            if events:
+                # Offset pages can shift as new events arrive. Retry from the old boundary.
+                yield Batch(events, {'checked': dict(checked)})
+            if reached_boundary and self.ordered:
+                break
+        if self.windowed:
+            checked[key] = today.isoformat()
+            yield Batch([], {'checked': checked})

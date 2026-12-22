@@ -9,8 +9,9 @@ class GitLabTests(unittest.TestCase):
     def test_failed_page_leaves_the_instance_checkpoint_unchanged(self):
         importer = SOURCES['gitlab'](username='alice', instances=['gitlab.example.org'])
         now = datetime.now(UTC)
-        instance = 'gitlab.example.org/alice'
-        cursor = {'checked': {instance: (now.date() - timedelta(days=4)).isoformat()}}
+        key = 'gitlab.example.org/alice'
+        previous = (now.date() - timedelta(days=4)).isoformat()
+        cursor = {'checked': {key: previous, 'other.example.org/alice': previous}}
         row = {'id': 33, 'project_id': 42, 'created_at': now.isoformat(), 'action_name': 'accepted',
                'target_type': 'MergeRequest', 'target_iid': 8, 'target_title': 'not journaled'}
         note = dict(row, id=34, action_name='commented on', target_type='Note', target_iid=70,
@@ -37,7 +38,7 @@ class GitLabTests(unittest.TestCase):
         with patch.object(importer, 'page', side_effect=[first_page, ([], {})]):
             replay, checkpoint = list(importer.poll('desk', batch.cursor))
         self.assertEqual(replay.events, batch.events)
-        self.assertEqual(checkpoint.cursor, {'checked': {instance: now.date().isoformat()}})
+        self.assertEqual(checkpoint.cursor, {'checked': cursor['checked'] | {key: now.date().isoformat()}})
         self.assertNotEqual(cursor, checkpoint.cursor)
 
     def test_authenticated_feed_has_its_own_backfill(self):
@@ -47,7 +48,7 @@ class GitLabTests(unittest.TestCase):
         today = datetime.now(UTC).date()
         cursor = {'checked': {'gitlab.example.org/alice': today.isoformat()}}
         auth = {'Authorization': 'Bearer fixture'}
-        with (patch.object(importer, 'auth', return_value=auth),
+        with (patch.object(importer, 'read_token', return_value='fixture'),
               patch.object(importer, 'request', side_effect=[({'username': 'alice'}, {}), ([], {})]) as request):
             checkpoint, = importer.poll('desk', cursor)
         request.assert_called_with(api, 'events', auth, after=(today - timedelta(days=9)).isoformat(),

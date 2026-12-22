@@ -73,12 +73,11 @@ def configure_token(name: str, token_file: str | None) -> str:
     if 'username' not in options:
         raise ValueError(f'set username and any custom instance in [importers.{name}] first')
     forge = AUTH_SOURCES[name](**options)
-    origin, url = next(iter(forge.instances.items()))
-    if not url.startswith('https://'):
+    if not forge.api_url.startswith('https://'):
         raise ValueError('authentication requires an HTTPS instance')
 
     if token_file is None:
-        token = _prompt(name, origin)
+        token = _prompt(name, forge.origin)
     else:
         try:
             token = forge.read_token(Path(token_file).expanduser())
@@ -94,13 +93,13 @@ def configure_token(name: str, token_file: str | None) -> str:
         tokens = _secrets(secret_file)
         entries = tokens.setdefault(name, {})
         for key in list(entries):
-            if forge.instance(key)[1] == url:
+            if forge.parse_instance(key)[1] == forge.api_url:
                 del entries[key]
-        entries[origin] = token
+        entries[forge.origin] = token
         sections = [f'[tokens.{source}]\n' + ''.join(
             f'{json.dumps(key)} = {json.dumps(value)}\n' for key, value in sorted(values.items()))
             for source, values in sorted(tokens.items())]
         write_private(secret_file, '\n'.join(sections).encode('ascii'))
     finally:
         os.close(directory)
-    return origin
+    return forge.origin
