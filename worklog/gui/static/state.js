@@ -85,8 +85,7 @@ export function dismiss() {
 }
 
 /**
- * Apply one edit, or several depending on each other, as a single step to undo.
- * Each is [action, body], or a function returning that from the previous results.
+ * Apply one edit, or several, as a single step to undo. Each is [action, body].
  */
 export function edit(message, ...steps) {
   const run = async () => {
@@ -96,8 +95,7 @@ export function edit(message, ...steps) {
     update();
     const search = location.search;
     try {
-      for (const step of steps) {
-        const [action, body] = typeof step === 'function' ? step(results) : step;
+      for (const [action, body] of steps) {
         results.push(await api(`/api/edit/${action}?${reportQuery()}`, {
           method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
         }));
