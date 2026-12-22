@@ -29,6 +29,9 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(result[0]['duration'], 7)
         self.assertEqual(result[0]['ts'], '2026-02-28T23:01:00.000000Z')
         self.assertEqual(events(self.root, '2026-03-01'), result[1:])
+        self.assertEqual(events(self.root, '2026-02'), result[:1])
+        self.assertEqual(events(self.root, '2026', after=result[0]['ts'], before=result[1]['ts']),
+                         result[:1])
 
     def test_partial_tail_and_corruption(self):
         self.writer.append([self.event])

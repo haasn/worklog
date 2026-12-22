@@ -53,12 +53,22 @@ def load(path: Path, index: Index) -> int:
         return stream.tell()
 
 
-def events(root: Path, day: str | None = None) -> list[Event]:
+def events(root: Path, day: str | None = None, *, after: str | None = None,
+           before: str | None = None) -> list[Event]:
+    """Select starts by UTC date prefix and half-open bounds in journal timestamp format."""
     index = {}
-    for path in sorted(root.glob(f'*/{day or "*"}')):
-        if re.fullmatch(r'\d{4}-\d{2}-\d{2}', path.name) and path.is_file():
+    for path in sorted(root.glob('*/*')):
+        if not path.name.startswith(day or '') or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', path.name):
+            continue
+        if after and path.name < after[:10]:
+            continue
+        if before and path.name + 'T00:00:00.000000Z' >= before:
+            continue
+        if path.is_file():
             load(path, index)
-    return sorted(index.values(), key=lambda e: (e['ts'], e['source'], e['id']))
+    selected = (e for e in index.values() if (not after or e['ts'] >= after)
+                and (not before or e['ts'] < before))
+    return sorted(selected, key=lambda e: (e['ts'], e['source'], e['id']))
 
 
 class Journal:
