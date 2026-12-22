@@ -68,7 +68,7 @@ def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
     try:
         options = config.options.get(name, {})
         if issubclass(SOURCES[name], PublicForge) and 'username' not in options:
-            raise ValueError(f'set username in [importers.{name}] first')
+            raise ValueError(f'set username in [source.{name}] first')
         importer = SOURCES[name](**options)
         if isinstance(importer, PublicForge):
             importer.use_tokens(tokens_for(name))

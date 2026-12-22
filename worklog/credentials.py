@@ -8,7 +8,7 @@ import warnings
 from getpass import GetPassWarning, getpass
 from pathlib import Path
 
-from .config import SOURCES, config_path
+from .config import SOURCES, config_path, sources
 from .importers.forge import PublicForge, token_text
 from .private import read_private, write_private
 
@@ -68,11 +68,11 @@ def _config_text(path: Path) -> str:
 def configure_token(name: str, token_file: str | None) -> str:
     config = config_path()
     original = _config_text(config)
-    options = dict(tomllib.loads(original).get('importers', {}).get(name, {}))
+    options = dict(sources(tomllib.loads(original)).get(name, {}))
     options.pop('enabled', None)
     options.pop('interval', None)
     if 'username' not in options:
-        raise ValueError(f'set username and any custom instance in [importers.{name}] first')
+        raise ValueError(f'set username and any custom instance in [source.{name}] first')
     forge = AUTH_SOURCES[name](**options)
     if not forge.api_url.startswith('https://'):
         raise ValueError('authentication requires an HTTPS instance')

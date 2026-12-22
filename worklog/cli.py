@@ -164,7 +164,7 @@ def execute(args):
             options = load_profiles().get(args.source)
             if options is None:
                 raise ValueError(f'no profile for {args.source}')
-            lines = [f'[importers.{args.source}]']
+            lines = [f'[source.{args.source}]']
             lines.extend(f'{key} = {json.dumps(value, ensure_ascii=False, default=str)}'
                          for key, value in options.items())
             output({'name': args.source, 'settings': options}, '\n'.join(lines))

@@ -74,6 +74,16 @@ class ConfigTest(unittest.TestCase):
                 self.assertIn('only one instance', errors.getvalue())
                 self.assertFalse(self.file.exists())
 
+    def test_source_section_replaces_importers(self):
+        self.file.write_text('[importers.pi]\n[source.claude]\n')
+        for name in ('pi', 'claude', 'zed'):
+            configure(name, ['interval=2h'])
+        self.assertEqual(self.file.read_text(), '[importers.pi]\ninterval = "2h"\n[source.claude]\ninterval = "2h"\n'
+                                                '\n\n[source.zed]\nenabled = false\ninterval = "2h"\n')
+        self.file.write_text('[importers.pi]\n[source.pi]\n')
+        with self.assertRaisesRegex(ValueError, 'both'):
+            Config.load()
+
     def test_reject_unsupported_edits_without_overwriting(self):
         for original in ('importers.pi.enabled = true', 'importers = { pi = {} }', '[invalid'):
             with self.subTest(original=original):

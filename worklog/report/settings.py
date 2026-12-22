@@ -6,7 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
-from ..config import _edit_config, _read_config, _update_table, config_path
+from ..config import _add_table, _edit_config, _read_config, _update_table, config_path
 
 
 def duration(value: str) -> timedelta:
@@ -72,8 +72,8 @@ def save_policy(policy: dict, expected: dict) -> dict:
         if validate_policy(config.get('report', {})) != expected:
             raise ValueError('report policy has changed; reload settings before saving')
         if 'report' not in config:
-            text += ('\n\n' if text else '') + '[report]\n'
-        return _update_table(text, ('report',), config, config.setdefault('report', {}), policy)
+            text = _add_table(text, ('report',))
+        return _update_table(text, ('report',), policy)
 
     _edit_config(update)
     return policy

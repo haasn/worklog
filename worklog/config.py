@@ -31,6 +31,7 @@ SOURCES = {
     'pi': Pi,
     'zed': Zed,
 }
+_SECTIONS = ('source', 'importers')
 
 
 def xdg(name: str, default: str) -> Path:
@@ -49,16 +50,36 @@ def _interval_seconds(name: str, value: object) -> int:
     return amount * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[match[2]]
 
 
+def sources(config: dict) -> dict[str, dict]:
+    """Return the options of each source from [source.NAME], or formerly [importers.NAME]."""
+    result: dict[str, dict] = {}
+    for section in _SECTIONS:
+        tables = config.get(section, {})
+        if not isinstance(tables, dict):
+            raise ValueError(f'expected [{section}.NAME] sections')
+        for name, options in tables.items():
+            if name not in SOURCES or not isinstance(options, dict):
+                raise ValueError(f'invalid source: {name}')
+            if name in result:
+                raise ValueError(f'{name} is in both [source.{name}] and [importers.{name}]')
+            result[name] = options
+    return result
+
+
+def source_table(config: dict, name: str) -> tuple[str, str]:
+    return next((section for section in _SECTIONS if name in config.get(section, {})), 'source'), name
+
+
 def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
-    expected = tomllib.loads(text)
-    sources = expected.setdefault('importers', {})
-    if name not in sources:
+    config = tomllib.loads(text)
+    table = source_table(config, name)
+    options = sources(config).get(name)
+    if options is None:
         if not create:
             raise ValueError(f'no profile for {name}; create one with worklog config {name} KEY=VALUE')
-        text += ('\n\n' if text else '') + f'[importers.{name}]\n'
-        sources[name] = {}
+        text = _add_table(text, table)
+        options = {}
         changes = {'enabled': False, **changes}
-    options = sources[name]
     if create:
         settings = options | changes
         settings.pop('enabled', None)
@@ -75,12 +96,21 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
         except TypeError:
             raise ValueError(f'invalid settings for {name}') from None
 
-    return _update_table(text, ('importers', name), expected, options, changes)
+    return _update_table(text, table, changes)
 
 
-def _update_table(text: str, table: tuple[str, ...], expected: dict, options: dict, changes: dict) -> str:
+def _add_table(text: str, table: tuple[str, ...]) -> str:
+    return text + ('\n\n' if text.strip() else '') + f'[{".".join(table)}]\n'
+
+
+def _update_table(text: str, table: tuple[str, ...], changes: dict) -> str:
+    """Set keys of an existing table, or remove those set to None."""
     # Edit only simple table assignments. Reparse before saving so unusual TOML
     # layouts cannot accidentally change another option or importer.
+    expected = tomllib.loads(text)
+    options = expected
+    for part in table:
+        options = options[part]
     lines = text.splitlines(keepends=True)
     problem = f'edit [{".".join(table)}] manually in config.toml'
     path = r'\s*\.\s*'.join(map(re.escape, table))
@@ -111,7 +141,7 @@ def _update_table(text: str, table: tuple[str, ...], expected: dict, options: di
                         lines[i] = match[1] + match[2] + literal + suffix
                     break
         if value is None:
-            del options[key]
+            options.pop(key, None)
         else:
             options[key] = value
     result = ''.join(lines)
@@ -194,13 +224,9 @@ def _edit_config(update: Callable[[str], str]) -> None:
 
 def load_profiles() -> dict[str, dict]:
     config = tomllib.loads(_read_config(config_path()))
-    sources = config.get('importers', {})
-    if not isinstance(sources, dict) or config.keys() - {'importers', 'report'}:
-        raise ValueError('expected [importers.NAME] or [report] sections')
-    for name, options in sources.items():
-        if name not in SOURCES or not isinstance(options, dict):
-            raise ValueError(f'invalid importer: {name}')
-    return sources
+    if config.keys() - {*_SECTIONS, 'report'}:
+        raise ValueError('expected [source.NAME] or [report] sections')
+    return sources(config)
 
 
 @dataclass
@@ -217,10 +243,10 @@ class Config:
 
     @classmethod
     def load(cls):
-        sources = load_profiles()
+        profiles = load_profiles()
         disabled = set()
         intervals = {}
-        for name, options in sources.items():
+        for name, options in profiles.items():
             active = options.pop('enabled', True)
             if not isinstance(active, bool):
                 raise ValueError(f'{name}.enabled must be boolean')
@@ -228,4 +254,4 @@ class Config:
                 disabled.add(name)
             if 'interval' in options:
                 intervals[name] = _interval_seconds(name, options.pop('interval'))
-        return cls(xdg('XDG_DATA_HOME', '.local/share'), socket.gethostname(), sources, disabled, intervals)
+        return cls(xdg('XDG_DATA_HOME', '.local/share'), socket.gethostname(), profiles, disabled, intervals)
