@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from worklog.importers.git import Git
+from worklog.importers.git import Git, branches
 
 
 def entry(message, seconds=100):
@@ -63,3 +63,14 @@ class GitTest(unittest.TestCase):
             batch, = Git(str(self.root), identities).poll('desktop', None)
             self.assertEqual(len(batch.events), kept)
             self.assertEqual(list(Git(str(self.root), identities).poll('desktop', batch.cursor)), [])
+
+    def test_branches(self):
+        commit = b'a' * 40
+        history = [(b'commit: x', 'main'),
+                   (b'checkout: moving from main to v1.0', None), (b'commit: x', None),
+                   (b'checkout: moving from ' + commit + b' to topic', 'topic'),
+                   (b'rebase (start): checkout main', 'topic'), (b'checkout: moving from ' + commit + b' to x', 'topic'),
+                   (b'rebase (pick): x', 'topic'), (b'rebase (finish): returning to refs/heads/topic', 'topic'),
+                   (b'checkout: moving from topic to new', 'new'), (b'rebase (start): checkout main', 'new')]
+        messages = [message for message, _ in history]
+        self.assertEqual(branches(messages, b'new', True), [branch for _, branch in history])

@@ -57,6 +57,47 @@ def action(message: bytes) -> str:
     return match[1].decode() if match else 'update'
 
 
+FROM = re.compile(rb'checkout: moving from (\S+) to ')
+RETURNING = re.compile(rb'\((?:finish|abort)\): returning to refs/heads/(\S+)$')
+DETACHED = re.compile(rb'[0-9a-f]{40}|[0-9a-f]{64}')
+
+
+def current_branch(git: Path) -> tuple[bytes | None, bool]:
+    """Return the branch of a worktree and whether it is being rebased."""
+    prefix = b'refs/heads/'
+    for name in ('rebase-merge/head-name', 'rebase-apply/head-name'):
+        try:
+            head = (git / name).read_bytes().strip()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        return head.removeprefix(prefix) if head.startswith(prefix) else None, True
+    try:
+        head = (git / 'HEAD').read_bytes().strip()
+    except FileNotFoundError:
+        return None, False
+    prefix = b'ref: ' + prefix
+    return head.removeprefix(prefix) if head.startswith(prefix) else None, False
+
+
+def branches(messages: list[bytes], branch: bytes | None, rebasing: bool) -> list[str | None]:
+    """Find the branch of each reflog entry from the current one.
+
+    A checkout only reliably names the branch it left; its target can also be
+    a tag or commit. So go backwards. A rebase detaches HEAD but belongs to the
+    branch it returns to.
+    """
+    result = []
+    for message in reversed(messages):
+        if match := RETURNING.search(message):
+            branch, rebasing = match[1], True
+        result.append(branch.decode('utf-8', 'replace') if branch else None)
+        if b'(start): ' in message:
+            rebasing = False
+        elif not rebasing and (match := FROM.match(message)):
+            branch = None if DETACHED.fullmatch(match[1]) else match[1]
+    return result[::-1]
+
+
 def mine(author: bytes, identities: frozenset[str] | None) -> bool:
     if identities is None:
         return True
@@ -77,10 +118,13 @@ def changes(path: Path, machine: str, project: str, key: str, position: dict | N
     if offset == len(snapshot):
         return
 
+    git = path.parent.parent
+    messages = [line.rstrip(b'\n').partition(b'\t')[2] for line in BytesIO(snapshot)]
+    labels = branches(messages, *current_branch(git))
     # Rebuild occurrence numbers for identical transitions in the same second.
     counts = Counter()
     stream = BytesIO(snapshot)
-    for line in stream:
+    for line, branch in zip(stream, labels):
         if not line.endswith(b'\n'):
             break
         header, _, message = line[:-1].partition(b'\t')
@@ -103,11 +147,16 @@ def changes(path: Path, machine: str, project: str, key: str, position: dict | N
         event = Event(v=1, machine=machine, source='git', type=f'git.{kind}',
                       id=f'{machine}:{key}:{identity}:{counts[identity]}',
                       ts=ts.isoformat(), project=project)
+        if branch:
+            event['branch'] = branch
+        if git.parent.name == 'worktrees':
+            event['data'] = {'worktree': git.name}
         yield event, position
 
 
 @dataclass
 class Git:
+    revision = 2
     path: str | None = None
     # Reflog identities to keep, as `Name <email>` or a bare email; None keeps all.
     identities: list[str] | None = None
