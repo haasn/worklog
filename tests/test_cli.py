@@ -58,6 +58,16 @@ class CliTest(unittest.TestCase):
         self.assertEqual((result['new'], result['duplicate']), (1, 1))
         self.assertEqual(len(self.cli('events', '--source', 'fish')), 3)
 
+    def test_git_default_root(self):
+        self.env['HOME'] = str(self.base)
+        log = self.base / 'dev/project/.git/logs/HEAD'
+        log.parent.mkdir(parents=True)
+        log.write_text(f'{"0" * 40} {"1" * 40} A <a@example.org> 100 +0000\tcommit: example\n')
+        self.cli('enable', 'git')
+        self.assertEqual(self.cli('import', 'git')[0]['new'], 1)
+        event, = self.cli('events', '--source', 'git')
+        self.assertEqual((event['project'], event['type']), ('project', 'git.commit'))
+
     def test_preview_and_local_state(self):
         self.assertEqual(self.cli('import', '--dry-run')[0]['new'], 1)
         self.assertFalse(self.root.exists())
