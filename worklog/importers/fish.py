@@ -24,6 +24,10 @@ PROGRAMS = frozenset('''
 
 METADATA = (b'  added_when:', b'  paths:', b'    - ')
 
+# Importing another shell's history stamps it with the import time, hundreds
+# of commands per second. Interactive use never comes close.
+BULK = 20
+
 
 def history_path() -> Path:
     base = Path(os.environ.get('XDG_DATA_HOME', ''))
@@ -76,6 +80,7 @@ class Fish:
         # Fish can compact, reorder or merge histories from concurrent shells.
         # Rebuild tie counts on changed snapshots, but emit only the new suffix
         # unless the checkpointed prefix changed. Never hash arguments into IDs.
+        totals = Counter(seconds for seconds, _ in entries(BytesIO(snapshot)))
         counts = Counter()
         stream = BytesIO(snapshot)
         events = []
@@ -89,6 +94,8 @@ class Fish:
             digest.update(snapshot[offset:end])
             offset = end
             if seconds == 0:  # Fish uses zero for unknown command times.
+                continue
+            if totals[seconds] > BULK:
                 continue
             ts = datetime.fromtimestamp(seconds, UTC).isoformat()
             event = Event(v=1, machine=machine, source='fish', type='shell.command', ts=ts,

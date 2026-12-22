@@ -144,6 +144,8 @@ For private GitHub events, use a fine-grained personal access token with the **E
 
 `worklog import git` looks for repositories directly inside `~/dev`. Set a different parent directory or a single repository with `worklog config git path=PATH`. Linked worktrees are included even outside that directory. Only file-backed `HEAD` reflogs are read, not branch logs or the commit graph. Reftable is not supported.
 
+Repositories converted from another VCS can contain reflog entries written under the original authors' names and dates. To keep only your own ref updates, list your emails, or full `Name <email>` identities, with `worklog config git identities=me@example.org,old@example.org`. Without this setting, every entry is kept.
+
 Each entry records its local ref update time, the main repository directory name as `project`, and an action such as `git.commit`, `git.amend`, `git.checkout` or `git.rebase.step`. These are ref movements, not necessarily human actions. The importer omits messages, identities, URLs and full paths. It does not infer a historical branch from the current checkout or assume a checkout target was a branch.
 
 Each worktree resumes independently. Rewritten logs are replayed; expired entries cannot be recovered unless previously imported. Identical transitions of the same kind within a second are distinguished by occurrence. Moving the main repository changes the log identities and can cause reimports.
@@ -169,7 +171,7 @@ For authenticated GitLab activity, use a legacy personal access token with the *
 
 `worklog import fish` reads from `$XDG_DATA_HOME/fish/fish_history` (default `~/.local/share/fish/fish_history`). For a named history, set `worklog config fish path=PATH`. No shell hooks are required.
 
-Each saved command produces one `shell.command` point with second precision. Only recognized literal first words such as `zed`, `git`, `make`, and `ninja` appear in `data.program`. These are development signals, not proof the command succeeded or a measure of working time. Arguments, path annotations and unknown command names are omitted. History does not reliably supply a working directory, branch or runtime.
+Each saved command produces one `shell.command` point with second precision. Only recognized literal first words such as `zed`, `git`, `make`, and `ninja` appear in `data.program`. These are development signals, not proof the command succeeded or a measure of working time. Arguments, path annotations and unknown command names are omitted. Seconds with more than 20 commands are skipped, since fish dates imported history from other shells at the time of import. History does not reliably supply a working directory, branch or runtime.
 
 Fish can merge or prune history. Worklog checks the previously consumed bytes and replays changed history without deleting earlier observations. Entries with the same second and recorded program are counted by occurrence, so replacing one with another in that group is indistinguishable from replay. Commands fish never saved or pruned before polling cannot be recovered.
 

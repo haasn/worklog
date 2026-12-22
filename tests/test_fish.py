@@ -33,7 +33,7 @@ class FishTest(unittest.TestCase):
         self.assertNotIn('private', repr((first, second)))
 
     def test_ties_resume_and_rewrite(self):
-        repeated = entry('make test') * 513
+        repeated = b''.join(entry('make test', 100 + i // 2) for i in range(513))
         self.path.write_bytes(entry('git status', 99) + repeated)
         first, second = self.poll()
         self.assertEqual(self.poll(first.cursor), [second])
@@ -55,6 +55,11 @@ class FishTest(unittest.TestCase):
         resumed, = self.poll(skipped.cursor)
         self.assertEqual(self.poll(), [resumed])
         self.assertEqual([e['id'] for e in resumed.events], ['desktop:1:git:1'])
+
+    def test_bulk_import_is_consumed_but_not_logged(self):
+        self.path.write_bytes(entry('ls', 5) * 21 + entry('ls', 6) * 20)
+        batch, = self.poll()
+        self.assertEqual({e['ts'][-14:] for e in batch.events}, {'00:00:06+00:00'})
 
     def test_malformed_interior(self):
         self.path.write_bytes(b'- cmd: private\n' + entry('git'))

@@ -55,3 +55,11 @@ class GitTest(unittest.TestCase):
         replay = [e for batch in self.source.poll('desktop', second.cursor) for e in batch.events]
         self.assertEqual(len(ids & {e['id'] for e in replay}), 513)
         self.assertEqual(replay[-1]['type'], 'git.checkout')
+
+    def test_identities(self):
+        self.log.write_bytes(entry(b'commit: one') + entry(b'commit: two').replace(b'Private', b'Other')
+                             + entry(b'commit: three').replace(b'private@', b'someone@'))
+        for identities, kept in ((['private@example.org'], 2), (['Other <private@example.org>'], 1)):
+            batch, = Git(str(self.root), identities).poll('desktop', None)
+            self.assertEqual(len(batch.events), kept)
+            self.assertEqual(list(Git(str(self.root), identities).poll('desktop', batch.cursor)), [])
