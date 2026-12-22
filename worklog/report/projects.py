@@ -8,8 +8,6 @@ from posixpath import normpath
 from ..model import Event
 
 SELECTORS = ('project', 'branch', 'repository', 'machine', 'source', 'type')
-_MAX_DATA_VALUES = 100
-_MAX_DATA_VALUE_LENGTH = 256
 
 
 @dataclass(frozen=True)
@@ -81,25 +79,3 @@ def _data_values(data: dict[str, object], prefix: str = 'data') -> Iterator[tupl
         else:
             for entry in scalar_values(value):
                 yield selector, entry
-
-
-def discover_selectors(events: list[Event], project: str | None = None) -> dict[str, list[str]]:
-    """List journal-wide projects and, optionally, values for one literal project."""
-    known = git_projects(events)
-    values: dict[str, set[str]] = {key: set() for key in SELECTORS}
-    paths = {key: selector_path(key) for key in SELECTORS if key != 'project'}
-    for event in events:
-        resolved = resolve_project(event, known)
-        name = resolved.name if resolved is not None else None
-        if name is not None:
-            values['project'].add(name)
-        if project is not None and name != project:
-            continue
-        for key, path in paths.items():
-            values[key].update(scalar_values(selector_value(event, path, name)))
-        for selector, value in _data_values(event.get('data', {})):
-            seen = values.setdefault(selector, set())
-            # Keep only the first distinct values encountered in journal order.
-            if len(seen) < _MAX_DATA_VALUES and len(value) <= _MAX_DATA_VALUE_LENGTH and value.strip():
-                seen.add(value)
-    return {key: sorted(items) for key, items in values.items()}
