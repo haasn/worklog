@@ -12,6 +12,7 @@ Enable the histories you use. This only changes configuration; collection starts
 python3 -m worklog enable claude      # ~/.claude/history.jsonl
 python3 -m worklog enable pi          # ~/.pi/agent/sessions
 python3 -m worklog enable fish        # ~/.local/share/fish/fish_history
+python3 -m worklog enable git         # ~/dev
 python3 -m worklog sources
 python3 -m worklog import --dry-run   # read and validate, preview counts
 python3 -m worklog import             # or specify one source: import claude
@@ -19,11 +20,19 @@ python3 -m worklog status
 python3 -m worklog events --date 2026-03-01 --source claude --json
 ```
 
-For a nonstandard location, pass a Claude or fish history file or Pi sessions directory after the name, e.g. `python3 -m worklog enable pi ~/other/sessions`. Relative paths are saved as absolute paths. `python3 -m worklog disable pi` keeps the path, checkpoint and journal. Re-enabling without a path reuses the saved setting.
+For a nonstandard location, pass a history file, Pi sessions directory or Git source directory after the name, e.g. `python3 -m worklog enable pi ~/other/sessions`. Relative paths are saved as absolute paths. `python3 -m worklog disable pi` keeps the path, checkpoint and journal. Re-enabling without a path reuses the saved setting.
 
-These commands edit `[importers.claude]`, `[importers.fish]` and `[importers.pi]` in `~/.config/worklog/config.toml`. Each section enables its importer unless `enabled = false`. Without configuration, no source is polled. `activitywatch` is registered but not yet implemented.
+These commands edit `[importers.NAME]` sections in `~/.config/worklog/config.toml`. Each section enables its importer unless `enabled = false`. Without configuration, no source is polled. `activitywatch` is registered but not yet implemented.
 
 Every command supports `--json` for JSON Lines on stdout. Errors go to stderr. Import exits nonzero if any importer failed, after trying the others. Run it manually or from a scheduler. A missed run delays collection only while the upstream history is retained.
+
+## Git reflogs
+
+`worklog enable git` looks for repositories directly inside `~/dev`. Pass a different parent directory or a single repository with `worklog enable git PATH`. Linked worktrees are included even outside that directory. Only file-backed `HEAD` reflogs are read, not branch logs or the commit graph. Reftable is not supported.
+
+Each entry records its local ref update time, the main repository directory name as `project`, and an action such as `git.commit`, `git.amend`, `git.checkout` or `git.rebase.step`. These are ref movements, not necessarily human actions. The importer omits messages, identities, URLs and full paths. It does not infer a historical branch from the current checkout or assume a checkout target was a branch.
+
+Each worktree resumes independently. Rewritten logs are replayed; expired entries cannot be recovered unless previously imported. Identical transitions of the same kind within a second are distinguished by occurrence. Moving the main repository changes the log identities and can cause reimports.
 
 ## Fish history
 
