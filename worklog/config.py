@@ -94,11 +94,8 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
     return result
 
 
-def set_enabled(name: str, active: bool, path: str | None = None) -> None:
-    changes = {'enabled': active}
-    if path is not None:
-        changes['path'] = str(Path(path).expanduser().absolute())
-    _save(name, changes, create=active)
+def set_enabled(name: str, active: bool) -> None:
+    _save(name, {'enabled': active}, create=False)
 
 
 def configure(name: str, assignments: list[str]) -> None:

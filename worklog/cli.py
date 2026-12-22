@@ -79,10 +79,9 @@ def parse_args(argv):
     settings.add_argument('source', choices=sorted(SOURCES))
     settings.add_argument('assignments', nargs='+', metavar='KEY=VALUE',
                           help='e.g. path=~/dev, enabled=true, username=alice, instances=one.example,two.example')
-    enable = commands.add_parser('enable', help='enable an importer without polling it')
+    enable = commands.add_parser('enable', help='include an existing profile in automatic imports')
     enable.add_argument('source', choices=sorted(SOURCES))
-    enable.add_argument('path', nargs='?', help='history file, Zed database, Pi sessions directory, or Git repository root')
-    disable = commands.add_parser('disable', help='stop polling an importer but keep its settings')
+    disable = commands.add_parser('disable', help='only import this profile when named explicitly')
     disable.add_argument('source', choices=sorted(SOURCES))
     auth = commands.add_parser('auth', help='save an existing API token for a configured source')
     auth.add_argument('source', choices=sorted(AUTH_SOURCES))
@@ -103,7 +102,7 @@ def execute(args, config):
         print(json.dumps(record) if args.json else text)
 
     def show_source(name, enabled):
-        output({'name': name, 'enabled': enabled}, f'{name}: {"enabled" if enabled else "disabled"}')
+        output({'name': name, 'enabled': enabled}, f'{name}: {"automatic" if enabled else "manual"}')
 
     root = config.root / 'activity'
     if args.command == 'events':
@@ -136,7 +135,7 @@ def execute(args, config):
         return 0
     if args.command in ('enable', 'disable'):
         active = args.command == 'enable'
-        set_enabled(args.source, active, args.path if active else None)
+        set_enabled(args.source, active)
         show_source(args.source, active)
         return 0
     if args.command == 'auth':

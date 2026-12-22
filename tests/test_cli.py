@@ -34,7 +34,10 @@ class CliTest(unittest.TestCase):
     def test_enable_disable(self):
         self.config.unlink()
         self.env['CLAUDE_CONFIG_DIR'] = str(self.base)
-        self.assertEqual(self.cli('enable', 'claude'), [{'name': 'claude', 'enabled': True}])
+        self.cli('enable', 'claude', status=1)
+        self.cli('disable', 'claude', status=1)
+        self.assertFalse(self.config.exists())
+        self.cli('config', 'claude', 'enabled=true')
         self.assertFalse(self.root.exists())
         self.assertEqual(self.cli('import')[0]['new'], 1)
         self.cli('disable', 'claude')
@@ -43,8 +46,10 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.cli('import'), [])
         self.cli('config', 'claude', f'path={self.history}')
         self.env['CLAUDE_CONFIG_DIR'] = str(self.root)
-        self.cli('disable', 'claude')
+        self.assertIn('enabled = false', self.config.read_text())
+        self.assertEqual(self.cli('import', 'claude')[0]['new'], 0)
         self.cli('enable', 'claude')
+        self.assertIn('enabled = true', self.config.read_text())
         self.assertEqual(self.cli('import')[0]['new'], 0)
         self.cli('config', 'pi', f'path={self.base}')
         self.assertEqual(self.cli('import', 'pi')[0]['new'], 0)
@@ -87,7 +92,6 @@ class CliTest(unittest.TestCase):
             db.execute('CREATE TABLE command_invocations (id INTEGER PRIMARY KEY, '
                        'command_name TEXT, user_query TEXT, last_invoked INTEGER)')
             db.execute("INSERT INTO command_invocations VALUES (1, 'private action', 'private input', 100)")
-        self.cli('enable', 'zed')
         self.assertEqual(self.cli('import', 'zed')[0]['new'], 1)
         self.assertEqual(self.cli('import', 'zed')[0]['new'], 0)
         with db:
@@ -103,7 +107,7 @@ class CliTest(unittest.TestCase):
 
     def test_enable_activitywatch(self):
         self.cli('config', 'activitywatch', 'path=unexpected-path', status=1)
-        self.assertEqual(self.cli('enable', 'activitywatch'),
+        self.assertEqual(self.cli('config', 'activitywatch', 'enabled=true'),
                          [{'name': 'activitywatch', 'enabled': True}])
         self.assertFalse(self.root.exists())
 
@@ -112,7 +116,6 @@ class CliTest(unittest.TestCase):
         log = self.base / 'dev/project/.git/logs/HEAD'
         log.parent.mkdir(parents=True)
         log.write_text(f'{"0" * 40} {"1" * 40} A <a@example.org> 100 +0000\tcommit: example\n')
-        self.cli('enable', 'git')
         self.assertEqual(self.cli('import', 'git')[0]['new'], 1)
         event, = self.cli('events', '--source', 'git')
         self.assertEqual((event['project'], event['type']), ('project', 'git.commit'))

@@ -100,7 +100,7 @@ if ! command -v systemctl >/dev/null || ! systemctl --user daemon-reload; then
     echo 'No systemd user manager available. Run worklog import manually or with a scheduler.'
 elif systemctl --user is-active --quiet worklog-import.timer; then
     echo 'The worklog timer is already active.'
-elif [[ $sources != *': enabled'* ]]; then
+elif [[ $sources != *': automatic'* ]]; then
     echo 'Select a source first with worklog config SOURCE enabled=true.'
 else
     echo 'The first import reads all retained history. Check your hostname and journal sync first.'
