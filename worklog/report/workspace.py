@@ -121,9 +121,22 @@ class Workspace:
         with self._lock:
             return self._report(params)
 
+    def review(self, params: Mapping[str, str]) -> dict:
+        """Report on classified activity without loading dashboard settings or credentials."""
+        with self._lock:
+            return self._review(self._ledger(), params)
+
+    def catalog(self) -> dict:
+        """Read task and project definitions without scanning the journal."""
+        config = settings.load_config()
+        return {'projects': parse_projects(config), 'tasks': store.load_records(_root())['tasks']}
+
+    def _review(self, ledger: Ledger, params: Mapping[str, str]) -> dict:
+        return overview.report(ledger, overview.parse(params, ledger.records, ledger.policy))
+
     def _report(self, params: Mapping[str, str]) -> dict:
         ledger = self._ledger()
-        result = overview.report(ledger, overview.parse(params, ledger.records, ledger.policy))
+        result = self._review(ledger, params)
         return result | {'config': settings.describe(settings.load_config()),
                          'policy': ledger.policy, 'projects': ledger.records['projects'],
                          'tasks': ledger.records['tasks']}
@@ -146,7 +159,8 @@ class Workspace:
             return {'fields': [{'field': field, 'count': values.total(), 'distinct': len(values)}
                                for field, values in sorted(self._attributes(self._ledger()).items())]}
 
-    def values(self, field: str, search: str = '', projects: str = '', regex: str = '') -> dict:
+    def values(self, field: str, search: str = '', projects: str = '', regex: str = '', *,
+               offset: int = 0, limit: int = 100) -> dict:
         """Find the most common values of an attribute, optionally within some projects."""
         pattern = _compile(regex)
         with self._lock:
@@ -166,7 +180,7 @@ class Workspace:
             counts = nested
         found = [(value, count) for value, count in counts.items() if search.casefold() in value.casefold() and pattern.search(value)]
         found.sort(key=lambda item: (-item[1], item[0]))
-        return {'values': [{'value': value, 'count': count} for value, count in found[:100]], 'total': len(found)}
+        return {'values': [{'value': value, 'count': count} for value, count in found[offset:offset + limit]], 'total': len(found)}
 
     def branches(self, projects: str = '', regex: str = '') -> dict:
         """List branches, the most recently used first, and whether a task matches them by name."""
