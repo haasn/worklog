@@ -111,7 +111,7 @@ main { max-width: 74rem; margin: auto; padding: 1rem 1rem 5rem; }
 .card { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
 .padded { padding: 1rem; }
 .empty { padding: 2.5rem 1rem; text-align: center; color: var(--text-2); }
-.toolbar, .filters, .period, .totals, .total-links, .chips, .page-header, .editor-actions, .session-tools, .inline-form, .choices { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.toolbar, .filters, .period, .stats, .chips, .page-header, .editor-actions, .session-tools, .inline-form, .choices { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .toolbar > :last-child:not(:nth-child(2)) { margin-left: auto; }
 .period { gap: 0; flex-wrap: nowrap; }
 .period button { border-radius: 0; font-weight: 600; }
@@ -119,9 +119,11 @@ main { max-width: 74rem; margin: auto; padding: 1rem 1rem 5rem; }
 .period button:last-child { border-radius: 0 6px 6px 0; }
 .period-title { min-width: 11rem; margin: 0 -1px; }
 .page-header { justify-content: space-between; }
-.totals { justify-content: space-between; gap: .5rem 1.5rem; }
-.total { font-size: 2rem; margin-right: .75rem; }
-.total-links { gap: .5rem 1.25rem; }
+.stats { align-items: stretch; gap: 12px; }
+.stat { display: grid; align-content: start; min-width: 160px; padding: 10px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-2); color: var(--text); font-variant-numeric: tabular-nums; }
+.stat strong { font-size: 18px; font-weight: 600; }
+.stat small { font-size: 12px; }
+a.stat:hover { border-color: var(--primary); text-decoration: none; }
 
 .label, .chip { display: inline-flex; align-items: center; gap: .4rem; min-height: 28px; max-width: 100%; padding: .1rem .6rem; border: 1px solid var(--border); border-radius: 99px; background: var(--bg-2); font-size: 13px; overflow-wrap: anywhere; text-align: left; }
 .label { font-weight: 500; }

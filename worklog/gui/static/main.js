@@ -60,12 +60,17 @@ function totals() {
   const {totals: sums} = state.report.summary;
   const {count} = pending();
   const outside = query().get('project') === 'none';
-  return el('div', {class: 'totals'},
-    el('div', null, el('strong', {class: 'total'}, hours(sums.rounded_seconds)), el('span', {class: 'muted'}, `${hours(sums.actual_seconds)} before rounding`)),
-    el('div', {class: 'total-links'},
-      !outside && sums.unclaimed_seconds > 0 && link({project: 'none', task: null}, 'report', `${hours(sums.unclaimed_seconds)} outside your projects`),
-      count > 0 && link({}, 'review', `${count} to review`),
-      sums.excluded_seconds > 0 && el('span', {class: 'muted'}, `${hours(sums.excluded_seconds)} excluded`)));
+  const tile = (label, value, detail) => [el('small', null, label), el('strong', null, value), detail && el('small', null, detail)];
+  const tileLink = (...args) => {
+    const node = link(...args);
+    node.className = 'stat';
+    return node;
+  };
+  return el('div', {class: 'stats'},
+    el('div', {class: 'stat'}, tile('Total', hours(sums.rounded_seconds), `${hours(sums.actual_seconds)} before rounding`)),
+    !outside && sums.unclaimed_seconds > 0 && tileLink({project: 'none', task: null}, 'report', tile('Outside your projects', hours(sums.unclaimed_seconds), 'Not in the total')),
+    count > 0 && tileLink({}, 'review', tile('To review', count, count === 1 ? 'session' : 'sessions')),
+    sums.excluded_seconds > 0 && el('div', {class: 'stat'}, tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
 }
 
 function breakdown() {
