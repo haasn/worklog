@@ -35,20 +35,25 @@ export function nextColor(records) {
   return palette.reduce((best, color) => used(color) < used(best) ? color : best);
 }
 
-/** Choose an attribute, then one of its values. */
-export function pickAttribute(anchor, {extra = [], exclude = [], projects = '', custom = false, placeholder = 'Attribute…', onpick}) {
-  const loading = api('/api/fields');
-  const pickValue = ({field}) => openPicker(anchor, {
+/** Choose one of the values of an attribute. */
+export function pickValue(anchor, {field, projects = '', custom = false, onpick}) {
+  openPicker(anchor, {
     label: fieldName(field), placeholder: `${fieldName(field)}…`,
     items: async search => (await api(`/api/values?${new URLSearchParams({field, search, projects})}`)).values
       .map(({value, count}) => ({label: value, detail: count.toLocaleString(), pick: () => onpick(field, value)})),
     create: text => custom || text.includes('*') ? {label: `Use “${text}”`, pick: () => onpick(field, text)} : null,
   });
+}
+
+/** Choose an attribute, then one of its values. */
+export function pickAttribute(anchor, {extra = [], exclude = [], projects = '', custom = false, placeholder = 'Attribute…', onpick}) {
+  const loading = api('/api/fields');
+  const next = field => pickValue(anchor, {field, projects, custom, onpick});
   openPicker(anchor, {
     label: 'Attribute', placeholder,
     items: async search => [...extra, ...(await loading).fields.filter(({field}) => !hidden.includes(field) && !exclude.includes(field))
       .sort((a, b) => rank(a.field) - rank(b.field))
-      .map(item => ({label: fieldName(item.field), detail: `${item.distinct.toLocaleString()} values`, pick: () => pickValue(item)}))]
+      .map(item => ({label: fieldName(item.field), detail: `${item.distinct.toLocaleString()} values`, pick: () => next(item.field)}))]
       .filter(item => item.label.toLowerCase().includes(search.toLowerCase())),
   });
 }
