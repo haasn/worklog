@@ -1,6 +1,6 @@
 # worklog
 
-Collect activity from existing tools in a local, append-only journal. Run importers periodically, then read the same files from Python, `jq`, or the CLI. No worklog server or database. Observations are not estimates of time worked.
+Collect activity from existing tools in a local, append-only journal. Read raw observations from Python, `jq`, or the CLI, or review estimated work sessions in the reporting dashboard. No always-running server or database.
 
 Requires Python 3.11+ on Linux. Run `python3 -m worklog --help` from the checkout, or install the package for the `worklog` command. There are no third-party runtime dependencies.
 
@@ -16,7 +16,7 @@ Run as your own user. The Bash installer writes `~/bin/worklog` and two systemd 
 
 On first setup, the installer offers sources detected at their default paths or by the presence of an ActivityWatch server executable. It preserves an existing `config.toml`. All prompts default to no; noninteractive installs don't enable sources or start a timer.
 
-**Before starting the timer on another machine**, check that its hostname is unique and set up synchronization of only `activity/` (see [Storage](#storage)). To reuse settings, copy `config.toml` before installation and disable sources not available locally. Never copy checkpoints between machines.
+**Before starting the timer on another machine**, check that its hostname is unique and set up synchronization of `activity/` (see [Storage](#storage)). To reuse settings, copy `config.toml` before installation and disable sources not available locally. Never copy checkpoints between machines.
 
 The optional timer imports every five minutes and catches up after missed runs. To preview before enabling it, decline the timer prompt, then run:
 
@@ -55,7 +55,7 @@ python3 -m worklog events --date 2026-03-01 --source claude --json
 
 To poll an API less often, run `worklog config github interval=12h`. This sets `interval = "12h"` in `[importers.github]`. Use a positive whole number followed by `s`, `m`, `h`, or `d`; omit the setting to poll on every automatic run. The timer still runs every five minutes, but skips a source until its interval has elapsed since the last attempt, even if that attempt failed. `worklog import github` polls immediately and restarts the interval. Dry runs don't change the timing: a bare dry run skips sources that aren't due, and a named dry run previews immediately.
 
-Every command supports `--json` for JSON Lines on stdout. Errors go to stderr. Import exits nonzero if any importer failed, after trying the others. Run it manually or from a scheduler. A missed run delays collection only while the upstream history is retained.
+Importer and journal commands support `--json` for JSON Lines on stdout. Errors go to stderr. Import exits nonzero if any importer failed, after trying the others. Run it manually or from a scheduler. A missed run delays collection only while the upstream history is retained.
 
 Use `worklog import fish --rescan --dry-run` to preview replaying a named source from the start of its retained history. Omit `--dry-run` to import. A rescan ignores the saved checkpoint for that run without deleting old observations. Unchanged event IDs are deduplicated; if IDs changed, both versions can remain (for example, Fish commands newly labeled `zed`).
 
@@ -72,6 +72,25 @@ worklog events --category browser --where 'data.title_matches=example.*' --json
 Filters apply to the observation's **start**, not its duration. `--date` accepts a UTC year, month or day. `--after` includes its boundary; `--before` excludes it. Both accept ISO dates (midnight) or timestamps, defaulting to UTC. You can combine all three.
 
 Use `--source`, `--type`, `--machine`, `--project`, `--branch`, `--device`, `--cwd`, `--program` or `--category` for case-sensitive matches. Quote shell patterns like `'agent.*'`. Repeat a field to match any of its patterns; different fields must all match. `--where FIELD=PATTERN` also supports dotted metadata paths and matches any member of a list. Missing fields never match. Use `--json` to inspect the available fields.
+
+## Reporting dashboard
+
+Run `worklog gui` to open the dashboard. It prints a loopback URL and opens it in your browser. Use `--no-browser` to open the URL yourself, `--port PORT` to choose a port, and Ctrl+C to stop the server. Reports read existing journal data; they do not run importers or rewrite observations.
+
+- **Overview:** Choose a local month, day, year or custom range (exclusive end), grouping and filters, then click **Apply**. Click a row's session count to drill down into **Timeline**. Use **Inspect** there to see how a session was formed and expand its original observations.
+- **Tasks & rules:** Create tasks and add matching rules. All selectors in a rule must match the same observation. Patterns are case-sensitive; local date bounds are optional. Archiving hides a task from new assignments and new rules, but existing rules and assignments still apply. End-date or remove rules you want to stop applying.
+- **Review:** Inspect unmatched or conflicting sessions and use **Resolve** (or **Correct session** in the inspector) to assign, exclude, split, adjust or merge. Corrections use UTC timestamps and journal evidence; merge only offers sessions in the applied report. **Decision history** includes stale decisions and lets you undo saved decisions.
+- **Settings:** Edit the report timezone, inactivity grace and rounding.
+
+**Preview changes** tests an edit against the last applied report without saving. A saved edit can also affect time outside that report.
+
+**Download JSON** in Overview exports the applied summary. To get the same format from the CLI:
+
+```sh
+worklog report --date 2026-06 --group-by task --json
+```
+
+The export is one versioned JSON object, not JSON Lines. See [Reporting details](docs/reporting.md) for what the numbers mean, the export fields, and how to share reporting records between machines.
 
 ## ActivityWatch
 
@@ -190,11 +209,12 @@ Each recorded submission produces one `agent.prompt` or `agent.command` point. C
 ```text
 ~/.local/share/worklog/
 ├── activity/<hostname>/<YYYY-MM-DD>   UTC start date, one JSON object per line
+├── reporting/{tasks,rules,decisions}/  reporting records (beside the resolved activity directory)
 ├── state/<importer>.json               private checkpoint and poll status
 └── import.lock                         local writer lock
 ```
 
-`XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the respective base directories. Only `activity/` is intended for synchronization. Each writer needs a unique hostname. `events` reads all machines, collapses duplicate observations and duration updates, and sorts by timestamp. `--source` selects the observation's producer, not necessarily its importer.
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the respective base directories. Sync `activity/` and, if sharing tasks, rules and decisions, its `reporting/` sibling. Keep checkpoints, locks and credentials local. Each journal writer needs a unique hostname. `events` reads all machines, collapses duplicate observations and duration updates, and sorts by timestamp. `--source` selects the observation's producer, not necessarily its importer.
 
 ## Development
 
