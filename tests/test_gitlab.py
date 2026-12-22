@@ -42,7 +42,7 @@ class GitLabTests(unittest.TestCase):
 
     def test_authenticated_feed_has_its_own_backfill(self):
         api = 'https://gitlab.example.org/api/v4'
-        importer = SOURCES['gitlab'](username='alice', instances=[api], backfill_days=7,
+        importer = SOURCES['gitlab'](username='alice', instance=api, backfill_days=7,
                                      token_files={api: '/unused/test-token'})
         today = datetime.now(UTC).date()
         cursor = {'checked': {'gitlab.example.org/alice': today.isoformat()}}

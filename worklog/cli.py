@@ -78,14 +78,13 @@ def parse_args(argv):
     settings = commands.add_parser('config', help='create or update a source profile (new profiles are manual by default)')
     settings.add_argument('source', choices=sorted(SOURCES))
     settings.add_argument('assignments', nargs='+', metavar='KEY=VALUE',
-                          help='e.g. path=~/dev, enabled=true, username=alice, instances=one.example,two.example')
+                          help='e.g. path=~/dev, enabled=true, username=alice, instance=git.example.org')
     enable = commands.add_parser('enable', help='include an existing profile in automatic imports')
     enable.add_argument('source', choices=sorted(SOURCES))
     disable = commands.add_parser('disable', help='only import this profile when named explicitly')
     disable.add_argument('source', choices=sorted(SOURCES))
     auth = commands.add_parser('auth', help='save an existing API token for a configured source')
     auth.add_argument('source', choices=sorted(AUTH_SOURCES))
-    auth.add_argument('instance', nargs='?', help='configured HTTPS instance (required if there are several)')
     auth.add_argument('--token-file', metavar='PATH', help='read the token from an existing private file instead of prompting')
     for sub in (poll, show, status, sources, settings, enable, disable, auth):
         sub.add_argument('--json', action='store_true', help='emit JSON Lines')
@@ -139,7 +138,7 @@ def execute(args, config):
         show_source(args.source, active)
         return 0
     if args.command == 'auth':
-        instance = configure_token(args.source, args.instance, args.token_file)
+        instance = configure_token(args.source, args.token_file)
         output({'name': args.source, 'instance': instance, 'token_saved': True},
                f'{args.source}: token saved for {instance}; use import --dry-run to verify it')
         return 0

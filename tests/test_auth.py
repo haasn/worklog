@@ -2,7 +2,7 @@ import io
 import os
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -37,18 +37,26 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(request.call_args.args[:3], ('https://api.github.com', 'users/octocat/events',
                                                       {'Authorization': 'Bearer fixture-secret'}))
 
-    def test_copy_only_for_selected_instance_and_reject_open_permissions(self):
+    def test_copy_for_configured_instance_and_reject_open_permissions(self):
         self.config.write_text('[importers.forgejo]\nusername = "alice"\n'
-                               'instances = ["one.example.org", "two.example.org"]\nenabled = false\n')
+                               'instances = ["forge.example.org"]\nenabled = false\n')
         token = Path(self.config.parent, 'existing-token')
         token.write_text('fixture\n')
         token.chmod(0o644)
-        args = ['auth', 'forgejo', 'two.example.org', '--token-file', str(token)]
-        with redirect_stdout(io.StringIO()), patch('sys.stderr', new_callable=io.StringIO):
-            self.assertEqual(main(['auth', 'forgejo']), 1)
+        args = ['auth', 'forgejo', '--token-file', str(token)]
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(main(args), 1)
             self.assertFalse(self.secrets.exists())
             token.chmod(0o600)
             self.assertEqual(main(args), 0)
-        self.assertEqual(tokens_for('forgejo'), {'two.example.org': 'fixture'})
+        self.assertEqual(tokens_for('forgejo'), {'forge.example.org': 'fixture'})
         self.assertIn('enabled = false', self.config.read_text())
+
+    def test_auth_rejects_multiple_legacy_instances_before_prompting(self):
+        self.config.write_text('[importers.forgejo]\nusername = "alice"\n'
+                               'instances = ["one.example.org", "two.example.org"]\n')
+        with redirect_stderr(io.StringIO()) as errors, patch('worklog.credentials.getpass') as prompt:
+            self.assertEqual(main(['auth', 'forgejo']), 1)
+        self.assertIn('must contain exactly one', errors.getvalue())
+        prompt.assert_not_called()
+        self.assertFalse(self.secrets.exists())

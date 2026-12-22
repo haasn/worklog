@@ -65,22 +65,15 @@ def _config_text(path: Path) -> str:
         return ''
 
 
-def configure_token(name: str, instance: str | None, token_file: str | None) -> str:
+def configure_token(name: str, token_file: str | None) -> str:
     config = config_path()
     original = _config_text(config)
     options = dict(tomllib.loads(original).get('importers', {}).get(name, {}))
     options.pop('enabled', None)
     if 'username' not in options:
-        raise ValueError(f'set username and any custom instances in [importers.{name}] first')
+        raise ValueError(f'set username and any custom instance in [importers.{name}] first')
     forge = AUTH_SOURCES[name](**options)
-    if instance is None:
-        if len(forge.instances) != 1:
-            raise ValueError(f'specify an instance: {", ".join(forge.instances)}')
-        origin, url = next(iter(forge.instances.items()))
-    else:
-        origin, url = forge.instance(instance)
-        if forge.instances.get(origin) != url:
-            raise ValueError(f'instance is not configured for {name}')
+    origin, url = next(iter(forge.instances.items()))
     if not url.startswith('https://'):
         raise ValueError('authentication requires an HTTPS instance')
 

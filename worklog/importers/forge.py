@@ -70,16 +70,21 @@ class PublicForge:
     auth_scheme = None
     login_field = 'login'
 
-    def __init__(self, *, username: str, instances: list[str] | None = None,
+    def __init__(self, *, username: str, instance: str | None = None, instances: list[str] | None = None,
                  backfill_days: int | None = None, token_files: dict[str, str] | None = None):
         if not isinstance(username, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', username):
             raise ValueError(f'{self.source}.username must be a forge username')
         self.username = quote(username, safe='')
-        if instances is None:
-            instances = [self.domain]
-        if not isinstance(instances, list) or not instances:
-            raise ValueError(f'{self.source}.instances must be a nonempty array of URLs or domains')
-        self.instances = dict(self.instance(value) for value in instances)
+        if instances is not None:
+            if not isinstance(instances, list) or len(instances) != 1:
+                raise ValueError(f'{self.source}.instances must contain exactly one URL or domain; use instance instead')
+            if instance is not None:
+                raise ValueError(f'{self.source}: use instance or legacy instances, not both')
+            instance = instances[0]
+        elif instance is None:
+            instance = self.domain
+        origin, url = self.instance(instance)
+        self.instances = {origin: url}
         if backfill_days is not None:
             if not self.windowed:
                 raise ValueError(f'{self.source} always reads the full retained feed')

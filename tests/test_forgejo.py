@@ -7,7 +7,7 @@ from worklog.config import SOURCES
 
 class ForgejoTests(unittest.TestCase):
     def test_user_actions_and_cutoff(self):
-        importer = SOURCES['forgejo'](username='alice', instances=['https://example.org/forge/api/v1'],
+        importer = SOURCES['forgejo'](username='alice', instance='https://example.org/forge/api/v1',
                                      backfill_days=5)
         now = datetime.now(UTC)
         row = {'id': 9, 'user_id': 12, 'act_user_id': 12, 'repo_id': 42,

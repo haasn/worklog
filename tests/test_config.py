@@ -1,9 +1,12 @@
+import io
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
+from worklog.cli import main
 from worklog.config import Config, config_path, configure, set_enabled
 
 
@@ -30,16 +33,31 @@ class ConfigTest(unittest.TestCase):
         self.assertNotIn('claude', Config.load().enabled)
 
     def test_configure_manual_profile_and_validate_before_saving(self):
-        configure('gitlab', ['username=alice', 'instances=one.example,two.example'])
+        configure('gitlab', ['username=alice', 'instances=one.example'])
         self.assertNotIn('gitlab', Config.load().enabled)
-        configure('gitlab', ['instances=three.example', 'backfill_days=60'])
+        self.assertEqual(Config.load().options['gitlab']['instance'], 'one.example')
+        configure('gitlab', ['instance=three.example', 'backfill_days=60'])
         self.assertEqual(Config.load().options['gitlab'], {
-            'username': 'alice', 'instances': ['three.example'], 'backfill_days': 60})
+            'username': 'alice', 'instance': 'three.example', 'backfill_days': 60})
         before = self.file.read_bytes()
         for invalid in ('backfill_days=-1', 'path=wrong', 'token=wrong', 'enabled=maybe'):
             with self.assertRaises(ValueError):
                 configure('gitlab', ['username=bob', invalid])
             self.assertEqual(self.file.read_bytes(), before)
+
+    def test_configure_instance_replaces_legacy_list(self):
+        self.file.write_text('[importers.gitlab]\nusername = "alice"\n'
+                             'instances = ["old.example", "new.example"] # keep\n')
+        configure('gitlab', ['instance=new.example'])
+        self.assertEqual(Config.load().enabled['gitlab'], {'username': 'alice', 'instance': 'new.example'})
+        self.assertIn('# keep', self.file.read_text())
+
+    def test_cli_rejects_multiple_instances_without_saving(self):
+        for key in ('instance', 'instances'):
+            with self.subTest(key=key), redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(main(['config', 'gitlab', 'username=alice', f'{key}=one.example,two.example']), 1)
+                self.assertIn('only one instance', errors.getvalue())
+                self.assertFalse(self.file.exists())
 
     def test_reject_unsupported_edits_without_overwriting(self):
         for original in ('importers.pi.enabled = true', 'importers = { pi = {} }', '[invalid'):

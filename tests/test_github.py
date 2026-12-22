@@ -10,7 +10,7 @@ from worklog.config import SOURCES
 
 class GitHubTests(unittest.TestCase):
     def test_public_pagination_and_stable_identity(self):
-        importer = SOURCES['github'](username='octocat', instances=['github.com', 'https://api.github.com'])
+        importer = SOURCES['github'](username='octocat', instance='https://api.github.com')
         review = {'id': '123', 'type': 'PullRequestReviewEvent', 'public': True,
                   'created_at': '2026-03-01T10:00:00Z', 'repo': {'id': 42, 'name': 'org/repo'},
                   'payload': {'action': 'created', 'pull_request': {'number': 7},

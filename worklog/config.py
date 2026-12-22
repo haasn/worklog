@@ -54,8 +54,12 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
     if create:
         settings = options | changes
         settings.pop('enabled', None)
-        if issubclass(SOURCES[name], PublicForge) and 'username' not in settings:
-            raise ValueError(f'{name} requires username=NAME')
+        if issubclass(SOURCES[name], PublicForge):
+            if 'username' not in settings:
+                raise ValueError(f'{name} requires username=NAME')
+            if 'instance' in changes and 'instances' in options:
+                settings.pop('instances')
+                changes = {**changes, 'instances': None}
         try:
             SOURCES[name](**settings)
         except TypeError:
@@ -79,15 +83,22 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
             lines.insert(start, f'{key} = {literal}\n')
         else:
             scalar = r'''"(?:[^"\\]|\\.)*"|'[^']*'|\[.*?\]|\d+|true|false'''
-            assignment = re.compile(rf'(\s*{key}\s*=\s*)({scalar})(?=\s*(?:#|$))')
+            assignment = re.compile(rf'(\s*)({key}\s*=\s*)({scalar})(?=\s*(?:#|$))')
             for i in range(start, len(lines)):
                 if lines[i].lstrip().startswith('['):
                     break
                 match = assignment.match(lines[i])
                 if match:
-                    lines[i] = match[1] + literal + lines[i][match.end():]
+                    suffix = lines[i][match.end():]
+                    if value is None:
+                        lines[i] = match[1] + suffix.lstrip() if '#' in suffix else ''
+                    else:
+                        lines[i] = match[1] + match[2] + literal + suffix
                     break
-        options[key] = value
+        if value is None:
+            del options[key]
+        else:
+            options[key] = value
     result = ''.join(lines)
     if tomllib.loads(result) != expected:
         raise ValueError(problem)
@@ -102,6 +113,8 @@ def configure(name: str, assignments: list[str]) -> None:
     changes = {}
     for assignment in assignments:
         key, sep, value = assignment.partition('=')
+        if key == 'instances':
+            key = 'instance'
         if not sep or not value or key in changes:
             raise ValueError('expected distinct KEY=VALUE assignments')
         if key == 'enabled':
@@ -110,8 +123,10 @@ def configure(name: str, assignments: list[str]) -> None:
             value = value == 'true'
         elif key == 'path':
             value = str(Path(value).expanduser().absolute())
-        elif key == 'instances':
-            value = [item.strip() for item in value.split(',')]
+        elif key == 'instance':
+            if ',' in value:
+                raise ValueError(f'{name} supports only one instance; use instance=URL')
+            value = value.strip()
         elif key in ('port', 'backfill_days'):
             value = int(value)
             if key == 'port' and not 1 <= value <= 65535:

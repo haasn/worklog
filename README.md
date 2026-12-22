@@ -90,9 +90,11 @@ This filtering applies to worklog only. ActivityWatch itself may store full wind
 
 ## Forge profiles and API tokens
 
-Set `username` and, for self-hosted forges, `instances` in `[importers.NAME]` in `~/.config/worklog/config.toml` (or under `$XDG_CONFIG_HOME`). For example, `worklog config gitlab username=alice instances=gitlab.com,git.example.org` creates a manual profile. The forge importers work anonymously unless a token is configured.
+Each forge source polls one instance and one account. Set `username` and optionally `instance` (a domain or URL) in `[importers.NAME]` in `~/.config/worklog/config.toml` (or under `$XDG_CONFIG_HOME`). For example, `worklog config gitlab username=alice instance=git.example.org` creates a manual profile. The forge importers work anonymously unless a token is configured.
 
-To include private activity, run `worklog auth github` (or `gitlab` or `forgejo`). If you configured more than one instance, pass the instance as the second argument. Paste an existing API token at the hidden prompt, or use `--token-file PATH` to copy one from a file already owned by you and inaccessible to other users. Worklog writes `secrets.toml` with mode `0600` next to `config.toml`. Existing `token_files` settings still work; a token in `secrets.toml` takes precedence for the same instance.
+A legacy `instances` array with one entry still works. If it contains more than one, choose one instance and replace the array with `instance = "HOST"`. Keep only the matching entry if you use `token_files`.
+
+To include private activity, run `worklog auth github` (or `gitlab` or `forgejo`). Paste an existing API token at the hidden prompt, or use `--token-file PATH` to copy one from a file already owned by you and inaccessible to other users. Worklog writes `secrets.toml` with mode `0600` next to `config.toml`. Existing `token_files` settings still work; a token in `secrets.toml` takes precedence for the same instance.
 
 `auth` does not enable the source or verify the token. Use `worklog import NAME --dry-run` to verify it. Tokens are used only for the corresponding HTTPS instance. Use a separate, unsynced journal if private activity metadata should stay local.
 
@@ -107,10 +109,10 @@ Add to `~/.config/worklog/config.toml`:
 ```toml
 [importers.github]
 username = "octocat"
-instances = ["github.com", "https://github.example.org/api/v3"]
+instance = "https://github.example.org/api/v3"
 ```
 
-Omit `instances` to use only GitHub.com. The same username is used on each instance. Then run `worklog import github --dry-run` to preview, or omit `--dry-run` to import. No token is used.
+Omit `instance` to use GitHub.com. Run `worklog import github --dry-run` to preview, or omit `--dry-run` to import.
 
 Worklog replays the [retained public Events feed](https://docs.github.com/en/rest/activity/events#list-public-events-for-a-user) (up to 300 events from the past 30 days), including pushes, issue and pull request lifecycle events, comments, reviews and releases. It stores the instance-scoped event ID, event type, time and repository or issue/pull request references when available. The feed can be delayed, omit activity and truncate busy histories; anonymous requests also count toward GitHub's rate limit. Polling does not reconstruct missing history or measure time worked.
 
@@ -131,13 +133,13 @@ Add to `~/.config/worklog/config.toml`:
 ```toml
 [importers.gitlab]
 username = "alice"
-instances = ["gitlab.com", "https://gitlab.example.org/api/v4"]
+instance = "https://gitlab.example.org/api/v4"
 backfill_days = 30
 ```
 
-The instance list and initial backfill are optional; the example shows their defaults except for the second instance. Each instance uses the same username. Preview with `worklog import gitlab --dry-run`. No token is used.
+Omit `instance` to use GitLab.com. The initial backfill defaults to 30 days. Preview with `worklog import gitlab --dry-run`.
 
-The [user contribution feed](https://docs.gitlab.com/api/events/#retrieve-contribution-events-for-a-user) only exposes events available to anonymous visitors. Worklog keeps selected push, issue, merge request, approval and comment events, with the numeric project ID and issue or merge request number when present. Worklog also looks up the repository path; if the Projects API denies access, the repository is identified only by its numeric project ID. Titles, contents and usernames are not recorded. GitLab may omit some merge request or discussion activity. Subsequent polls catch up from the last successful poll on each instance, overlapping by two UTC days; they cannot recover events the feed no longer exposes.
+The [user contribution feed](https://docs.gitlab.com/api/events/#retrieve-contribution-events-for-a-user) only exposes events available to anonymous visitors. Worklog keeps selected push, issue, merge request, approval and comment events, with the numeric project ID and issue or merge request number when present. Worklog also looks up the repository path; if the Projects API denies access, the repository is identified only by its numeric project ID. Titles, contents and usernames are not recorded. GitLab may omit some merge request or discussion activity. Subsequent polls catch up from the last successful poll, overlapping by two UTC days; they cannot recover events the feed no longer exposes.
 
 For authenticated GitLab activity, use a legacy personal access token with the **`read_user`** scope. Activities missing from the Events API still cannot be imported.
 
@@ -162,13 +164,13 @@ Add to `~/.config/worklog/config.toml`:
 ```toml
 [importers.forgejo]
 username = "alice"
-instances = ["codeberg.org", "https://forgejo.example.org/api/v1"]
+instance = "https://forgejo.example.org/api/v1"
 backfill_days = 30
 ```
 
-Omit `instances` to use Codeberg only. Each instance uses the same username. Preview with `worklog import forgejo --dry-run`. No token is used.
+Omit `instance` to use Codeberg. Preview with `worklog import forgejo --dry-run`.
 
-Worklog reads the public user activity feed (`/users/USERNAME/activities/feeds`), retaining selected pushes, issues, pull requests, comments, reviews and releases by the configured user. It stores repository and issue/pull request references when available, not actor details or content. The first poll looks back 30 UTC days by default. Later polls catch up from the last successful poll for each instance, overlapping by two UTC days. Activities missing from the public feed, including expired and private activity, cannot be recovered.
+Worklog reads the public user activity feed (`/users/USERNAME/activities/feeds`), retaining selected pushes, issues, pull requests, comments, reviews and releases by the configured user. It stores repository and issue/pull request references when available, not actor details or content. The first poll looks back 30 UTC days by default. Later polls catch up from the last successful poll, overlapping by two UTC days. Activities missing from the public feed, including expired and private activity, cannot be recovered.
 
 For private Forgejo activity, open **Settings → Applications → Generate New Token**. Select **All (public, private, and limited)** and grant only **`read:user`**. Worklog still limits the feed to actions by that account.
 
