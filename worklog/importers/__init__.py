@@ -17,6 +17,9 @@ class Batch:
 
 
 class Importer(Protocol):
+    # Increase this when recording more, to replay the retained history once.
+    revision: int = 1
+
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
         """Yield independently checkpointable batches, starting with None on first run."""
         ...

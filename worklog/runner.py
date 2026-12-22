@@ -72,6 +72,9 @@ def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
         importer = SOURCES[name](**options)
         if isinstance(importer, PublicForge):
             importer.use_tokens(tokens_for(name))
+        revision = getattr(importer, 'revision', 1)
+        # Replay everything once to add what an older version did not record.
+        rescan = rescan or state.get('revision', 1) != revision
         # An importer may mutate its cursor while preparing the next batch.
         cursor = None if rescan else deepcopy(state.get('cursor'))
         for batch in importer.poll(config.machine, cursor):
@@ -80,7 +83,7 @@ def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
             checkpoint = json.loads(json.dumps(batch.cursor, allow_nan=False))
             counts.update(journal.append(batch.events))
             if not journal.dry_run:
-                updated = dict(state, cursor=checkpoint, checkpoint=now())
+                updated = dict(state, cursor=checkpoint, revision=revision, checkpoint=now())
                 save_state(path, updated)
                 state = updated
     except Exception as exc:
@@ -90,5 +93,5 @@ def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
     if not journal.dry_run:
         state.pop('error', None)
         state.pop('failed', None)
-        save_state(path, dict(state, success=now()))
+        save_state(path, dict(state, revision=revision, success=now()))
     return counts
