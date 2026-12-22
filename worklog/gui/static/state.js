@@ -1,0 +1,124 @@
+import {api} from './api.js';
+
+/** The report on screen. The query lives in the URL, so that it survives a reload. */
+export const state = {report: null, error: null, busy: false};
+
+const listeners = [];
+let request;
+let loadedAt = 0;
+let edits = Promise.resolve();
+let toast = null;
+
+export const onChange = listener => listeners.push(listener);
+export const update = () => listeners.forEach(listener => listener());
+
+export const query = () => new URLSearchParams(location.search);
+export const page = () => location.hash.slice(1) || 'report';
+export const timezone = () => state.report?.policy.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const currentToast = () => toast;
+
+/** Find a project or task by ID, or by name as accepted in links. */
+export const project = id => state.report.projects.find(row => row.id === id || row.name === id);
+export const task = id => state.report.tasks.find(row => row.id === id || row.name === id);
+
+function reportQuery() {
+  const params = query();
+  if (!params.has('group_by')) params.set('group_by', 'project');
+  return params;
+}
+
+export function href(changes, target = page()) {
+  const params = query();
+  for (const [key, value] of Object.entries(changes)) {
+    if (value == null) params.delete(key);
+    else params.set(key, value);
+  }
+  const search = params.toString();
+  return `${location.pathname}${search && `?${search}`}#${target}`;
+}
+
+export function navigate(changes, target) {
+  const before = location.search;
+  history.pushState(null, '', href(changes, target));
+  toast = null;
+  if (location.search === before) update();
+  else load();
+}
+
+export async function load() {
+  request?.abort();
+  const controller = request = new AbortController();
+  state.busy = true;
+  update();
+  try {
+    state.report = await api(`/api/report?${reportQuery()}`, {signal: controller.signal});
+    state.error = null;
+    loadedAt = Date.now();
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    state.error = error.message;
+  }
+  if (request === controller) {
+    request = undefined;
+    state.busy = false;
+    update();
+  }
+}
+
+/** Reload when returning to a report which may be out of date. */
+export function refresh() {
+  if (!request && Date.now() - loadedAt > 60_000) load();
+}
+
+export function dismiss() {
+  toast = null;
+  update();
+}
+
+/**
+ * Apply one edit, or several depending on each other, as a single step to undo.
+ * Each is [action, body], or a function returning that from the previous results.
+ */
+export function edit(message, ...steps) {
+  const run = async () => {
+    const results = [];
+    let failure;
+    state.busy = true;
+    update();
+    const search = location.search;
+    try {
+      for (const step of steps) {
+        const [action, body] = typeof step === 'function' ? step(results) : step;
+        results.push(await api(`/api/edit/${action}?${reportQuery()}`, {
+          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+        }));
+      }
+    } catch (error) {
+      failure = error;
+    }
+    state.busy = !!request;
+    if (results.length) {
+      const undos = results.map(result => result.undo).reverse();
+      const undo = undos.length === 1 ? undos[0] :
+        {action: 'undo', body: {changes: undos.flatMap(item => item.body.changes)}};
+      toast = {message, undo: message ? () => edit('', [undo.action, undo.body]) : null};
+      if (search === location.search && !request) {
+        state.report = results.at(-1).report;
+        state.error = null;
+        loadedAt = Date.now();
+      } else load();
+    }
+    if (failure) {
+      toast = {...toast, message: failure.message, error: true};
+      // The report was probably out of date.
+      load();
+      throw failure;
+    }
+    if (!message) toast = null;
+    update();
+    return results;
+  };
+  const result = edits.then(run);
+  edits = result.catch(() => {});
+  return result;
+}
