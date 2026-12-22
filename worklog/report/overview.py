@@ -99,6 +99,15 @@ def status(session: Session) -> str:
     return 'assigned' if session.task is not None else 'unassigned'
 
 
+def needs_review(ledger: Ledger, session: Session, increment: int) -> bool:
+    """Whether a session needs a decision. Without any tasks, there is nothing to choose from."""
+    if session.unclaimed or not rounded(session, increment):
+        return False
+    return (session.conflict or any(len(item.owners.projects) > 1 for item in session.items)
+            or bool(ledger.records['tasks']) and session.task is None
+            and 'task_id' not in (session.record or {}))
+
+
 def rounded(session: Session, increment: int) -> int:
     length = session.end - session.start
     if session.excluded:
@@ -162,6 +171,7 @@ def _light(ledger: Ledger, session: Session, increment: int) -> dict:
         'sources': Counter(ledger.entries[index].event['source'] for index in owners),
         'tags': _tags(ledger.entries[index].event for index in owners),
         'hints': [value for (_, value), _ in unmatched.most_common(3)],
+        'needs_review': needs_review(ledger, session, increment),
         'edited': session.record is not None,
         # A task was chosen or removed by hand.
         'labelled': session.record is not None and 'task_id' in session.record,
@@ -201,10 +211,10 @@ def report(ledger: Ledger, query: Query) -> dict:
     increment = _increment(ledger.policy)
     totals = dict.fromkeys(('actual', 'rounded', 'unassigned', 'conflict', 'excluded', 'unclaimed'), 0.0)
     rows: dict[tuple, _Row] = {}
-    # Rounded time regardless of the project filter, except that unclaimed time is not rounded.
+    # Rounded time regardless of any filters, except that unclaimed time is not rounded.
     by_project: dict[str, float] = defaultdict(float)
-    # Rounded time regardless of the task filter.
     by_task: dict[str, float] = defaultdict(float)
+    review_count = 0
     unit, dates = _columns(ledger, query)
     columns: dict[str, dict[str, float]] = {name: defaultdict(float) for name in dates}
     sessions = []
@@ -214,18 +224,21 @@ def report(ledger: Ledger, query: Query) -> dict:
         right = end if before is None else min(end, before)
         if left > right or (left == right and start != end) or (start == end and start == before):
             continue
+        length = session.end - session.start
+        overlap = (right - left) / (end - start) if length else 0
+        review_count += needs_review(ledger, session, increment)
+        if session.unclaimed:
+            by_project[NONE] += length * overlap
+        else:
+            by_task[session.task or NONE] += rounded(session, increment) * overlap
+            for key, value in session.projects.items() if length else ():
+                if key is not None:
+                    by_project[key] += rounded(session, increment) * value / length * overlap
+        if query.task is not None and (session.task or '') != query.task:
+            continue
         if query.filters and not any(all(matcher(ledger.entries[item.index].attributes) for matcher in query.filters)
                                      for item in session.items):
             continue
-        length = session.end - session.start
-        overlap = (right - left) / (end - start) if length else 0
-        selected = query.task is None or (session.task or '') == query.task
-        if selected and session.unclaimed:
-            by_project[NONE] += length * overlap
-        elif selected and length:
-            for key, value in session.projects.items():
-                if key is not None:
-                    by_project[key] += rounded(session, increment) * value / length * overlap
         if query.project == '':
             projects = session.projects if session.unclaimed else {}
         else:
@@ -234,10 +247,6 @@ def report(ledger: Ledger, query: Query) -> dict:
             continue
         weight = sum(projects.values()) / length * overlap if length else 0
         actual, billed = length * weight, rounded(session, increment) * weight
-        if not session.unclaimed:
-            by_task[session.task or NONE] += billed
-        if not selected:
-            continue
         sessions.append(_light(ledger, session, increment))
         if not length:
             continue
@@ -286,6 +295,7 @@ def report(ledger: Ledger, query: Query) -> dict:
         },
         'project_seconds': {key: _seconds(value) for key, value in by_project.items()},
         'task_seconds': {key: _seconds(value) for key, value in by_task.items()},
+        'review_count': review_count,
         'chart': {'unit': unit, 'columns': [
             {'date': name, 'projects': {project: _seconds(value) for project, value in values.items()}}
             for name, values in columns.items()]},

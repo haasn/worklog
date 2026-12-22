@@ -1,0 +1,11 @@
+[Unit]
+Description=Worklog dashboard on http://127.0.0.1:8766/
+
+[Service]
+ExecStart=%h/bin/worklog gui --port 8766 --no-browser
+UMask=0077
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

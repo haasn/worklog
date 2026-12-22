@@ -126,8 +126,8 @@ main { width: 100%; max-width: 78rem; padding: 24px 32px 5rem; }
 .card { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
 .padded { padding: 1rem; }
 .empty { padding: 2.5rem 1rem; text-align: center; color: var(--text-2); }
-.toolbar, .filters, .period, .stats, .chips, .page-header, .editor-actions, .session-tools, .inline-form, .choices { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.toolbar > :last-child:not(:nth-child(2)) { margin-left: auto; }
+.toolbar, .actions, .filters, .period, .stats, .chips, .page-header, .editor-actions, .session-tools, .inline-form, .choices { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.toolbar .actions { margin-left: auto; justify-content: flex-end; }
 .period { gap: 0; flex-wrap: nowrap; }
 .period button { border-radius: 0; font-weight: 600; }
 .period button:first-child { border-radius: 6px 0 0 6px; }
