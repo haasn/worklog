@@ -21,7 +21,7 @@ def parse_args(argv):
     status = commands.add_parser('status', help='show local importer health')
     sources = commands.add_parser('sources', help='list registered importers')
     enable = commands.add_parser('enable', help='enable an importer without polling it')
-    enable.add_argument('source', choices=['claude', 'fish', 'git', 'pi'])
+    enable.add_argument('source', choices=sorted(SOURCES))
     enable.add_argument('path', nargs='?', help='history file, Pi sessions directory, Git repository or directory of repositories')
     disable = commands.add_parser('disable', help='stop polling an importer but keep its settings')
     disable.add_argument('source', choices=sorted(SOURCES))

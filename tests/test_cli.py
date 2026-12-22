@@ -58,6 +58,12 @@ class CliTest(unittest.TestCase):
         self.assertEqual((result['new'], result['duplicate']), (1, 1))
         self.assertEqual(len(self.cli('events', '--source', 'fish')), 3)
 
+    def test_enable_activitywatch(self):
+        self.cli('enable', 'activitywatch', 'unexpected-path', status=1)
+        self.assertEqual(self.cli('enable', 'activitywatch'),
+                         [{'name': 'activitywatch', 'enabled': True}])
+        self.assertFalse(self.root.exists())
+
     def test_git_default_root(self):
         self.env['HOME'] = str(self.base)
         log = self.base / 'dev/project/.git/logs/HEAD'

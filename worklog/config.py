@@ -79,8 +79,8 @@ def _update(text: str, name: str, active: bool, path: str | None) -> str:
 def set_enabled(name: str, active: bool, path: str | None = None) -> None:
     if name not in SOURCES:
         raise ValueError(f'unknown importer: {name}')
-    if active and name == 'activitywatch':
-        raise ValueError('ActivityWatch ingestion is not implemented yet')
+    if name == 'activitywatch' and path is not None:
+        raise ValueError('ActivityWatch uses the local server, not a file path')
     if path is not None:
         path = str(Path(path).expanduser().absolute())
     target = config_path().resolve()
