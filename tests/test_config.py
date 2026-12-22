@@ -1,13 +1,14 @@
 import io
 import os
 import tempfile
+import tomllib
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
 from worklog.cli import main
-from worklog.config import Config, config_path, configure, set_enabled
+from worklog.config import Config, config_path, configure, edit_tables, set_enabled
 
 
 class ConfigTest(unittest.TestCase):
@@ -79,7 +80,7 @@ class ConfigTest(unittest.TestCase):
         for name in ('pi', 'claude', 'zed'):
             configure(name, ['interval=2h'])
         self.assertEqual(self.file.read_text(), '[importers.pi]\ninterval = "2h"\n[source.claude]\ninterval = "2h"\n'
-                                                '\n\n[source.zed]\nenabled = false\ninterval = "2h"\n')
+                                                '\n[source.zed]\nenabled = false\ninterval = "2h"\n')
         self.file.write_text('[importers.pi]\n[source.pi]\n')
         with self.assertRaisesRegex(ValueError, 'both'):
             Config.load()
@@ -91,3 +92,33 @@ class ConfigTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     set_enabled('pi', False)
                 self.assertEqual(self.file.read_text(), original)
+
+    def test_edit_tables(self):
+        def edit(*changes):
+            edit_tables(list(changes), lambda config: None)
+            return self.file.read_text()
+
+        table = ('project', 'a')
+        original = ('# top\n[project.a] # first\nname = "A" # keep\ngit . branch = \'^x[\\]"]\'\n'
+                    'match = [\n  "]",\n  "b",\n]\nover = ["b"]\n\n# about b\n[project.b]\nname = "B"\n')
+        self.file.write_text(original)
+        before = {'name': 'A', 'git': {'branch': r'^x[\]"]'}, 'match': [']', 'b'], 'over': ['b']}
+        after = {'name': 'New', 'git': {'branch': r'\bx', 'sponsored-by': 'y'}, 'match': [r'\d', "it's\\"], 'fish': {'args': 'z'}}
+        text = edit((table, after, before))
+        self.assertEqual(text, '# top\n[project.a] # first\ngit.sponsored-by = "y"\nfish.args = "z"\nname = "New" # keep\n'
+                               'git . branch = \'\\bx\'\nmatch = [\'\\d\', "it\'s\\\\"]\n\n# about b\n[project.b]\nname = "B"\n')
+        with self.assertRaisesRegex(ValueError, 'has changed'):
+            edit((table, after, before))
+        self.assertEqual(edit((table, None, after)), '# top\n# about b\n[project.b]\nname = "B"\n')
+        self.assertEqual(edit((('project', 'b'), None, {'name': 'B'})), '# top\n# about b\n')
+        self.assertEqual(edit((table, {'name': 'A'}, None)), '# top\n# about b\n\n[project.a]\nname = "A"\n')
+
+    def test_edit_tables_refuses_unusual_layouts(self):
+        for text in ('[project]\na.name = "A"\n', '[project.a]\nname = """A"""\n', '[project]\na = {name = "A"}\n',
+                     '[project.a]\nname = "A"\n[project.a.git]\nbranch = "x"\n'):
+            self.file.write_text(text)
+            value = tomllib.loads(text)['project']['a']
+            changed = {'name': 'B'} | ({'git': {'branch': 'y'}} if 'git' in value else {})
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'manually'):
+                edit_tables([(('project', 'a'), changed, value)], lambda config: None)
+            self.assertEqual(self.file.read_text(), text)

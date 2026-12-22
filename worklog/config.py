@@ -100,54 +100,162 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
 
 
 def _add_table(text: str, table: tuple[str, ...]) -> str:
-    return text + ('\n\n' if text.strip() else '') + f'[{".".join(table)}]\n'
+    return text + ('' if not text or text.endswith('\n') else '\n') + ('\n' if text.strip() else '') + f'[{".".join(table)}]\n'
+
+
+def _header(*table: str, nested: bool = False) -> re.Pattern[str]:
+    path = r'\s*\.\s*'.join(map(re.escape, table))
+    return re.compile(rf'\s*\[\s*{path}\s*{"[].]" if nested else "]"}')
+
+
+def _literal(value: object) -> str:
+    if isinstance(value, list):
+        return f'[{", ".join(map(_literal, value))}]'
+    if isinstance(value, str) and '\\' in value and value.isprintable() and "'" not in value:
+        return f"'{value}'"  # Regular expressions are easier to read without escapes.
+    return json.dumps(value, ensure_ascii=False).replace('\x7f', '\\u007f')
+
+
+def flatten(table: dict, prefix: str = '') -> dict[str, object]:
+    """Join the keys of nested tables with dots, as in `git.branch`."""
+    result = {}
+    for key, value in table.items():
+        if isinstance(value, dict):
+            result |= flatten(value, f'{prefix}{key}.')
+        else:
+            result[prefix + key] = value
+    return result
+
+
+def _assignment(lines: list[str], start: int, key: str) -> tuple[int, int, str, str, str] | None:
+    """Find a key below a table header: its lines, and the text before, of and after its value."""
+    path = r'\s*\.\s*'.join(rf'(?:{re.escape(part)}|"{re.escape(part)}"|\'{re.escape(part)}\')'
+                            for part in key.split('.'))
+    prefix = re.compile(rf'\s*{path}\s*=\s*')
+    string = r'''(?:"(?:[^"\\]|\\.)*"|'[^']*')'''
+    scalar = re.compile(rf'({string}|\[(?:\s*(?:{string}|\d+)\s*,?)*\s*\]|\d+|true|false)(\s*(?:#.*)?)$', re.DOTALL)
+    for first in range(start, len(lines)):
+        if lines[first].lstrip().startswith('['):
+            break
+        if match := prefix.match(lines[first]):
+            value = lines[first][match.end():]
+            for last in range(first, len(lines)):
+                if last > first:
+                    value += lines[last]
+                if found := scalar.fullmatch(value):
+                    return first, last + 1, match[0], *found.groups()
+                if '#' in lines[last]:
+                    break  # Do not drop comments inside a list.
+            break
+    return None
 
 
 def _update_table(text: str, table: tuple[str, ...], changes: dict) -> str:
-    """Set keys of an existing table, or remove those set to None."""
+    """Set keys of an existing table, or remove those set to None. Keys can be dotted."""
     # Edit only simple table assignments. Reparse before saving so unusual TOML
     # layouts cannot accidentally change another option or importer.
     expected = tomllib.loads(text)
     options = expected
     for part in table:
         options = options[part]
+    current = flatten(options)
     lines = text.splitlines(keepends=True)
-    problem = f'edit [{".".join(table)}] manually in config.toml'
-    path = r'\s*\.\s*'.join(map(re.escape, table))
-    header = re.compile(rf'\s*\[\s*{path}\s*\]')
+    problem = ValueError(f'edit [{".".join(table)}] manually in config.toml')
+    header = _header(*table)
     start = next((i + 1 for i, line in enumerate(lines) if header.match(line)), None)
     if start is None:
-        raise ValueError(problem)
+        raise problem
+    if not lines[start - 1].endswith('\n'):
+        lines[start - 1] += '\n'
     for key, value in reversed(changes.items()):
-        if key in options and options[key] == value and type(options[key]) is type(value):
+        if value is None and key not in current or key in current and (
+                current[key] == value and type(current[key]) is type(value)):
             continue
-        literal = json.dumps(value, ensure_ascii=False)
-        if key not in options:
-            if not lines[start - 1].endswith('\n'):
-                lines[start - 1] += '\n'
-            lines.insert(start, f'{key} = {literal}\n')
+        if key not in current:
+            lines.insert(start, f'{key} = {_literal(value)}\n')
         else:
-            scalar = r'''"(?:[^"\\]|\\.)*"|'[^']*'|\[.*?\]|\d+|true|false'''
-            assignment = re.compile(rf'(\s*)({re.escape(key)}\s*=\s*)({scalar})(?=\s*(?:#|$))')
-            for i in range(start, len(lines)):
-                if lines[i].lstrip().startswith('['):
-                    break
-                match = assignment.match(lines[i])
-                if match:
-                    suffix = lines[i][match.end():]
-                    if value is None:
-                        lines[i] = match[1] + suffix.lstrip() if '#' in suffix else ''
-                    else:
-                        lines[i] = match[1] + match[2] + literal + suffix
-                    break
+            found = _assignment(lines, start, key)
+            if found is None:
+                raise problem
+            first, last, prefix, _, suffix = found
+            lines[first:last] = [suffix.lstrip() if value is None else prefix + _literal(value) + suffix]
+        *parents, name = key.split('.')
+        target = options
+        for parent in parents:
+            target = target.setdefault(parent, {})
         if value is None:
-            options.pop(key, None)
+            del target[name]
         else:
-            options[key] = value
+            target[name] = value
     result = ''.join(lines)
-    if tomllib.loads(result) != expected:
-        raise ValueError(problem)
+    if _prune(tomllib.loads(result)) != _prune(expected):
+        raise problem
     return result
+
+
+def _prune(config: dict, depth: int = 2) -> dict:
+    """Drop the empty tables left by removing their last dotted key."""
+    tables = {key: _prune(value, depth - 1) if isinstance(value, dict) else value for key, value in config.items()}
+    return {key: value for key, value in tables.items() if value != {} or depth > 0}
+
+
+def _remove_table(text: str, table: tuple[str, ...]) -> str:
+    expected = tomllib.loads(text)
+    parent = expected
+    for part in table[:-1]:
+        parent = parent[part]
+    del parent[table[-1]]
+    own = _header(*table, nested=True)
+    kept: list[str] = []
+    pending: list[str] = []
+    removing = False
+    for line in text.splitlines(keepends=True):
+        if line.lstrip().startswith('['):
+            removing = own.match(line) is not None
+            # A comment above the next table describes that one.
+            if not removing:
+                kept += pending
+            pending = []
+        if not removing:
+            kept.append(line)
+        elif line.lstrip().startswith('#'):
+            pending.append(line)
+        elif line.strip():
+            pending = []
+    result = ''.join(kept)
+    if removing:
+        result = result.rstrip('\n') + '\n' * bool(result.strip())
+    remaining = tomllib.loads(result)
+    if len(table) > 1 and not parent:
+        remaining.setdefault(table[0], {})
+    if remaining != expected:
+        raise ValueError(f'edit [{".".join(table)}] manually in config.toml')
+    return result
+
+
+Table = tuple[str, ...]
+
+
+def edit_tables(changes: list[tuple[Table, dict | None, dict | None]], validate: Callable[[dict], object]) -> None:
+    """Replace whole tables at once, given their new and current content, or None for no table."""
+    def update(text: str) -> str:
+        for table, value, previous in changes:
+            current: object = tomllib.loads(text)
+            for part in table:
+                current = current.get(part) if isinstance(current, dict) else None
+            if current != previous:
+                raise ValueError(f'[{".".join(table)}] has changed; reload before saving')
+            if value is None:
+                text = _remove_table(text, table) if current is not None else text
+                continue
+            if current is None:
+                text = _add_table(text, table)
+            keys = flatten(value)
+            text = _update_table(text, table, dict.fromkeys(flatten(current or {}).keys() - keys.keys()) | keys)
+        validate(tomllib.loads(text))
+        return text
+
+    _edit_config(update)
 
 
 def set_enabled(name: str, active: bool) -> None:
