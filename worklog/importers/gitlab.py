@@ -6,12 +6,13 @@ from itertools import count
 from .forge import ForgeHTTPError, PublicForge, has_next, reference
 
 
+_NOTES = ('Note', 'DiffNote', 'DiscussionNote')
 _ACTIONS = {
     'Issue': {'opened': 'issue.opened', 'closed': 'issue.closed', 'reopened': 'issue.reopened'},
     'MergeRequest': {'opened': 'pull_request.opened', 'closed': 'pull_request.closed',
                      'reopened': 'pull_request.reopened', 'accepted': 'pull_request.merged',
                      'merged': 'pull_request.merged', 'approved': 'review.submitted'},
-    'Note': {'commented on': 'comment.created'},
+    **dict.fromkeys(_NOTES, {'commented on': 'comment.created'}),
 }
 
 
@@ -73,7 +74,7 @@ class GitLab(PublicForge):
         repository = self.repository(repository_id, url, auth)
         target = row.get('target_type')
         number = row.get('target_iid')
-        if target == 'Note':
+        if target in _NOTES:
             note = row.get('note') or {}
             target = note.get('noteable_type')
             number = note.get('noteable_iid')

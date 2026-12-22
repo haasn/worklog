@@ -15,7 +15,7 @@ class GitLabTests(unittest.TestCase):
         row = {'id': 33, 'project_id': 42, 'created_at': now.isoformat(), 'action_name': 'accepted',
                'target_type': 'MergeRequest', 'target_iid': 8, 'target_title': 'not journaled',
                'author_username': 'Alice'}
-        note = dict(row, id=34, action_name='commented on', target_type='Note', target_iid=70,
+        note = dict(row, id=34, action_name='commented on', target_type='DiffNote', target_iid=70,
                     note={'noteable_type': 'MergeRequest', 'noteable_iid': 8, 'body': 'not journaled'})
         foreign = dict(row, id=35, author_username='bob')
         first_page = [row, note, foreign], {'X-Next-Page': '2'}
