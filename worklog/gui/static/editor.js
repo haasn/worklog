@@ -61,60 +61,67 @@ export function createEditor(dialog, saved) {
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
 
-  return function edit(state, query, {kind, heading, intro, fields = [], build, success, undo, previewDetails}) {
+  return function edit(state, query, {kind, heading, intro, fields = [], build, success, undo, onSaved,
+    previewDetails, allowPreview = kind === 'rules' || kind === 'decisions'}) {
     title.textContent = heading;
     const draft = el('fieldset', {class: 'editor-fields'}, fields);
     const preview = el('div', {class: 'preview', hidden: true});
     const error = el('p', {class: 'editor-error', role: 'alert', hidden: true});
-    const submit = el('button', {class: 'primary', type: 'submit'}, 'Preview changes');
+    const submit = el('button', {class: 'primary', type: 'submit'}, 'Save changes');
+    const inspect = el('button', {type: 'button', hidden: !allowPreview, onclick: () => {
+      if (form.reportValidity()) request(true);
+    }}, 'Preview changes');
     const back = el('button', {type: 'button', hidden: true, onclick: () => showDraft()}, 'Edit draft');
     const cancel = el('button', {type: 'button', onclick: () => dialog.close()}, 'Cancel');
     const form = el('form', {class: 'editor-form'}, intro && el('p', {class: 'editor-intro'}, intro), draft, preview, error,
-      el('div', {class: 'editor-actions'}, back, cancel, submit));
-    let body;
+      el('div', {class: 'editor-actions'}, back, cancel, inspect, submit));
+    let previewedBody;
     function showDraft() {
       preview.hidden = error.hidden = back.hidden = true;
-      draft.hidden = false;
-      submit.textContent = 'Preview changes';
-      body = undefined;
+      draft.hidden = draft.disabled = inspect.hidden = false;
+      previewedBody = undefined;
       (draft.querySelector('input, select, button') || submit).focus();
     }
     function setBusy(value) {
       busy = value;
-      close.disabled = cancel.disabled = submit.disabled = back.disabled = draft.disabled = value;
+      close.disabled = cancel.disabled = submit.disabled = inspect.disabled = back.disabled = value;
+      draft.disabled = value || previewedBody !== undefined;
       form.setAttribute('aria-busy', String(value));
     }
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
+    async function request(previewing) {
       if (busy) return;
       error.hidden = true;
-      const confirming = body !== undefined;
+      let result;
       try {
-        const payload = confirming ? body : build(new FormData(form));
+        const payload = previewedBody ?? build(new FormData(form));
         const params = new URLSearchParams(query);
         params.set('preview', '1');
         setBusy(true);
-        const result = await api(`/api/${kind}${confirming ? '' : `?${params}`}`, {
+        result = await api(`/api/${kind}${previewing ? `?${params}` : ''}`, {
           method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload),
         });
-        setBusy(false);
-        if (confirming) {
-          dialog.close();
-          saved(query, success, undo?.(result));
-        } else {
+        if (previewing) {
           preview.replaceChildren(...previewContent(state, result, previewDetails?.(state, result)));
-          body = payload;
-          draft.hidden = true;
+          previewedBody = payload;
+          draft.hidden = inspect.hidden = true;
           preview.hidden = back.hidden = false;
-          submit.textContent = 'Save changes';
-          submit.focus();
         }
       } catch (problem) {
-        setBusy(false);
         error.textContent = problem.message;
         error.hidden = false;
+        return;
+      } finally {
+        setBusy(false);
       }
-    });
+      if (previewing) {
+        submit.focus();
+      } else {
+        dialog.close();
+        saved(query, success, undo?.(result));
+        onSaved?.(result);
+      }
+    }
+    form.addEventListener('submit', event => { event.preventDefault(); request(false); });
     content.replaceChildren(form);
     content.scrollTop = 0;
     dialog.showModal();
