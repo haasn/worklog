@@ -53,6 +53,8 @@ python3 -m worklog events --date 2026-03-01 --source claude --json
 
 `worklog disable pi` and `worklog enable pi` only set `enabled = false` or `true` on an existing profile. They never add or remove a profile, poll a source, or reset its checkpoint. Manual and automatic imports share the same checkpoint.
 
+To poll an API less often, run `worklog config github interval=12h`. This sets `interval = "12h"` in `[importers.github]`. Use a positive whole number followed by `s`, `m`, `h`, or `d`; omit the setting to poll on every automatic run. The timer still runs every five minutes, but skips a source until its interval has elapsed since the last attempt, even if that attempt failed. `worklog import github` polls immediately and restarts the interval. Dry runs don't change the timing: a bare dry run skips sources that aren't due, and a named dry run previews immediately.
+
 Every command supports `--json` for JSON Lines on stdout. Errors go to stderr. Import exits nonzero if any importer failed, after trying the others. Run it manually or from a scheduler. A missed run delays collection only while the upstream history is retained.
 
 Use `worklog import fish --rescan --dry-run` to preview replaying a named source from the start of its retained history. Omit `--dry-run` to import. A rescan ignores the saved checkpoint for that run without deleting old observations. Unchanged event IDs are deduplicated; if IDs changed, both versions can remain (for example, Fish commands newly labeled `zed`).

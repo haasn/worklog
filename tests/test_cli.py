@@ -54,6 +54,29 @@ class CliTest(unittest.TestCase):
         self.cli('config', 'pi', f'path={self.base}')
         self.assertEqual(self.cli('import', 'pi')[0]['new'], 0)
 
+    def test_import_interval(self):
+        self.cli('config', 'claude', 'interval=12h')
+        state = self.root / 'state/claude.json'
+        self.assertEqual(self.cli('import', '--dry-run')[0]['new'], 1)
+        self.assertFalse(state.exists())
+        self.assertEqual(self.cli('import')[0]['new'], 1)
+
+        # Make the next poll due, then cause it to fail before reading any history.
+        previous = json.loads(state.read_bytes())
+        previous['attempt'] = '2000-01-01T00:00:00+00:00'
+        state.write_text(json.dumps(previous))
+        self.history.unlink()
+        self.cli('import', status=1)
+        failed = state.read_bytes()
+        self.assertNotEqual(json.loads(failed)['attempt'], previous['attempt'])
+        self.assertEqual(self.cli('import')[0]['skipped'], 'interval')
+        self.assertEqual(self.cli('import', '--dry-run')[0]['skipped'], 'interval')
+        self.history.write_text('')
+        self.assertNotIn('skipped', self.cli('import', 'claude', '--dry-run')[0])
+        self.assertEqual(state.read_bytes(), failed)
+        self.assertNotIn('skipped', self.cli('import', 'claude')[0])
+        self.assertNotIn('failed', json.loads(state.read_bytes()))
+
     def test_fish_default_and_compaction(self):
         history = self.base / 'data/fish/fish_history'
         history.parent.mkdir(parents=True)

@@ -49,10 +49,21 @@ def save_state(path: Path, state: dict) -> None:
             Path(tmp.name).unlink(missing_ok=True)
 
 
-def run(config: Config, name: str, journal: Journal, *, rescan: bool = False) -> Counter:
-    """Poll a single source under the caller's lock, committing one batch at a time."""
+def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
+        automatic: bool = False) -> Counter | None:
+    """Poll under the caller's lock, or return None if an automatic poll is not due."""
     path = config.root / 'state' / f'{name}.json'
     state = read_state(path)
+    interval = config.intervals.get(name)
+    if interval is not None:
+        attempt = now()
+        if automatic and 'attempt' in state:
+            elapsed = datetime.fromisoformat(attempt) - datetime.fromisoformat(state['attempt'])
+            if elapsed.total_seconds() < interval:
+                return None
+        if not journal.dry_run:
+            state['attempt'] = attempt
+            save_state(path, state)
     counts = Counter()
     try:
         options = config.options.get(name, {})

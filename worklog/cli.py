@@ -56,8 +56,9 @@ def matches(event, filters):
 def parse_args(argv):
     parser = argparse.ArgumentParser(prog='worklog', description='Local activity journal')
     commands = parser.add_subparsers(dest='command', required=True)
-    poll = commands.add_parser('import', help='poll a named source or all automatic sources')
-    poll.add_argument('source', nargs='?', choices=sorted(SOURCES))
+    poll = commands.add_parser('import', help='poll a named source immediately or poll automatic sources that are due')
+    poll.add_argument('source', nargs='?', choices=sorted(SOURCES),
+                      help='poll this source regardless of its interval or automatic selection')
     poll.add_argument('--dry-run', action='store_true', help='preview counts without writing')
     poll.add_argument('--rescan', action='store_true', help='replay retained history for the named source')
     show = commands.add_parser('events', help='list observations across machines')
@@ -78,7 +79,7 @@ def parse_args(argv):
     settings = commands.add_parser('config', help='create or update a source profile (new profiles are manual by default)')
     settings.add_argument('source', choices=sorted(SOURCES))
     settings.add_argument('assignments', nargs='+', metavar='KEY=VALUE',
-                          help='e.g. path=~/dev, enabled=true, username=alice, instance=git.example.org')
+                          help='e.g. path=~/dev, enabled=true, interval=12h, username=alice, instance=git.example.org')
     enable = commands.add_parser('enable', help='include an existing profile in automatic imports')
     enable.add_argument('source', choices=sorted(SOURCES))
     disable = commands.add_parser('disable', help='only import this profile when named explicitly')
@@ -168,14 +169,18 @@ def execute(args, config):
     with nullcontext() if args.dry_run else locked(config.root):
         for name in selected:
             try:
-                counts = run(config, name, journal, rescan=args.rescan)
+                counts = run(config, name, journal, rescan=args.rescan, automatic=args.source is None)
             except Exception as exc:
                 print(f'{name}: {exc}', file=sys.stderr)
                 failed = True
                 continue
+            prefix = 'preview ' if args.dry_run else ''
+            if counts is None:
+                output({'name': name, 'dry_run': args.dry_run, 'skipped': 'interval'},
+                       f'{prefix}{name}: skipped (interval not elapsed)')
+                continue
             stats = {key: counts[key] for key in ('new', 'updated', 'duplicate')}
             summary = ', '.join(f'{value} {key}' for key, value in stats.items())
-            prefix = 'preview ' if args.dry_run else ''
             output({'name': name, 'dry_run': args.dry_run, **stats}, f'{prefix}{name}: {summary}')
     return int(failed)
 
