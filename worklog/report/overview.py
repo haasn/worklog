@@ -146,6 +146,8 @@ def _light(ledger: Ledger, session: Session, increment: int) -> dict:
         'sources': Counter(ledger.entries[index].event['source'] for index in owners),
         'hints': [value for (_, value), _ in unmatched.most_common(3)],
         'edited': session.record is not None,
+        # A task was chosen or removed by hand.
+        'labelled': session.record is not None and 'task_id' in session.record,
     }
 
 
