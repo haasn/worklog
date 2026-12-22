@@ -99,7 +99,7 @@ function breakdown() {
     const node = el('span', {class: 'bar', 'aria-hidden': 'true'});
     node.style.width = `${100 * row.rounded_seconds / longest}%`;
     const color = {project, task}[groups.findLast(key => key === 'project' || key === 'task')]?.(row[`${groups.findLast(key => key === 'project' || key === 'task')}_id`])?.color;
-    node.style.background = color ?? 'var(--bar)';
+    node.style.background = color ?? 'var(--primary)';
     return node;
   };
   return el('section', {class: 'card breakdown'}, el('table', null,
