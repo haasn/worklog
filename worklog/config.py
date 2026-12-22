@@ -41,25 +41,25 @@ def config_path() -> Path:
     return xdg('XDG_CONFIG_HOME', '.config') / 'config.toml'
 
 
-def _update(text: str, name: str, active: bool, path: str | None) -> str:
+def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
     expected = tomllib.loads(text)
     sources = expected.setdefault('importers', {})
     if name not in sources:
-        if not active:
-            return text
+        if not create:
+            raise ValueError(f'no profile for {name}; create one with worklog config {name} KEY=VALUE')
         text += ('\n\n' if text else '') + f'[importers.{name}]\n'
-        if path is not None:
-            text += f'path = {json.dumps(path, ensure_ascii=False)}\n'
-        tomllib.loads(text)
-        return text
+        sources[name] = {}
+        changes = {'enabled': False, **changes}
     options = sources[name]
-    changes = {}
-    if active != options.get('enabled', True):
-        changes['enabled'] = active
-    if path is not None and path != options.get('path'):
-        changes['path'] = path
-    if not changes:
-        return text
+    if create:
+        settings = options | changes
+        settings.pop('enabled', None)
+        if issubclass(SOURCES[name], PublicForge) and 'username' not in settings:
+            raise ValueError(f'{name} requires username=NAME')
+        try:
+            SOURCES[name](**settings)
+        except TypeError:
+            raise ValueError(f'invalid settings for {name}') from None
 
     # Edit only simple table assignments. Reparse before saving so unusual TOML
     # layouts cannot accidentally change another option or importer.
@@ -69,14 +69,17 @@ def _update(text: str, name: str, active: bool, path: str | None) -> str:
     start = next((i + 1 for i, line in enumerate(lines) if header.match(line)), None)
     if start is None:
         raise ValueError(problem)
-    for key, value in changes.items():
+    for key, value in reversed(changes.items()):
+        if key in options and options[key] == value and type(options[key]) is type(value):
+            continue
         literal = json.dumps(value, ensure_ascii=False)
         if key not in options:
             if not lines[start - 1].endswith('\n'):
                 lines[start - 1] += '\n'
             lines.insert(start, f'{key} = {literal}\n')
         else:
-            assignment = re.compile(rf'''(\s*{key}\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*'|true|false)''')
+            scalar = r'''"(?:[^"\\]|\\.)*"|'[^']*'|\[.*?\]|\d+|true|false'''
+            assignment = re.compile(rf'(\s*{key}\s*=\s*)({scalar})(?=\s*(?:#|$))')
             for i in range(start, len(lines)):
                 if lines[i].lstrip().startswith('['):
                     break
@@ -92,21 +95,46 @@ def _update(text: str, name: str, active: bool, path: str | None) -> str:
 
 
 def set_enabled(name: str, active: bool, path: str | None = None) -> None:
+    changes = {'enabled': active}
+    if path is not None:
+        changes['path'] = str(Path(path).expanduser().absolute())
+    _save(name, changes, create=active)
+
+
+def configure(name: str, assignments: list[str]) -> None:
+    changes = {}
+    for assignment in assignments:
+        key, sep, value = assignment.partition('=')
+        if not sep or not value or key in changes:
+            raise ValueError('expected distinct KEY=VALUE assignments')
+        if key == 'enabled':
+            if value not in ('true', 'false'):
+                raise ValueError('enabled must be true or false')
+            value = value == 'true'
+        elif key == 'path':
+            value = str(Path(value).expanduser().absolute())
+        elif key == 'instances':
+            value = [item.strip() for item in value.split(',')]
+        elif key in ('port', 'backfill_days'):
+            value = int(value)
+            if key == 'port' and not 1 <= value <= 65535:
+                raise ValueError('port must be between 1 and 65535')
+        elif key not in ('username', 'title_regex'):
+            raise ValueError(f'unsupported setting for {name}; use worklog auth for API tokens')
+        changes[key] = value
+    _save(name, changes, create=True)
+
+
+def _save(name: str, changes: dict, *, create: bool) -> None:
     if name not in SOURCES:
         raise ValueError(f'unknown importer: {name}')
-    if name == 'activitywatch' and path is not None:
-        raise ValueError('ActivityWatch uses the local server, not a file path')
-    if path is not None and issubclass(SOURCES[name], PublicForge):
-        raise ValueError(f'configure [importers.{name}] in config.toml instead of passing a file path')
-    if path is not None:
-        path = str(Path(path).expanduser().absolute())
     target = config_path().resolve()
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory = os.open(target.parent, os.O_DIRECTORY | os.O_RDONLY)
     try:
         fcntl.flock(directory, fcntl.LOCK_EX)
         original = target.read_text(encoding='utf-8') if target.exists() else ''
-        updated = _update(original, name, active, path)
+        updated = _update(original, name, changes, create=create)
         if updated == original:
             return
         with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
