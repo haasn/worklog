@@ -39,7 +39,10 @@ def _duration(value: str) -> timedelta:
     match = re.fullmatch(r'([0-9]+)([smhd])', value)
     if not match:
         raise ValueError(f'invalid report duration: {value!r}')
-    return timedelta(seconds=int(match[1]) * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[match[2]])
+    try:
+        return timedelta(seconds=int(match[1]) * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[match[2]])
+    except OverflowError:
+        raise ValueError(f'report duration is too large: {value!r}') from None
 
 
 def _stamp(value: datetime) -> str:
@@ -67,16 +70,35 @@ def _nearby(sessions: list[Session], events: list[Observation], grace: timedelta
         yield nearby - session.refs
 
 
+def _rounded_seconds(actual: timedelta, rounding: timedelta) -> float:
+    if rounding:
+        units, remainder = divmod(actual, rounding)
+        actual = (units + bool(remainder)) * rounding
+    return actual.total_seconds()
+
+
+def reround(report: Report, increment: str) -> Report:
+    """Apply a new increment to whole sessions without revisiting evidence."""
+    rounding = _duration(increment)
+
+    def rounded(session: SessionResult) -> float:
+        if session['status'] == 'excluded':
+            return 0.0
+        if not rounding or not session['actual_seconds']:
+            return session['actual_seconds']
+        # Timestamps retain every microsecond even if a long duration's float does not.
+        actual = datetime.fromisoformat(session['end']) - datetime.fromisoformat(session['start'])
+        return _rounded_seconds(actual, rounding)
+
+    return {'sessions': [session | {'rounded_seconds': rounded(session)}
+                         for session in report['sessions']], 'stale': report['stale']}
+
+
 def _result(session: Session, events: list[Observation], nearby: set[int],
             rounding: timedelta) -> SessionResult:
     actual = session.end - session.start
-    rounded = actual
     status = session.label.status
-    if status == 'excluded':
-        rounded = timedelta()
-    elif rounding:
-        units, remainder = divmod(actual, rounding)
-        rounded = (units + bool(remainder)) * rounding
+    rounded = 0.0 if status == 'excluded' else _rounded_seconds(actual, rounding)
     candidates = sorted(session.label.tasks)
     start, end = _stamp(session.start), _stamp(session.end)
     anchors = sorted(events[number].ref for number in session.refs)
@@ -89,7 +111,7 @@ def _result(session: Session, events: list[Observation], nearby: set[int],
     if status == 'conflict':
         reasons.add('conflicting classifications')
     return {'id': identity, 'start': start, 'end': end, 'actual_seconds': actual.total_seconds(),
-            'rounded_seconds': rounded.total_seconds(), 'status': status,
+            'rounded_seconds': rounded, 'status': status,
             'task_id': candidates[0] if status == 'assigned' else None, 'candidates': candidates,
             'evidence': [original for number in sorted(session.refs | nearby)
                          for original in events[number].originals],
