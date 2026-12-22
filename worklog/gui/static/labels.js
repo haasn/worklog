@@ -219,7 +219,31 @@ export function labelPage(kind) {
       listPatterns(row.patterns).map(item => el('span', {class: 'chip'}, patternText(item))),
       row.archived && el('span', {class: 'badge'}, 'Archived')))))
       : el('p', {class: 'card empty'}, `No ${kind} yet.`),
+    kind === 'tasks' && branchPanel(),
   ];
+}
+
+/** Offer branches which no task matches as new tasks, or as patterns of existing ones. */
+function branchPanel() {
+  const chips = el('div', {class: 'chips'});
+  const panel = el('section', {class: 'card padded', hidden: true}, el('h2', null, 'Branches without a task'), chips);
+  freeBranches([]).then(rows => {
+    const item = row => el('button', {type: 'button', class: 'label empty-label', 'data-focus': `branch-${row.branch}`, 'aria-haspopup': 'listbox', onclick: event => {
+      const tasks = state.report.tasks.filter(task => !task.archived && (!task.projects.length || task.projects.some(id => row.projects.includes(id))));
+      openPicker(event.currentTarget, {
+        label: 'Task', placeholder: 'Add to task…',
+        items: [
+          {label: 'New task…', pick: () => editLabel('tasks', {name: row.branch, patterns: addValue({}, 'branch', row.branch), projects: row.projects.length === 1 ? row.projects : []})},
+          ...tasks.sort((a, b) => a.name.localeCompare(b.name)).map(task => ({label: task.name, color: task.color, heading: 'Add to',
+            pick: () => edit(`Added to ${task.name}`, saveTask({...task, patterns: addValue(task.patterns, 'branch', row.branch)})).catch(() => {})})),
+        ],
+      });
+    }}, row.projects.map(id => dot(project(id)?.color)), row.branch);
+    const more = rows.length > 16 && el('button', {type: 'button', class: 'quiet', onclick: () => chips.replaceChildren(...rows.map(item))}, `Show ${rows.length - 16} more`);
+    chips.replaceChildren(...rows.slice(0, 16).map(item), ...(more ? [more] : []));
+    panel.hidden = !rows.length;
+  }).catch(() => {});
+  return panel;
 }
 
 /** Offer unclaimed activity as new projects, or as attributes of existing ones. */
