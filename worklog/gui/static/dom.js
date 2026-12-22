@@ -9,11 +9,3 @@ export function el(tag, attrs, ...children) {
   }
   return node;
 }
-
-export function option(value, label, selected = false) {
-  return el('option', {value, selected}, label);
-}
-
-export function empty(title, text) {
-  return el('div', {class: 'empty'}, el('strong', null, title), text && el('p', null, text));
-}
