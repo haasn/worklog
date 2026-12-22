@@ -20,6 +20,7 @@ _CATEGORIES = {
     'Alacritty': 'terminal', 'foot': 'terminal',
     'code': 'editor', 'Code': 'editor', 'org.kde.kate': 'editor', 'nvim': 'editor',
     'firefox': 'browser', 'org.mozilla.firefox': 'browser', 'chromium': 'browser',
+    'mpv': 'media', 'org.mpv.Mpv': 'media', 'plplay': 'media', 'vlc': 'media',
 }
 
 
@@ -44,7 +45,8 @@ def _observation(machine: str, bucket: str, kind: str, row: dict) -> Event:
     if kind == 'afkstatus':
         event['type'] = {'afk': 'desktop.idle', 'not-afk': 'desktop.active'}[data['status']]
     else:
-        category = _CATEGORIES.get(data.get('app'))
+        app = data.get('app') or ''
+        category = 'game' if re.fullmatch(r'steam_app_[0-9]+', app, re.I) else _CATEGORIES.get(app)
         if category:
             event['data'] = {'category': category}
     return event
