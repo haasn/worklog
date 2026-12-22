@@ -8,6 +8,7 @@ from itertools import pairwise
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
+from ..model import Event
 from .matching import SECOND, Entry, Matcher, Owners
 from .periods import _CALENDAR, _calendar_slices, _midnight, _next_date, _parse_date
 from .projects import SELECTORS, selector_path, selector_value
@@ -129,6 +130,20 @@ def _seconds(value: float) -> float:
     return round(value / SECOND, 6)
 
 
+def _tags(events: Iterable[Event]) -> list[dict[str, str]]:
+    """List the branches, issues and pull requests of a session, each as the filters which find it."""
+    tags: dict[tuple, None] = {}
+    for event in events:
+        data = event.get('data', {})
+        if 'branch' in event:
+            tags['branch', event['branch']] = None
+        if 'item_number' in data:
+            tags['item', data.get('repository'), data.get('item_kind'), data['item_number']] = None
+    fields = {'branch': ('branch',), 'item': ('repository', 'data.item_kind', 'data.item_number')}
+    return [{field: str(value) for field, value in zip(fields[kind], values) if value is not None}
+            for kind, *values in tags]
+
+
 def _light(ledger: Ledger, session: Session, increment: int) -> dict:
     owners = {item.index: item.owners for item in session.items}
     unmatched = Counter(attribute for index, owner in owners.items() if not owner.projects
@@ -144,6 +159,7 @@ def _light(ledger: Ledger, session: Session, increment: int) -> dict:
         'ambiguous': sorted({tuple(sorted(owner.projects)) for owner in owners.values()
                              if len(owner.projects) > 1}),
         'sources': Counter(ledger.entries[index].event['source'] for index in owners),
+        'tags': _tags(ledger.entries[index].event for index in owners),
         'hints': [value for (_, value), _ in unmatched.most_common(3)],
         'edited': session.record is not None,
         # A task was chosen or removed by hand.
