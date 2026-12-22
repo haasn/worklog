@@ -46,6 +46,18 @@ class CliTest(unittest.TestCase):
         self.cli('enable', 'pi', str(self.base))
         self.assertEqual(self.cli('import', 'pi')[0]['new'], 0)
 
+    def test_fish_default_and_compaction(self):
+        history = self.base / 'data/fish/fish_history'
+        history.parent.mkdir(parents=True)
+        command = '- cmd: make test\n  when: 123\n'
+        history.write_text('- cmd: ls\n  when: 100\n' + command)
+        self.cli('enable', 'fish')
+        self.assertEqual(self.cli('import', 'fish')[0]['new'], 2)
+        history.write_text(command + '- cmd: git status\n  when: 101\n')
+        result = self.cli('import', 'fish')[0]
+        self.assertEqual((result['new'], result['duplicate']), (1, 1))
+        self.assertEqual(len(self.cli('events', '--source', 'fish')), 3)
+
     def test_preview_and_local_state(self):
         self.assertEqual(self.cli('import', '--dry-run')[0]['new'], 1)
         self.assertFalse(self.root.exists())

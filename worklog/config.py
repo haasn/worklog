@@ -10,9 +10,10 @@ from pathlib import Path
 
 from .importers.activitywatch import ActivityWatch
 from .importers.claude import Claude
+from .importers.fish import Fish
 from .importers.pi import Pi
 
-SOURCES = {'activitywatch': ActivityWatch, 'claude': Claude, 'pi': Pi}
+SOURCES = {'activitywatch': ActivityWatch, 'claude': Claude, 'fish': Fish, 'pi': Pi}
 
 
 def xdg(name: str, default: str) -> Path:
