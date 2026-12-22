@@ -104,8 +104,8 @@ input[type=color] { width: 2.6rem; padding: .2rem; }
 .nav-item:hover { background: var(--bg-3); text-decoration: none; }
 .nav-item[aria-current] { background: var(--primary); color: var(--bg); }
 .nav-item .count { margin-left: auto; padding: 0 7px; border-radius: 99px; background: var(--warn-bg); color: var(--warn); font-size: 12px; }
-.nav-projects { display: grid; gap: 2px; }
-.nav-projects h2 { margin: 16px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-2); }
+.nav-group { display: grid; gap: 2px; }
+.nav-group h2 { margin: 16px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-2); }
 .nav-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .nav-item .sum { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .nav-item[aria-current] :is(.sum, .muted) { color: inherit; }
@@ -301,7 +301,7 @@ dialog::backdrop { background: rgb(15 21 42 / 35%); }
   .brand { display: none; }
   #navigation { flex-direction: row; overflow-x: auto; }
   .nav-item { white-space: nowrap; }
-  .nav-projects, .nav-add { display: none; }
+  .nav-group, .nav-add { display: none; }
   main { padding: 1rem 1rem 5rem; }
 }
 @media (max-width: 700px) {
