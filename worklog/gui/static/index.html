@@ -16,9 +16,12 @@
       <span>Worklog <small>Reporting workspace</small></span>
     </a>
     <section class="project-menu" aria-labelledby="project-menu-title">
-      <h2 class="nav-label" id="project-menu-title">Projects</h2>
+      <div class="project-heading">
+        <h2 class="nav-label" id="project-menu-title">Projects</h2>
+        <button type="button" class="small project-action" id="new-project" disabled>+ New</button>
+      </div>
       <button type="button" class="project-link" id="all-projects" aria-pressed="true">All projects</button>
-      <div class="project-links" id="project-links"><p>Loading projects…</p></div>
+      <div class="project-links" id="project-links"></div>
     </section>
     <nav id="navigation" aria-label="Workspace">
       <p class="nav-label">Reports</p>
@@ -62,6 +65,14 @@
       <div id="content" aria-busy="true"><div class="empty">Loading activity…</div></div>
     </div>
   </main>
+  <dialog id="project-chooser" aria-labelledby="project-chooser-title">
+    <div class="dialog-header"><h2 id="project-chooser-title">Add a project</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close project chooser">×</button></form></div>
+    <div class="dialog-content">
+      <label class="field"><span>Search detected projects</span><input id="project-search" type="search" autocomplete="off" autofocus></label>
+      <p class="editor-error" id="project-chooser-error" role="alert" hidden></p>
+      <div id="project-choices" class="project-choices"></div>
+    </div>
+  </dialog>
   <dialog id="inspector" aria-labelledby="inspector-title" class="inspector">
     <div class="dialog-header"><div><p class="eyebrow">Session detail</p><h2 id="inspector-title">Evidence inspector</h2></div><form method="dialog"><button type="submit" class="icon-button" aria-label="Close evidence inspector">×</button></form></div>
     <div id="inspector-content" class="dialog-content"></div>

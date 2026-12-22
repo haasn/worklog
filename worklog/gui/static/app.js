@@ -23,9 +23,17 @@ const content = byId('content');
 const inspector = byId('inspector');
 const groups = byId('groups');
 const filterPopover = byId('filters');
+const newProject = byId('new-project');
+const projectChooser = byId('project-chooser');
+const projectSearch = byId('project-search');
+const projectChoices = byId('project-choices');
+const chooserError = byId('project-chooser-error');
+const allProjects = byId('all-projects');
+const projectLinks = byId('project-links');
 const catalog = selectorCatalog();
 const dataFilters = new Map();
-let projects = [];
+let detectedProjects = [];
+let changingProjects = false;
 let scope;
 let requestedScope;
 let filterAttempt = 0;
@@ -83,11 +91,15 @@ function updateControlCounts() {
 }
 
 function draftScope() {
-  return projectScope(projectFilter.text(), projectFilter.literal(), projects);
+  return projectScope(projectFilter.text(), projectFilter.literal(), detectedProjects);
+}
+
+async function detectProjects() {
+  detectedProjects = (await catalog.get()).project;
 }
 
 async function draftSelectors() {
-  await catalog.get();
+  await detectProjects();
   return catalog.scoped(draftScope());
 }
 
@@ -107,24 +119,82 @@ function applyProject(project) {
   else query.delete('project');
   if (state && nextScope && !tasksInScope(state.records.tasks, nextScope).some(task => task.id === query.get('task'))) query.delete('task');
   if (!query.has('task')) fields.task.value = '';
-  load(query, nextScope);
+  return load(query, nextScope);
 }
 
-async function loadProjects() {
-  const list = byId('project-links');
+function renderProjectLinks(projects) {
+  const previous = state?.records.projects;
+  if (previous?.length === projects.length && projects.every((row, i) => row.revision === previous[i].revision)) return;
+  const sorted = [...projects].sort((a, b) => a.name.localeCompare(b.name));
+  projectLinks.replaceChildren(...sorted.map(({name, id, revision}) => el('div', {class: 'project-row'},
+    el('button', {class: 'project-link', type: 'button', 'data-project': name, title: name,
+      onclick: () => applyProject(name)}, name),
+    el('button', {class: 'small project-action', type: 'button', title: 'Remove from sidebar',
+      'aria-label': `Remove ${name} from sidebar`, onclick: () => changeProject({id, revision, deleted: true}, name)}, '×'))));
+}
+
+function renderProjectChoices() {
+  const selected = new Set(state.records.projects.map(row => row.name));
+  const search = projectSearch.value.trim().toLowerCase();
+  const matches = detectedProjects.filter(name => !selected.has(name) && name.toLowerCase().includes(search));
+  const buttons = matches.slice(0, 100).map(name => el('button', {type: 'button',
+    onclick: () => changeProject({name}, name)}, name));
+  projectChoices.replaceChildren(...buttons, ...(!matches.length || matches.length > buttons.length ? [el('p', {role: 'status'},
+    matches.length ? 'Type to narrow the choices.' : search ? 'No matching projects to add.' : 'No detected projects to add.')] : []));
+}
+
+function showChooserError(message) {
+  chooserError.textContent = message;
+  chooserError.hidden = !message;
+}
+
+async function openProjectChooser() {
+  if (changingProjects) return;
+  projectSearch.value = '';
+  projectSearch.disabled = true;
+  showChooserError('');
+  projectChoices.replaceChildren(el('p', {role: 'status'}, 'Loading detected projects…'));
+  projectChooser.showModal();
   try {
-    projects = (await catalog.get()).project;
-    list.replaceChildren(...(projects.length ? projects.map(project => el('button', {class: 'project-link', type: 'button',
-      'data-project': project, title: project, onclick: () => applyProject(project)}, project)) : [el('p', null, 'No observed projects')]));
-    markProjects();
-  } catch {
-    list.replaceChildren(el('button', {class: 'project-link', type: 'button', onclick: loadProjects}, 'Retry loading projects'));
+    await detectProjects();
+    renderProjectChoices();
+    projectSearch.disabled = false;
+    if (projectChooser.open) projectSearch.focus();
+  } catch (error) {
+    projectChoices.replaceChildren();
+    showChooserError(error.message);
+  }
+}
+
+async function changeProject(body, name) {
+  if (changingProjects) return;
+  changingProjects = true;
+  projectChoices.inert = true;
+  showChooserError('');
+  try {
+    await api('/api/projects', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    if (!body.deleted) {
+      projectChooser.close();
+      await applyProject(name);
+    } else if (name === scope?.exact || name === requestedScope?.exact) {
+      allProjects.focus();
+      await applyProject();
+    } else {
+      newProject.focus();
+      await load(pending ? lastRequestedQuery : activeQuery, pending ? requestedScope : scope);
+    }
+  } catch (error) {
+    if (projectChooser.open) showChooserError(error.message);
+    else showError(error.message);
+  } finally {
+    projectChoices.inert = false;
+    changingProjects = false;
   }
 }
 
 function markProjects() {
-  byId('all-projects').setAttribute('aria-pressed', String(!scope));
-  for (const button of byId('project-links').querySelectorAll('[data-project]')) {
+  allProjects.setAttribute('aria-pressed', String(!scope));
+  for (const button of projectLinks.querySelectorAll('[data-project]')) {
     button.setAttribute('aria-pressed', String(button.dataset.project === scope?.exact));
   }
 }
@@ -245,6 +315,8 @@ async function load(query, nextScope = scope) {
       if (result.summary.period.start) fields.month.value = result.summary.period.start.slice(0, 7);
       activeQuery.set('date', fields.month.value);
     }
+    renderProjectLinks(result.records.projects);
+    newProject.disabled = false;
     state = result;
     scope = nextScope;
     drill = undefined;
@@ -288,12 +360,15 @@ addDataFilter.addEventListener('click', () => {
   byId('data-filters').append(row);
   key.input.focus();
 });
-byId('all-projects').addEventListener('click', () => applyProject());
+allProjects.addEventListener('click', () => applyProject());
 byId('clear-project').addEventListener('click', () => {
   applyProject();
-  byId('all-projects').focus();
+  allProjects.focus();
 });
-loadProjects();
+newProject.addEventListener('click', openProjectChooser);
+projectSearch.addEventListener('input', renderProjectChoices);
+projectChooser.addEventListener('cancel', event => { if (changingProjects) event.preventDefault(); });
+projectChooser.querySelector('form').addEventListener('submit', event => { if (changingProjects) event.preventDefault(); });
 seedDates();
 controls.addEventListener('change', event => {
   if (event.target === fields.period) updatePeriod();
@@ -302,7 +377,7 @@ controls.addEventListener('submit', async event => {
   event.preventDefault();
   const attempt = ++filterAttempt;
   if (projectFilter.text() && projectFilter.literal() === undefined) {
-    await catalog.get().then(values => { projects = values.project; }, () => {});
+    await detectProjects().catch(() => {});
     if (attempt !== filterAttempt) return;
   }
   let query;
