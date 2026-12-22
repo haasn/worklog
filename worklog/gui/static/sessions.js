@@ -349,6 +349,7 @@ function sessionPanel(session, siblings) {
       ['session', {op: 'merge', ids: [session.id, other.id]}])}, `${label} ${sessionTimes(other, timezone())}`);
   const excluded = session.status === 'excluded';
   const track = el('div');
+  const prompts = el('div');
   const attributes = el('div');
   const entries = el('div', {class: 'entries'}, el('p', {class: 'hint'}, 'Loading…'));
   node.append(track, el('div', {class: 'session-tools'}, times,
@@ -357,9 +358,10 @@ function sessionPanel(session, siblings) {
     merge(siblings[index - 1], '↑ Merge with'), merge(siblings[index + 1], '↓ Merge with'),
     !point && el('button', {type: 'button', 'data-focus': 'exclude', onclick: () => change(session, excluded ? 'Included the session' : 'Excluded the session',
       ['session', {op: 'exclude', ids: [session.id], excluded: !excluded}])}, excluded ? 'Include' : 'Exclude'),
-    session.edited && el('button', {type: 'button', onclick: () => reset(session)}, 'Back to automatic')), attributes, entries);
+    session.edited && el('button', {type: 'button', onclick: () => reset(session)}, 'Back to automatic')), prompts, attributes, entries);
   detail(session).then(result => {
     if (!point) track.replaceChildren(editTrack(session, result.spans));
+    if (session.projects.some(row => row.id)) prompts.replaceChildren(promptList(result.entries));
     attributes.replaceChildren(attributeList(result.entries));
     entries.replaceChildren(entryList(session, result.entries));
   }, error => entries.replaceChildren(el('p', {class: 'hint'}, error.message)));
@@ -371,6 +373,22 @@ const shownFields = ['data.title_matches', 'data.program', 'data.args', 'data.co
 // Different for each entry, so there is no use in a summary.
 const prose = ['data.args', 'data.text', 'data.subject', 'data.item_title'];
 const shorten = text => text.length > 200 ? `${text.slice(0, 200)}…` : text;
+
+/** What agents were asked during a session, in full. */
+function promptList(entries) {
+  const rows = [];
+  for (const entry of entries) {
+    if (!['agent.prompt', 'agent.command'].includes(entry.type)) continue;
+    const value = name => entry.attributes.find(([field]) => field === name)?.[1];
+    const text = value('data.text')?.trim();
+    // Commands such as `/clear` say nothing about the work without arguments.
+    if (!text || (entry.type === 'agent.command' && !/\s/.test(text))) continue;
+    const owner = entry.projects.length === 1 ? project(entry.projects[0]) : null;
+    rows.push(el('li', {title: value('data.cwd')},
+      el('span', {class: 'prompt-time'}, timeLabel(entry.start, timezone()), owner && dot(owner.color)), el('p', null, text)));
+  }
+  return rows.length ? el('ol', {class: 'prompts', 'aria-label': 'Prompts'}, rows) : '';
+}
 
 /** Everything recorded during a session, and how often. */
 function attributeList(entries) {
