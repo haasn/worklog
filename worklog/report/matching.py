@@ -9,12 +9,15 @@ from pathlib import PurePosixPath
 from typing import NamedTuple
 
 from ..model import Event
+from .patterns import TITLE
 from .projects import SELECTORS, _data_values, git_projects, resolve_project, scalar_values, selector_path, selector_value
 
 Attribute = tuple[str, str]
 _PATHS = {key: selector_path(key) for key in SELECTORS if key != 'project'}
 _DIRECTORIES = ('data.cwd', 'data.directory')
 _HOME = re.compile(r'/(?:(?:home|Users)/[^/]+|root)(?=/|$)')
+_ZED = re.compile(r'(.+) — (.+)')
+_KONSOLE = re.compile(r'(.+) : (\S+) — Konsole')
 SECOND = 10**6
 
 
@@ -28,6 +31,8 @@ class Entry(NamedTuple):
     start: int
     end: int
     attributes: tuple[Attribute, ...]
+    # Attributes to match but never show, such as full window titles.
+    hidden: tuple[Attribute, ...] = ()
 
     @property
     def ref(self) -> tuple[str, str]:
@@ -42,6 +47,28 @@ class Owners(NamedTuple):
 
 def home_relative(path: str) -> str:
     return f'~{path[match.end():]}' if (match := _HOME.match(path)) else path
+
+
+def _from_title(app: str, title: str) -> dict[str, object]:
+    """Find what an editor or terminal shows in its title."""
+    if app.startswith('dev.zed.Zed') and (match := _ZED.fullmatch(title)):
+        directory, file = match.groups()
+        return {'file': file} if directory == file else {'directory': directory, 'file': file}
+    if app == 'org.kde.konsole' and (match := _KONSOLE.fullmatch(title)):
+        return dict(zip(('directory', 'program'), match.groups()))
+    return {}
+
+
+def _expand(event: Event) -> tuple[Event, tuple[Attribute, ...]]:
+    """Derive more attributes, and separate those to hide."""
+    data = event.get('data', {})
+    title = data.get('title')
+    if event['source'] == 'activitywatch' and isinstance(title, str):
+        rest = {key: value for key, value in data.items() if key != 'title'}
+        return {**event, 'data': rest | _from_title(str(data.get('app', '')), title)}, ((TITLE, title),)
+    if event['source'] == 'fish' and 'program' in data:
+        return event, (('data.command', ' '.join(str(data[key]) for key in ('program', 'args') if key in data)),)
+    return event, ()
 
 
 def _attributes(event: Event, project: str | None) -> Iterator[Attribute]:
@@ -63,11 +90,12 @@ def entries(events: Iterable[Event], known: set[str] | None = None) -> list[Entr
         events = list(events)
         known = git_projects(events)
     result = []
-    for event in events:
+    for original in events:
+        event, hidden = _expand(original)
         start = microseconds(event['ts'])
         project = resolve_project(event, known)
         result.append(Entry(event, start, start + round(event.get('duration', 0) * SECOND),
-                            tuple(_attributes(event, project))))
+                            tuple(_attributes(event, project)), hidden))
     return sorted(result, key=lambda entry: (entry.start, entry.ref))
 
 

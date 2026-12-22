@@ -45,3 +45,15 @@ class MatchingTest(unittest.TestCase):
                  record('orphan', ('source', 'pi'), projects=['deleted'])]
         self.assertEqual(self.classify(event('e', project='y'), projects, tasks)[1], {'linked', 'free'})
         self.assertEqual(self.classify(event('e', project='z'), projects, tasks)[1], {'free'})
+
+    def test_window_titles_are_hidden(self):
+        for app, title, derived in (
+                ('dev.zed.Zed', 'demo — a.c', {'data.directory': 'demo', 'data.file': 'a.c', 'project': 'demo'}),
+                ('dev.zed.Zed', 'a.c — a.c', {'data.file': 'a.c'}),
+                ('org.kde.konsole', 'demo : git — Konsole', {'data.directory': 'demo', 'data.program': 'git', 'project': 'demo'}),
+                ('firefox', 'demo — a.c', {})):
+            with self.subTest(app=app, title=title):
+                item, = entries([event('e', source='activitywatch', data={'app': app, 'title': title})], {'demo'})
+                self.assertEqual(dict(item.attributes), derived | {
+                    'data.app': app, 'machine': 'desktop', 'source': 'activitywatch', 'type': 'agent.prompt'})
+                self.assertNotIn('title', item.event['data'])
