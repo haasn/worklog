@@ -1,6 +1,6 @@
 # worklog
 
-Collect activity from existing tools in a local, append-only journal. Read raw observations from Python, `jq`, or the CLI, or review estimated work sessions in the reporting dashboard. No always-running server or database.
+Collect activity from existing tools in a local, append-only journal. Read raw observations from Python, `jq`, or the CLI, or review estimated work sessions in the reporting dashboard. No database, and no always-running server unless you want the dashboard in the background.
 
 Requires Python 3.11+ on Linux. Run `python3 -m worklog --help` from the checkout, or install the package for the `worklog` command. There are no third-party runtime dependencies.
 
@@ -12,9 +12,9 @@ cd ~/dev/worklog
 ./install.sh
 ```
 
-Run as your own user. The Bash installer writes `~/bin/worklog` and two systemd user units without root or pip. Add `~/bin` to `PATH` if necessary (`fish_add_path ~/bin` in fish). Keep the checkout in place: the launcher uses it directly, so `git pull --ff-only` updates the code. Rerun the installer if you move the checkout or change the units. `--force` permits replacing an existing launcher or modified units, not your configuration.
+Run as your own user. The Bash installer writes `~/bin/worklog` and three systemd user units without root or pip. Add `~/bin` to `PATH` if necessary (`fish_add_path ~/bin` in fish). Keep the checkout in place: the launcher uses it directly, so `git pull --ff-only` updates the code. A dashboard running in the background needs a restart afterwards. Rerun the installer if you move the checkout or change the units. `--force` permits replacing an existing launcher or modified units, not your configuration.
 
-On first setup, the installer offers sources detected at their default paths or by the presence of an ActivityWatch server executable. It preserves an existing `config.toml`. All prompts default to no; noninteractive installs don't enable sources or start a timer.
+On first setup, the installer offers sources detected at their default paths or by the presence of an ActivityWatch server executable. It preserves an existing `config.toml`. All prompts default to no; noninteractive installs don't enable sources or start any unit.
 
 **Before starting the timer on another machine**, check that its hostname is unique and set up synchronization of `activity/` (see [Storage](#storage)). To reuse settings, copy `config.toml` before installation and disable sources not available locally. Never copy checkpoints between machines.
 
@@ -76,6 +76,15 @@ Use `--source`, `--type`, `--machine`, `--project`, `--branch`, `--device`, `--c
 ## Reporting dashboard
 
 Run `worklog gui` to open the dashboard. It prints a loopback URL and opens it in your browser. Use `--no-browser` to open the URL yourself, `--port PORT` to choose a port, and Ctrl+C to stop the server. Reports read existing journal data; they do not run importers or rewrite observations.
+
+To keep it running at <http://127.0.0.1:8766/>, enable the user service, and restart it after updating the code:
+
+```sh
+systemctl --user enable --now worklog-gui.service
+systemctl --user restart worklog-gui.service
+```
+
+The dashboard has no login: any local user who can reach the port can read and edit your reports.
 
 - **Projects** claim activity by regular expressions on its attributes, such as a branch, directory, command or window title. Any one match is enough. They are saved in `config.toml`; see [Projects](#projects). With no projects yet, the dashboard suggests some from recent activity.
 - **Tasks** are labels for sessions. Click a session's label to choose or create one, then optionally which of the session's attributes should detect that task from now on. A branch is usually the best one; the tasks page lists those without a task.

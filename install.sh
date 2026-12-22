@@ -39,7 +39,7 @@ if ! $force; then
         echo "Refusing to overwrite $launcher (use --force to replace it)" >&2
         exit 1
     fi
-    for file in systemd/worklog-import.{service,timer}; do
+    for file in systemd/worklog-*; do
         dest=$units/${file##*/}
         if [[ -L $dest ]] || { [[ -e $dest ]] && ! cmp -s "$file" "$dest"; }; then
             echo "Refusing to overwrite $dest (use --force to replace it)" >&2
@@ -48,7 +48,7 @@ if ! $force; then
     done
 fi
 mv -fT "$tmp" "$launcher"
-install -m 644 systemd/worklog-import.{service,timer} "$units/"
+install -m 644 systemd/worklog-* "$units/"
 echo "Installed $launcher and user units in $units"
 if [[ :$PATH: != *":$HOME/bin:"* ]]; then
     echo 'Add ~/bin to PATH to run worklog by name.'
@@ -98,7 +98,20 @@ echo "$sources"
 
 if ! command -v systemctl >/dev/null || ! systemctl --user daemon-reload; then
     echo 'No systemd user manager available. Run worklog import manually or with a scheduler.'
-elif systemctl --user is-active --quiet worklog-import.timer; then
+    exit
+fi
+
+if systemctl --user is-active --quiet worklog-gui.service; then
+    systemctl --user restart worklog-gui.service
+    echo 'Restarted the dashboard on http://127.0.0.1:8766/'
+elif ask 'Run the dashboard in the background and enable at login?'; then
+    systemctl --user enable --now worklog-gui.service
+    echo 'Dashboard: http://127.0.0.1:8766/'
+else
+    echo 'Start the dashboard later with: systemctl --user enable --now worklog-gui.service'
+fi
+
+if systemctl --user is-active --quiet worklog-import.timer; then
     echo 'The worklog timer is already active.'
 elif [[ $sources != *': automatic'* ]]; then
     echo 'Select a source first with worklog config SOURCE enabled=true.'
