@@ -11,10 +11,10 @@ from . import Batch, Cursor
 from .agents import observation, records, timestamp
 
 
-def is_command(content) -> bool:
+def message_text(content) -> str:
     if isinstance(content, list):
         content = next((part['text'] for part in content if part.get('type') == 'text'), '')
-    return isinstance(content, str) and content.lstrip().startswith(('/', '!'))
+    return content if isinstance(content, str) else ''
 
 
 def submission(machine: str, header: dict, row: dict, fork: datetime | None) -> Event | None:
@@ -26,12 +26,18 @@ def submission(machine: str, header: dict, row: dict, fork: datetime | None) -> 
     if fork and datetime.fromisoformat(row['timestamp']) < fork:
         return None
     ts = timestamp(message['timestamp']) if 'timestamp' in message else row['timestamp']
-    command = message['role'] == 'bashExecution' or is_command(message.get('content'))
-    return observation(machine, 'pi', f"{header['id']}:{row['id']}", ts, header.get('cwd'), command)
+    if message['role'] == 'bashExecution':
+        text = f"!{message.get('command', '')}"
+    else:
+        text = message_text(message.get('content'))
+    command = text.lstrip().startswith(('/', '!'))
+    return observation(machine, 'pi', f"{header['id']}:{row['id']}", ts, header.get('cwd'), command, text)
 
 
 @dataclass
 class Pi:
+    revision = 2
+
     path: str | None = None
 
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
