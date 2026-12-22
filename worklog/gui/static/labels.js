@@ -3,7 +3,7 @@ import {el} from './dom.js';
 import {fieldName, nextColor, patternName, pickAttribute, pickValue} from './fields.js';
 import {addRegex, addValue, listPatterns, patternKey, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
-import {edit, project, state, timezone} from './state.js';
+import {edit, keepFilter, project, state, timezone} from './state.js';
 import {timeLabel} from './time.js';
 
 const projectIds = () => state.report.projects.map(row => row.id);
@@ -151,8 +151,9 @@ export function editLabel(kind, record = {}) {
     problem.hidden = false;
   }
 
-  async function save(...steps) {
+  async function save(steps, deleted = false) {
     submit.disabled = true;
+    if (record.id) keepFilter(noun, record.id, deleted);
     try {
       await edit(...steps);
       dialog.close();
@@ -172,7 +173,7 @@ export function editLabel(kind, record = {}) {
     for (const [id, winner] of winners) {
       steps.push(['prefer', winner === 'this' ? {project_id: own, over: [id]} : {project_id: id, over: [own]}]);
     }
-    save(`${record.id ? 'Saved' : 'Created'} ${draft.name}`, ...steps);
+    save([`${record.id ? 'Saved' : 'Created'} ${draft.name}`, ...steps]);
   }},
   el('div', {class: 'editor-name'}, color, name),
   kind === 'tasks' && el('section', null, el('h3', null, 'Projects'), linked, el('p', {class: 'hint'}, 'If any are set, the task only matches within them.')),
@@ -181,7 +182,7 @@ export function editLabel(kind, record = {}) {
     el('div', {class: 'pattern-form'}, key, regex, el('button', {type: 'button', onclick: addTyped}, 'Add'), keys),
     el('p', {class: 'hint'}, 'Upper and lower case are the same. Leave the attribute empty to search all of them.'), matches), suggestions, problem,
   el('div', {class: 'editor-actions'},
-    record.id && el('button', {type: 'button', class: 'danger', onclick: () => save(`Deleted ${record.name}`, kind === 'projects' ? saveProjects({id: record.id, record}) : ['tasks', {id: record.id, revision: record.revision, deleted: true}])}, 'Delete'),
+    record.id && el('button', {type: 'button', class: 'danger', onclick: () => save([`Deleted ${record.name}`, kind === 'projects' ? saveProjects({id: record.id, record}) : ['tasks', {id: record.id, revision: record.revision, deleted: true}]], true)}, 'Delete'),
     record.id && el('label', {class: 'check'}, el('input', {type: 'checkbox', checked: draft.archived, onchange: event => { draft.archived = event.target.checked; }}), 'Archived'),
     el('span', {class: 'spacer'}),
     el('button', {type: 'button', onclick: () => dialog.close()}, 'Cancel'), submit));

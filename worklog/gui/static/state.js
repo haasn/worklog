@@ -79,6 +79,14 @@ export function refresh() {
   if (!request && Date.now() - loadedAt > 60_000) load();
 }
 
+/** Filter by the ID of a record which is about to change, or no longer if it is about to be deleted. */
+export function keepFilter(kind, id, deleted) {
+  const params = query();
+  const find = {project, task}[kind];
+  if (!params.has(kind) || find(params.get(kind))?.id !== id) return;
+  history.replaceState(null, '', href({[kind]: deleted ? null : id}));
+}
+
 export function dismiss() {
   toast = null;
   update();
