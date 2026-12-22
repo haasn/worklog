@@ -19,8 +19,9 @@ class ReportStoreTest(unittest.TestCase):
         self.reporting = activity.parent / 'reporting'
 
     def test_round_trip_in_resolved_activity_sibling(self):
-        self.assertEqual(load_records(self.root), {'tasks': [], 'rules': [], 'decisions': []})
+        self.assertEqual(load_records(self.root), {'projects': [], 'tasks': [], 'rules': [], 'decisions': []})
         self.assertFalse(self.reporting.exists())
+        project = save_record(self.root, 'projects', {'name': 'work[1]'})
         task = save_record(self.root, 'tasks', {'name': 'Maintenance', 'color': '#a0B1c2', 'project': 'work[1]'})
         self.assertEqual(task['project'], 'work[1]')
         rule = save_record(self.root, 'rules', {
@@ -32,8 +33,9 @@ class ReportStoreTest(unittest.TestCase):
             'refs': [['git', 'event/1']], 'action': 'split', 'task_id': task['id'],
         })
         self.assertEqual(decision['start'], '2025-01-01T10:00:00.000000Z')
-        self.assertEqual(load_records(self.root), {'tasks': [task], 'rules': [rule], 'decisions': [decision]})
-        for kind, record in zip(('tasks', 'rules', 'decisions'), (task, rule, decision)):
+        self.assertEqual(load_records(self.root), {'projects': [project], 'tasks': [task],
+                                                  'rules': [rule], 'decisions': [decision]})
+        for kind, record in zip(('projects', 'tasks', 'rules', 'decisions'), (project, task, rule, decision)):
             self.assertRegex(record['id'], r'^[0-9a-f]{32}$')
             path = self.reporting / kind / f'{record["id"]}.json'
             self.assertEqual(json.loads(path.read_bytes()), record)

@@ -15,6 +15,7 @@ from ..config import xdg
 from ..journal import events
 from ..model import Event
 from . import engine, settings, store, summary
+from .projects import discover_selectors, git_projects, resolve_project
 
 
 class State(engine.Report):
@@ -163,12 +164,25 @@ class ReportService:
             return summary.summarize(*self._read(query))
 
     def selectors(self, project: str | None = None) -> dict[str, list[str]]:
-        from .projects import discover_selectors
-
         with self._lock:
             root = xdg('XDG_DATA_HOME', '.local/share')
             snapshot = self._snapshot(root)
             return discover_selectors(snapshot.observations, project)
+
+    def change_project(self, body: dict) -> dict:
+        root = xdg('XDG_DATA_HOME', '.local/share')
+        if body.keys() == {'name'}:
+            name = store.validate_record('projects', body)['name']
+            with self._lock:
+                observations = self._snapshot(root).observations
+                known = git_projects(observations)
+                if not any((project := resolve_project(event, known)) is not None and project.name == name
+                           for event in observations):
+                    raise ValueError('choose an observed project name')
+        elif body.keys() != {'id', 'revision', 'deleted'} or body['deleted'] is not True:
+            raise ValueError('expected a project name or a sidebar removal with its current revision')
+        with self._write_lock:
+            return store.save_record(root, 'projects', body)
 
     def change_policy(self, policy: dict, expected: dict, *, preview: Mapping[str, str] | None = None) -> dict:
         policy = settings.validate_policy(policy)

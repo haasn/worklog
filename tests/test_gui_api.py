@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from worklog.gui.server import GuiServer
 from worklog.journal import Journal
+from worklog.report import engine
 
 
 class GuiApiTest(unittest.TestCase):
@@ -101,6 +102,37 @@ class GuiApiTest(unittest.TestCase):
         self.assertEqual(glob, dict.fromkeys(('branch', 'repository', 'machine', 'source', 'type'), [])
                          | {'project': full['project']})
         self.assertFalse((self.root / 'reporting').exists())
+
+    def test_curating_projects_does_not_change_selectors_or_accounting(self):
+        Journal(self.activity, 'one').append([
+            {'v': 1, 'source': 'pi', 'id': 'literal', 'machine': 'one', 'type': 'agent.prompt',
+             'ts': '2025-02-01T04:05:00Z', 'data': {'cwd': '/home/user/dev/example[1]'}},
+        ])
+        task = self.request('tasks', {'name': 'Maintenance', 'project': 'example[1]'})
+        rule = self.request('rules', {'task_id': task['id'], 'match': {'source': 'pi'}})
+        query = 'state?date=all'
+        self.assertIn('observed project', self.request('projects', {'name': 'example*'}, status=400)['error'])
+        with patch.object(engine, 'build', wraps=engine.build) as build:
+            initial = self.request(query)
+            self.assertEqual(initial['records']['projects'], [])
+            body = {'name': 'example[1]'}
+            selected = self.request('projects', body)
+            self.assertIn('already', self.request('projects', body, status=400)['error'])
+            self.assertEqual(self.request(query)['records']['projects'], [selected])
+            literal = self.request(f'{query}&project=example%5B%5B%5D1%5D')
+            session, = literal['sessions']
+            self.assertEqual(session['task_id'], task['id'])
+            removal = {'id': selected['id'], 'revision': selected['revision'], 'deleted': True}
+            removed = self.request('projects', removal)
+            self.assertNotEqual(removed['revision'], selected['revision'])
+            self.assertEqual(self.request(query), initial)
+            self.assertEqual(initial['records']['rules'], [rule])
+            self.assertEqual(self.request('selectors')['values']['project'], ['example', 'example[1]', 'other'])
+            restored = self.request('projects', body)
+            self.assertEqual(restored['id'], selected['id'])
+            self.assertIn('has changed', self.request('projects', removal, status=400)['error'])
+            self.assertEqual(self.request(query)['records']['projects'], [restored])
+            self.assertEqual(build.call_count, 1)
 
     def test_cli_and_http_export_the_same_summary(self):
         expected = self.request('state?after=2025-02-01&before=2025-02-02&group_by=day,source&project=ex*')
