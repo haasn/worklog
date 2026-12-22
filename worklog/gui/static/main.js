@@ -2,7 +2,7 @@ import {downloadSummary} from './api.js';
 import {chart} from './chart.js';
 import {shade} from './colors.js';
 import {el} from './dom.js';
-import {fieldName, pickAttribute} from './fields.js';
+import {fieldName, pickAttribute, pickValue} from './fields.js';
 import {editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, popoverOpen} from './picker.js';
@@ -12,7 +12,7 @@ import {currentToast, dismiss, edit, link, load, navigate, onChange, page, proje
 import {formatDate, hours} from './time.js';
 
 const pages = {report: 'Report', review: 'Review', projects: 'Projects', tasks: 'Tasks', settings: 'Settings'};
-const groupings = {project: 'Project', task: 'Task', day: 'Day', month: 'Month', year: 'Year', source: 'Source', machine: 'Machine', repository: 'Repository'};
+const groupings = {project: 'Project', task: 'Task', day: 'Day', month: 'Month', year: 'Year', source: 'Source', machine: 'Machine', repository: 'Repository', branch: 'Branch'};
 const kept = ['date', 'after', 'before', 'group_by'];
 const reserved = [...kept, 'project', 'task'];
 const byId = id => document.getElementById(id);
@@ -50,12 +50,15 @@ function filterBar() {
       chip(key, [el('span', {class: 'muted'}, fieldName(key)), ` ${value}`], `${fieldName(key)} ${value}`)),
     el('button', {type: 'button', class: 'label empty-label', 'data-focus': 'filter', 'aria-haspopup': 'listbox', onclick: event => {
       const anchor = event.currentTarget;
+      const projects = project(owner)?.id ?? '';
+      const onpick = (field, value) => navigate({[field]: value});
       pickAttribute(anchor, {
         // A project by its detected name is not what the `project` filter means.
-        exclude: ['project'], projects: project(owner)?.id ?? '', placeholder: 'Filter by…',
+        exclude: ['project', 'branch'], projects, placeholder: 'Filter by…',
         extra: [{label: 'Project', pick: () => choose(anchor, 'project', 'Outside your projects')},
-          {label: 'Task', pick: () => choose(anchor, 'task', 'No task')}],
-        onpick: (field, value) => navigate({[field]: value}),
+          {label: 'Task', pick: () => choose(anchor, 'task', 'No task')},
+          {label: 'Branch', pick: () => pickValue(anchor, {field: 'branch', projects, onpick})}],
+        onpick,
       });
     }}, '+ Filter'),
     active.length > 0 && el('button', {type: 'button', class: 'quiet', onclick: () => navigate(Object.fromEntries(active.map(key => [key, null])))}, 'Clear'));
