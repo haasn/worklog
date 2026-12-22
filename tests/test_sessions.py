@@ -154,6 +154,12 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(self.parts(events, edit(0, 60, task_id='B')), [('a', 'B', 60), ('c', 'B', 60)])
         self.assertEqual(self.parts(events, edit(0, 60, task_id=None)), [('a', 60), ('c', 60)])
         self.assertEqual(self.parts([], edit(0, 30, task_id='A')), [('a', 'A', 30)])
+        for tasks, expected in (({'c': 'B'}, [('a', 'A', 60), ('c', 'B', 60)]), ({'a': None}, [('a', 60), ('c', 60)]),
+                                ({'a': 'gone'}, [('a', 'A', 60), ('c', 60)])):
+            with self.subTest(tasks=tasks):
+                self.assertEqual(self.parts(events, edit(0, 60, tasks=tasks)), expected)
+        self.assertEqual(self.parts(events, edit(0, 60, task_id='A', tasks={'c': 'B'})),
+                         [('a', 'A', 60), ('c', 'B', 60)])
 
     def test_edited_sessions_replace_what_they_cover(self):
         events = points(0, 60, 'a')

@@ -17,6 +17,7 @@ _FORGES = {'github', 'gitlab', 'forgejo'}
 _PRESENCE = {'desktop.idle', 'desktop.active'}
 # Stands in for a project where several match.
 SEVERAL = 'several'
+NONE = 'none'
 
 # The tasks detected in a run: none within a project (empty), or activity
 # outside any project (None).
@@ -321,7 +322,8 @@ def _unclaimed(session: Session) -> bool:
     """Whether a session is outside every project and task. An edited one can contain a little of them."""
     if session.record is None:
         return session.key is None
-    if session.record.get('task_id') is not None or 'task_id' not in session.record and session.key:
+    if (session.record.get('task_id') is not None or any(session.record.get('tasks', {}).values())
+            or 'task_id' not in session.record and session.key):
         return False
     owned = sum(max(min(span.end, session.end) - max(span.start, session.start), 0)
                 for span in session.spans if span.projects)
@@ -330,13 +332,17 @@ def _unclaimed(session: Session) -> bool:
 
 def _choice(record: dict, projects: set[str | None], links: dict[str, set[str]]) -> dict[str | None, frozenset[str]]:
     """Return the tasks chosen by hand for some of the projects in a session."""
-    if 'task_id' not in record:
-        return {}
-    task = record['task_id']
-    if task is None:
-        return dict.fromkeys(projects, frozenset())
-    # If the task does not belong to anything in the session, all of it was meant.
-    return dict.fromkeys(projects & links[task] or projects, frozenset((task,)))
+    result: dict[str | None, frozenset[str]] = {}
+    if 'task_id' in record:
+        task = record['task_id']
+        if task is None:
+            result = dict.fromkeys(projects, frozenset())
+        else:
+            # If the task does not belong to anything in the session, all of it was meant.
+            result = dict.fromkeys(projects & links[task] or projects, frozenset((task,)))
+    # A project whose task was deleted falls back to detection.
+    return result | {None if project == NONE else project: frozenset() if task is None else frozenset((task,))
+                     for project, task in record.get('tasks', {}).items() if task is None or task in links}
 
 
 def _clear(works: set[tuple[str | None, frozenset[str]]]) -> set[tuple[str | None, frozenset[str]]]:

@@ -12,12 +12,11 @@ from ..model import Event
 from .matching import SECOND, Entry, Matcher, Owners
 from .periods import _CALENDAR, _calendar_slices, _midnight, _next_date, _parse_date
 from .projects import SELECTORS, selector_path, selector_value
-from .sessions import SEVERAL, Part, Session
+from .sessions import NONE, SEVERAL, Part, Session
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _RAW = ('source', 'machine', 'repository', 'branch')
 GROUPS = (*_CALENDAR, 'project', 'task', *_RAW)
-NONE = 'none'
 _HINTS = ('project', 'data.repository', 'data.title_matches', 'data.app')
 
 
