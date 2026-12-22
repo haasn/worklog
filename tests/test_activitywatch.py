@@ -1,0 +1,96 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from worklog.config import Config
+from worklog.importers import activitywatch as aw
+from worklog.journal import Journal, events
+from worklog.runner import run
+
+
+def row(number, second, **data):
+    return dict(id=number, timestamp=f'2026-03-01T10:00:{second:02d}.123456789Z',
+                duration=0.5, data=data)
+
+
+class ActivityWatchTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.config = Config(self.root, 'desktop', {'activitywatch': {}})
+        self.journal = Journal(self.root / 'activity', 'desktop')
+        self.buckets = {
+            'private-window': dict(type='currentwindow', hostname='desktop'),
+            'idle': dict(type='afkstatus', hostname='desktop'),
+            'remote': dict(type='currentwindow', hostname='other'),
+            'synced-copy': dict(type='currentwindow', hostname='desktop'),
+            'browser': dict(type='web.tab.current', hostname='desktop'),
+        }
+        self.windows = [row(1, 1, title='private title', app='konsole'),
+                        row(2, 2, app='konsole-private-game', url='private URL')]
+        self.idle = [row(1, 1, status='not-afk')]
+        self.enterContext(patch.object(aw.ActivityWatch, '_get', side_effect=self.get))
+        self.enterContext(patch.object(aw, 'PAGE_SIZE', 3))
+
+    def get(self, path, limit=None, start=None, end=None):
+        if not path:
+            return self.buckets
+        rows = {'private-window/events': self.windows, 'idle/events': self.idle}[path]
+        result = []
+        for item in reversed(rows):
+            if end and item['timestamp'] > end:
+                continue
+            if start and item['timestamp'] < start:
+                continue
+            result.append(dict(item, duration=0) if item['timestamp'] == end else item)
+        return result[:limit]
+
+    def collect(self):
+        return run(self.config, 'activitywatch', self.journal)
+
+    def test_redaction_and_independent_heartbeats(self):
+        self.assertEqual(self.collect()['new'], 3)
+        self.windows[-1]['duration'] = 1.5
+        self.idle[0]['duration'] = 4
+        self.idle.append(row(2, 5, status='afk'))
+        counts = self.collect()
+        self.assertEqual((counts['updated'], counts['new']), (2, 1))
+        stored = events(self.journal.directory.parent)
+        self.assertEqual({e['type'] for e in stored}, {'window.focus', 'desktop.active', 'desktop.idle'})
+        self.assertEqual([e['data'] for e in stored if 'data' in e], [{'category': 'terminal'}])
+        self.assertEqual(stored[-2]['duration'], 1.5)
+        for path in self.root.rglob('*'):
+            if path.is_file():
+                self.assertNotRegex(path.read_text(), 'private|konsole|title|URL')
+
+    def test_tied_pages_and_interruption(self):
+        self.collect()
+        self.windows.extend(row(i, i // 4 + 2) for i in range(3, 17))
+        original = self.get
+
+        def fail(path, **params):
+            if 'end' in params:
+                raise OSError('offline')
+            return original(path, **params)
+
+        with patch.object(aw.ActivityWatch, '_get', side_effect=fail):
+            with self.assertRaises(OSError):
+                self.collect()
+        self.collect()
+        stored = events(self.journal.directory.parent)
+        self.assertEqual(len(stored), 17)
+        self.assertTrue(all(e['duration'] == 0.5 for e in stored))
+        self.assertEqual(self.collect()['new'], 0)
+        (self.root / 'state/activitywatch.json').unlink()
+        self.assertEqual(self.collect()['duplicate'], 17)
+
+    def test_invalid_status_is_not_echoed(self):
+        self.idle[0]['data']['status'] = 'private'
+        with self.assertRaisesRegex(ValueError, '^invalid ActivityWatch response$'):
+            self.collect()
+        state = (self.root / 'state/activitywatch.json').read_text()
+        self.assertNotIn('private', state)
+        self.assertEqual(json.loads(state)['error'], 'ValueError')

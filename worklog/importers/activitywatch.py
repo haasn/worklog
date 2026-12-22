@@ -1,21 +1,129 @@
-"""ActivityWatch adapter boundary. No server access until ingestion is implemented."""
+"""Read local ActivityWatch heartbeats without exporting window identities."""
 
+import json
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import TypedDict
+from datetime import datetime, timedelta
+from hashlib import sha256
+from http.client import HTTPConnection, HTTPException
+from urllib.parse import quote, urlencode
 
+from ..model import Event
 from . import Batch, Cursor
 
+PAGE_SIZE = 512
 
-class BucketPosition(TypedDict):
-    timestamp: str
-    event_id: int
+# Exact matches only. Neither unknown names nor window titles are journal fields.
+_CATEGORIES = {
+    'konsole': 'terminal', 'org.kde.konsole': 'terminal', 'kitty': 'terminal',
+    'Alacritty': 'terminal', 'foot': 'terminal',
+    'code': 'editor', 'Code': 'editor', 'org.kde.kate': 'editor', 'nvim': 'editor',
+    'firefox': 'browser', 'org.mozilla.firefox': 'browser', 'chromium': 'browser',
+}
+
+
+def _timestamp(value: str) -> str:
+    # Keep nanoseconds for API boundaries even though the journal uses microseconds.
+    match = re.fullmatch(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.([0-9]{1,9}))?(?:Z|\+00:00)', value)
+    if not match:
+        raise ValueError('invalid ActivityWatch timestamp')
+    stamp = datetime.fromisoformat(match[1])
+    return f'{stamp.isoformat()}.{(match[2] or ""):0<9}Z'
+
+
+def _observation(machine: str, bucket: str, kind: str, row: dict) -> Event:
+    stamp = _timestamp(row['timestamp'])
+    number = row['id']
+    if type(number) is not int or number < 0:
+        raise ValueError('invalid ActivityWatch event ID')
+    event = Event(v=1, machine=machine, source='activitywatch', ts=stamp,
+                  id=f'{machine}:{bucket}:{number}:{stamp}',
+                  type='window.focus', duration=row['duration'])
+    data = row['data']
+    if kind == 'afkstatus':
+        event['type'] = {'afk': 'desktop.idle', 'not-afk': 'desktop.active'}[data['status']]
+    else:
+        category = _CATEGORIES.get(data.get('app'))
+        if category:
+            event['data'] = {'category': category}
+    return event
 
 
 @dataclass
 class ActivityWatch:
-    url: str = 'http://localhost:5600'
+    port: int = 5600
+
+    def _get(self, path: str, **params):
+        # Connect directly: no environment proxies, redirects or response logging.
+        conn = HTTPConnection('127.0.0.1', self.port, timeout=10)
+        try:
+            query = '?' + urlencode(params) if params else ''
+            conn.request('GET', '/api/0/buckets/' + path + query)
+            response = conn.getresponse()
+            if response.status != 200:
+                raise OSError(f'ActivityWatch HTTP status {response.status}')
+            return json.load(response)
+        except HTTPException:
+            raise OSError('ActivityWatch HTTP request failed') from None
+        finally:
+            conn.close()
+
+    def _pages(self, machine, name, key, kind, since):
+        path = quote(name, safe='') + '/events'
+        params = {}
+        if since:
+            # Start before the checkpoint: the API can clip an earlier overlapping
+            # interval to `start`, which must not become a new observation.
+            params['start'] = (datetime.fromisoformat(since) - timedelta(seconds=1)).isoformat()
+        end = None
+        limit = PAGE_SIZE
+        while True:
+            rows = self._get(path, limit=limit, **params)
+            if not isinstance(rows, list) or len(rows) > limit:
+                raise ValueError('invalid ActivityWatch page')
+            if not rows:
+                return
+            page = [_observation(machine, key, kind, row) for row in rows]
+            stamps = [event['ts'] for event in page]
+            if stamps != sorted(stamps, reverse=True) or (end and stamps[0] > end):
+                raise ValueError('unexpected ActivityWatch event order')
+            # The API clips durations at `end`. Discard that overlap and defer
+            # the oldest group on a full page: more events may share its start.
+            more = len(rows) == limit and stamps[-1] >= since
+            events = [e for e in page if e['ts'] != end and e['ts'] >= since
+                      and (not more or e['ts'] != stamps[-1])]
+            if events:
+                yield events
+            if not more:
+                return
+            if not events:
+                if limit >= 8192:
+                    raise ValueError('too many simultaneous ActivityWatch events')
+                limit *= 2
+                continue
+            end = params['end'] = events[-1]['ts']
+            limit = PAGE_SIZE
 
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
-        """Resume each bucket at its last BucketPosition to revisit open heartbeats."""
-        raise NotImplementedError('ActivityWatch ingestion is not implemented yet')
+        positions = dict(cursor or {})
+        try:
+            for name, info in self._get('').items():
+                kind = info['type']
+                if (kind not in ('currentwindow', 'afkstatus') or info['hostname'] != machine
+                        or 'synced' in name.lower()):
+                    continue
+                key = sha256(name.encode()).hexdigest()
+                latest = None
+                for page in self._pages(machine, name, key, kind, positions.get(key, '')):
+                    if latest is None:
+                        latest = page[0]['ts']
+                    # Pages arrive newest first. Only advance once the entire gap
+                    # is durable. Revisit the latest timestamp on the next poll.
+                    yield Batch(page, positions.copy())
+                if latest is not None and latest != positions.get(key):
+                    positions[key] = latest
+                    yield Batch([], positions.copy())
+        except (KeyError, TypeError, AttributeError, ValueError, OverflowError):
+            # Exception messages from parsing untrusted fields can contain their values.
+            raise ValueError('invalid ActivityWatch response') from None
