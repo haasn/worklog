@@ -8,9 +8,9 @@ const names = {
   'data.item_kind': 'Issue or pull request', 'data.item_number': 'Issue or pull request number',
 };
 // The same as `repository`, and its ID.
-const hidden = ['data.repository', 'data.repository_id'];
+export const hidden = ['data.repository', 'data.repository_id'];
 const order = Object.keys(names);
-const rank = field => order.includes(field) ? order.indexOf(field) : order.length;
+export const rank = field => order.includes(field) ? order.indexOf(field) : order.length;
 
 export const fieldName = field => names[field] ?? (field === 'data.repository' ? names.repository : field);
 

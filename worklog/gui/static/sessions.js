@@ -1,6 +1,6 @@
 import {api} from './api.js';
 import {el} from './dom.js';
-import {fieldName, nextColor} from './fields.js';
+import {fieldName, hidden, nextColor, rank} from './fields.js';
 import {closePopover, dot, openPicker, openPopover} from './picker.js';
 import {edit, link, project, query, state, task, timezone, update} from './state.js';
 import {addDays, dayStart, formatDate, hours, localDate, localTime, sessionTimes, timeLabel} from './time.js';
@@ -346,6 +346,7 @@ function sessionPanel(session, siblings) {
       ['session', {op: 'merge', ids: [session.id, other.id]}])}, `${label} ${sessionTimes(other, timezone())}`);
   const excluded = session.status === 'excluded';
   const track = el('div');
+  const attributes = el('div');
   const entries = el('div', {class: 'entries'}, el('p', {class: 'hint'}, 'Loading…'));
   node.append(track, el('div', {class: 'session-tools'}, times,
     !point && el('button', {type: 'button', 'data-focus': 'split', onclick: event =>
@@ -353,15 +354,33 @@ function sessionPanel(session, siblings) {
     merge(siblings[index - 1], '↑ Merge with'), merge(siblings[index + 1], '↓ Merge with'),
     !point && el('button', {type: 'button', 'data-focus': 'exclude', onclick: () => change(session, excluded ? 'Included the session' : 'Excluded the session',
       ['session', {op: 'exclude', ids: [session.id], excluded: !excluded}])}, excluded ? 'Include' : 'Exclude'),
-    session.edited && el('button', {type: 'button', onclick: () => reset(session)}, 'Back to automatic')), entries);
+    session.edited && el('button', {type: 'button', onclick: () => reset(session)}, 'Back to automatic')), attributes, entries);
   detail(session).then(result => {
     if (!point) track.replaceChildren(editTrack(session, result.spans));
+    attributes.replaceChildren(attributeList(result.entries));
     entries.replaceChildren(entryList(session, result.entries));
   }, error => entries.replaceChildren(el('p', {class: 'hint'}, error.message)));
   return node;
 }
 
 const shownFields = ['data.title_matches', 'data.program', 'data.app', 'repository', 'data.item_number', 'data.cwd', 'data.category'];
+
+/** Everything recorded during a session, and how often. */
+function attributeList(entries) {
+  const fields = new Map();
+  for (const [field, value] of entries.flatMap(entry => entry.attributes)) {
+    if (hidden.includes(field)) continue;
+    if (!fields.has(field)) fields.set(field, new Map());
+    const values = fields.get(field);
+    values.set(value, (values.get(value) ?? 0) + 1);
+  }
+  return el('dl', {class: 'attributes'}, [...fields].sort(([a], [b]) => rank(a) - rank(b)).map(([field, values]) => [
+    el('dt', null, fieldName(field)),
+    el('dd', null, [...values].sort(([, a], [, b]) => b - a).map(([value, count]) => el('span', null,
+      // The `project` filter means one of the user's projects instead.
+      field === 'project' ? value : link({[field]: value}, 'report', value), count > 1 && el('small', null, ` ×${count}`)))),
+  ]));
+}
 
 function entryList(session, entries) {
   const groups = [];
