@@ -53,3 +53,41 @@ echo "Installed $launcher and user units in $units"
 if [[ :$PATH: != *":$HOME/bin:"* ]]; then
     echo 'Add ~/bin to PATH to run worklog by name.'
 fi
+
+ask() {
+    local reply
+    [[ -t 0 ]] && read -r -p "$1 [y/N] " reply && [[ $reply =~ ^([yY]|[yY][eE][sS])$ ]]
+}
+
+offer() {
+    echo "Detected $1 ($2)"
+    if ask "Enable $1?"; then
+        "$launcher" enable "$1"
+    fi
+}
+
+if [[ ! -e $config/worklog/config.toml && ! -L $config/worklog/config.toml ]]; then
+    data=${XDG_DATA_HOME:-$HOME/.local/share}
+    [[ $data == /* ]] || data=$HOME/.local/share
+    if [[ -f ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/history.jsonl ]]; then
+        offer claude 'Claude Code history'
+    fi
+    if [[ -d ${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/sessions ]]; then
+        offer pi 'Pi sessions'
+    fi
+    if [[ -f $data/fish/fish_history ]]; then
+        offer fish 'fish history'
+    fi
+    for git in "$HOME/dev/.git" "$HOME/dev"/*/.git; do
+        if [[ -e $git ]]; then
+            offer git 'repositories under ~/dev'
+            break
+        fi
+    done
+    if command -v aw-server-rust >/dev/null || command -v aw-server >/dev/null; then
+        offer activitywatch 'server executable; requires a running server and watchers'
+    fi
+else
+    echo "Preserved $config/worklog/config.toml"
+fi
+"$launcher" sources
