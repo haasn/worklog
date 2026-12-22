@@ -4,6 +4,31 @@ Collect activity from existing tools in a local, append-only journal. Run import
 
 Requires Python 3.11+ on Linux. Run `python3 -m worklog --help` from the checkout, or install the package for the `worklog` command. There are no third-party runtime dependencies.
 
+## Install from a checkout
+
+```sh
+git clone REPOSITORY_URL ~/dev/worklog
+cd ~/dev/worklog
+./install.sh
+```
+
+Run as your own user. The Bash installer writes `~/bin/worklog` and two systemd user units without root or pip. Add `~/bin` to `PATH` if necessary (`fish_add_path ~/bin` in fish). Keep the checkout in place: the launcher uses it directly, so `git pull --ff-only` updates the code. Rerun the installer if you move the checkout or change the units. `--force` permits replacing an existing launcher or modified units, not your configuration.
+
+On first setup, the installer offers sources detected at their default paths or by the presence of an ActivityWatch server executable. It preserves an existing `config.toml`. All prompts default to no; noninteractive installs don't enable sources or start a timer.
+
+**Before starting the timer on another machine**, check that its hostname is unique and set up synchronization of only `activity/` (see [Storage](#storage)). To reuse settings, copy `config.toml` before installation and disable sources not available locally. Never copy checkpoints between machines.
+
+The optional timer imports every five minutes and catches up after missed runs. To preview before enabling it, decline the timer prompt, then run:
+
+```sh
+worklog import --dry-run
+systemctl --user enable --now worklog-import.timer
+systemctl --user list-timers worklog-import.timer
+journalctl --user -u worklog-import.service
+```
+
+Stop scheduled imports with `systemctl --user disable --now worklog-import.timer`. Without a user manager, run `worklog import` manually or with another scheduler.
+
 ## Try it
 
 Enable the histories you use. This only changes configuration; collection starts with `import`.
