@@ -1,0 +1,206 @@
+import {api} from './api.js';
+import {el} from './dom.js';
+import {fieldName, nextColor, pickAttribute} from './fields.js';
+import {dot, openPicker} from './picker.js';
+import {edit, project, state, timezone} from './state.js';
+import {timeLabel} from './time.js';
+
+const same = (a, b) => a.field === b.field && a.value === b.value;
+const post = (path, body) => api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+const fields = {projects: ['id', 'revision', 'name', 'color', 'archived', 'match', 'over'], tasks: ['id', 'revision', 'name', 'color', 'archived', 'match', 'projects']};
+const pickFields = (kind, record) => Object.fromEntries(fields[kind].filter(key => key in record).map(key => [key, record[key]]));
+
+const attributeText = ({field, value}) => [el('span', {class: 'muted'}, fieldName(field)), ` ${value}`];
+// Most suggestions are detected projects, so only name other attributes.
+const suggestionText = item => item.field === 'project' ? item.value : attributeText(item);
+const chip = (content, label, remove) => el('span', {class: 'chip'}, content,
+  el('button', {type: 'button', 'aria-label': `Remove ${label}`, onclick: remove}, '×'));
+
+/** Edit or create a project or task. The two only differ in what they relate to. */
+export function editLabel(kind, record = {}) {
+  const noun = kind === 'projects' ? 'project' : 'task';
+  const draft = {name: '', color: nextColor(state.report[kind]), archived: false, match: [], projects: [], ...record};
+  const winners = new Map();
+  let generation = 0;
+  const name = el('input', {value: draft.name, required: true, autocomplete: 'off', placeholder: 'Name'});
+  const color = el('input', {type: 'color', value: draft.color ?? '#8a93a6', 'aria-label': 'Color', oninput: () => { draft.color = color.value; }});
+  const attributes = el('div', {class: 'chips'});
+  const linked = el('div', {class: 'chips'});
+  const matches = el('div', {class: 'matches', 'aria-live': 'polite'});
+  const suggestions = el('div', {class: 'chips'});
+  const problem = el('p', {class: 'problem', role: 'alert', hidden: true});
+  const submit = el('button', {class: 'primary'}, record.id ? 'Save' : `Create ${noun}`);
+
+  const add = (field, value) => {
+    if (!draft.match.some(item => same(item, {field, value}))) draft.match = [...draft.match, {field, value}];
+    if (!name.value) name.value = value.split('/').filter(Boolean).at(-1);
+    render();
+  };
+
+  async function count() {
+    const request = ++generation;
+    if (!draft.match.length) {
+      matches.replaceChildren(kind === 'tasks' ? 'Without attributes, only label sessions by hand.' : 'Add an attribute to match activity.');
+      return;
+    }
+    try {
+      const result = await post('/api/match', {match: draft.match, ...(draft.id && {id: draft.id}), ...(kind === 'tasks' && {projects: draft.projects})});
+      if (request !== generation) return;
+      const latest = result.last && `, last on ${timeLabel(result.last, timezone(), true)}`;
+      // Projects which already have an order need no question.
+      const shared = kind === 'projects' ? result.shared.filter(({project_id: id}) =>
+        !record.over?.includes(id) && !project(id)?.over.includes(draft.id)) : [];
+      matches.replaceChildren(el('p', null, `Matches ${result.count.toLocaleString()} ${result.count === 1 ? 'entry' : 'entries'}${latest ?? ''}`),
+        ...shared.map(({project_id: id, count: number}) => {
+          const other = project(id);
+          const option = (value, label) => el('label', null, el('input', {type: 'radio', name: `over-${id}`, checked: winners.get(id) === value,
+            onchange: () => winners.set(id, value)}), label);
+          return el('fieldset', {class: 'shared'}, el('legend', null, `${number.toLocaleString()} of them also match ${other.name}. Count them as:`),
+            option('this', name.value || 'This project'), option('other', other.name));
+        }));
+    } catch (error) {
+      if (request === generation) matches.replaceChildren(el('p', {class: 'problem'}, error.message));
+    }
+  }
+
+  function render() {
+    attributes.replaceChildren(...draft.match.map(item => chip(attributeText(item), `${fieldName(item.field)} ${item.value}`, () => {
+      draft.match = draft.match.filter(other => other !== item);
+      render();
+    })), el('button', {type: 'button', class: 'label empty-label', onclick: event => pickAttribute(event.currentTarget, {
+      custom: true, placeholder: 'Match by…', projects: kind === 'tasks' ? draft.projects.join() : '', onpick: add,
+    })}, '+ Attribute'));
+    if (kind === 'tasks') linked.replaceChildren(...draft.projects.map(id => chip([dot(project(id)?.color), project(id)?.name ?? 'Deleted project'], project(id)?.name, () => {
+      draft.projects = draft.projects.filter(other => other !== id);
+      render();
+    })), el('button', {type: 'button', class: 'label empty-label', onclick: event => openPicker(event.currentTarget, {
+      label: 'Project', placeholder: 'Project…',
+      items: state.report.projects.filter(row => !row.archived && !draft.projects.includes(row.id)).map(row => ({label: row.name, color: row.color,
+        pick: () => { draft.projects = [...draft.projects, row.id]; render(); }})),
+    })}, '+ Project'));
+    count();
+  }
+
+  function fail(error) {
+    problem.textContent = error.message;
+    problem.hidden = false;
+  }
+
+  async function save(...steps) {
+    submit.disabled = true;
+    try {
+      await edit(...steps);
+      dialog.close();
+    } catch (error) {
+      fail(error);
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  const form = el('form', {class: 'editor', onsubmit: event => {
+    event.preventDefault();
+    draft.name = name.value.trim();
+    const steps = [[kind, pickFields(kind, draft)]];
+    for (const [id, winner] of winners) {
+      steps.push(([result]) => {
+        const own = result.saved[0].id;
+        return ['prefer', winner === 'this' ? {project_id: own, over: [id]} : {project_id: id, over: [own]}];
+      });
+    }
+    save(`${record.id ? 'Saved' : 'Created'} ${draft.name}`, ...steps);
+  }},
+  el('div', {class: 'editor-name'}, color, name),
+  kind === 'tasks' && el('section', null, el('h3', null, 'Projects'), linked, el('p', {class: 'hint'}, 'If any are set, the task only matches within them.')),
+  el('section', null, el('h3', null, 'Matches any of'), attributes, matches), suggestions, problem,
+  el('div', {class: 'editor-actions'},
+    record.id && el('button', {type: 'button', class: 'danger', onclick: () => save(`Deleted ${record.name}`, [kind, {id: record.id, revision: record.revision, deleted: true}])}, 'Delete'),
+    record.id && el('label', {class: 'check'}, el('input', {type: 'checkbox', checked: draft.archived, onchange: event => { draft.archived = event.target.checked; }}), 'Archived'),
+    el('span', {class: 'spacer'}),
+    el('button', {type: 'button', onclick: () => dialog.close()}, 'Cancel'), submit));
+  const title = record.id ? `Edit ${noun}` : `New ${noun}`;
+  const dialog = el('dialog', {'aria-label': title, onclose: () => dialog.remove()}, el('h2', null, title), form);
+  document.body.append(dialog);
+  render();
+  dialog.showModal();
+  (record.id || draft.match.length ? submit : name).focus();
+  if (kind === 'projects') api('/api/suggestions').then(result => {
+    const show = () => {
+      const rest = result.suggestions.filter(item => !draft.match.some(other => same(item, other)));
+      suggestions.replaceChildren(...(rest.length ? [el('h3', null, 'Recent activity outside your projects')] : []), ...rest.map(item =>
+        el('button', {type: 'button', class: 'label empty-label', onclick: () => { add(item.field, item.value); show(); }}, '+ ', suggestionText(item))));
+    };
+    show();
+  }).catch(() => {});
+}
+
+export function labelPage(kind) {
+  const rows = [...state.report[kind]].sort((a, b) => a.archived - b.archived || a.name.localeCompare(b.name));
+  const noun = kind === 'projects' ? 'project' : 'task';
+  return [
+    el('header', {class: 'page-header'}, el('h1', null, kind === 'projects' ? 'Projects' : 'Tasks'),
+      el('button', {type: 'button', class: 'primary', 'data-focus': 'new', onclick: () => editLabel(kind)}, `New ${noun}`)),
+    rows.length ? el('ul', {class: 'card label-list'}, rows.map(row => el('li', {class: row.archived && 'archived', onclick: event => {
+      if (!event.target.closest('button')) editLabel(kind, row);
+    }},
+    el('button', {type: 'button', class: 'label-name', 'data-focus': row.id, onclick: () => editLabel(kind, row)}, dot(row.color), row.name),
+    el('div', {class: 'chips'},
+      kind === 'tasks' && row.projects.map(id => project(id)).filter(Boolean).map(owner => el('span', {class: 'chip'}, dot(owner.color), owner.name)),
+      row.match.map(item => el('span', {class: 'chip'}, attributeText(item))),
+      row.archived && el('span', {class: 'muted'}, 'Archived')))))
+      : el('p', {class: 'card empty'}, `No ${kind} yet.`),
+  ];
+}
+
+/** Offer unclaimed activity as new projects, or as attributes of existing ones. */
+export function suggestionPanel() {
+  const chips = el('div', {class: 'chips'});
+  api('/api/suggestions').then(({suggestions}) => {
+    chips.replaceChildren(...suggestions.map(item => el('button', {type: 'button', class: 'label empty-label', 'aria-haspopup': 'listbox', onclick: event => {
+      openPicker(event.currentTarget, {
+        label: 'Project', placeholder: 'Add to project…',
+        items: [
+          {label: 'New project…', pick: () => editLabel('projects', {match: [{field: item.field, value: item.value}], name: item.value.split('/').at(-1)})},
+          ...state.report.projects.filter(row => !row.archived).map(row => ({label: row.name, color: row.color, heading: 'Add to',
+            pick: () => edit(`Added to ${row.name}`, ['projects', {...pickFields('projects', row), match: [...row.match, {field: item.field, value: item.value}]}]).catch(() => {})})),
+        ],
+      });
+    }}, '+ ', suggestionText(item))));
+  }).catch(() => {});
+  return el('section', {class: 'card padded'}, el('h2', null, 'Add to a project'), chips);
+}
+
+/** With no projects yet, choose the first ones from recent activity. */
+export function firstRun(recorded) {
+  const list = el('ul', {class: 'checklist'}, el('li', null, 'Loading…'));
+  const button = el('button', {type: 'button', class: 'primary', disabled: true}, 'Create projects');
+  api('/api/suggestions').then(({suggestions}) => {
+    const rows = suggestions.map(item => {
+      const box = el('input', {type: 'checkbox', onchange: () => { button.disabled = !rows.some(row => row.box.checked); }});
+      const name = el('input', {value: item.value.split('/').at(-1), 'aria-label': `Name for ${item.value}`, oninput: () => { box.checked = true; button.disabled = false; }});
+      return {item, box, name, node: el('li', null, el('label', null, box, el('span', null, suggestionText(item))), name,
+        el('small', null, `${item.count.toLocaleString()} entries`))};
+    });
+    list.replaceChildren(...(rows.length ? rows.map(row => row.node) : [el('li', null, 'No recent activity to suggest projects from.')]));
+    button.addEventListener('click', () => {
+      // The same name twice means one project with several attributes.
+      const projects = new Map();
+      for (const row of rows.filter(({box}) => box.checked)) {
+        const name = row.name.value.trim() || row.item.value;
+        const key = name.toLowerCase();
+        if (!projects.has(key)) projects.set(key, {name, match: []});
+        projects.get(key).match.push({field: row.item.field, value: row.item.value});
+      }
+      const colors = [];
+      const steps = [...projects.values()].map(item => {
+        const color = nextColor(colors);
+        colors.push({color});
+        return ['projects', {...item, color}];
+      });
+      edit(steps.length === 1 ? 'Created 1 project' : `Created ${steps.length} projects`, ...steps).catch(() => {});
+    });
+  }).catch(error => list.replaceChildren(el('li', {class: 'problem'}, error.message)));
+  return el('section', {class: 'card padded first-run'}, el('h2', null, 'Choose your projects'),
+    el('p', null, `${recorded} recorded in this period. Pick what to report on. Use the same name twice to combine rows.`), list,
+    el('div', {class: 'editor-actions'}, el('button', {type: 'button', onclick: () => editLabel('projects')}, 'Create another way…'), button));
+}
