@@ -89,7 +89,7 @@ The dashboard has no login: any local user who can reach the port can read and e
 - **Projects** claim activity by regular expressions on its attributes, such as a branch, directory, command or window title. Any one match is enough. They are saved in `config.toml`; see [Projects](#projects). With no projects yet, the dashboard suggests some from recent activity.
 - **Tasks** are labels for sessions. Click a session's label to choose or create one, then optionally which of the session's attributes should detect that task from now on. A branch is usually the best one; the tasks page lists those without a task.
 - Text typed as a **pattern** is used unchanged: `motion_` matches anywhere, `^motion_` only at the start. Choosing a recorded value matches exactly that value.
-- The **sidebar** lists your projects and tasks with their hours in the selected period. Click one to see only its time.
+- The **sidebar** lists your projects and tasks with their hours in the selected period. Click one to see only its time; this replaces all other filters.
 - **Report** covers one period, which you choose at the top, next to any filters. Click a column of the chart to open that day, month or year. Open a session to split it, change its times, merge it with another or exclude it. Every change applies at once and can be undone.
 - **Review** lists sessions without a task or with several possible ones, and activity matching several projects.
 - **Settings** has the timezone, rounding, the gap which ends a session, and the sources to import. It edits the same `config.toml` and keeps your comments.
