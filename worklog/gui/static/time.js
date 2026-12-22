@@ -36,8 +36,9 @@ export function sessionTimes(session, timezone) {
   const offset = value => formatter.formatToParts(new Date(value)).find(part => part.type === 'timeZoneName').value;
   const startOffset = offset(session.start);
   const endOffset = offset(session.end);
+  const days = Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000);
   const showOffsets = startOffset !== endOffset;
-  return `${timeLabel(session.start, timezone)}${showOffsets ? ` ${startOffset}` : ''} – ${timeLabel(session.end, timezone, start !== end)}${showOffsets ? ` ${endOffset}` : ''}`;
+  return `${timeLabel(session.start, timezone)}${showOffsets ? ` ${startOffset}` : ''} – ${timeLabel(session.end, timezone)}${days ? ` (+${days}d)` : ''}${showOffsets ? ` ${endOffset}` : ''}`;
 }
 
 export function dayStart(utcMidnight, timezone) {
@@ -52,4 +53,28 @@ export function dayStart(utcMidnight, timezone) {
     else right = middle;
   }
   return right;
+}
+
+/** Format a duration for display, to the minute. */
+export function hours(seconds) {
+  const minutes = Math.round(seconds / 60);
+  if (!minutes) return seconds > 0 ? '<1m' : '0h';
+  const whole = Math.floor(minutes / 60);
+  return [whole && `${whole}h`, minutes % 60 && `${minutes % 60}m`].filter(Boolean).join(' ');
+}
+
+/** Local `YYYY-MM-DDTHH:MM`, as used by time inputs and accepted by the server. */
+export function localTime(value, timezone) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(value)).map(({type, value: text}) => [type, text]));
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+export function addDays(date, days) {
+  return new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+export function formatDate(date, options) {
+  return new Intl.DateTimeFormat(undefined, {timeZone: 'UTC', ...options}).format(new Date(date));
 }
