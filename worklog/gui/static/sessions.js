@@ -200,7 +200,7 @@ function sessionRow(session, siblings) {
     el('div', {class: 'session-row', onclick: event => { if (!event.target.closest('button, a')) toggle(); }},
       el('button', {type: 'button', class: 'session-time', 'aria-expanded': String(open), 'data-focus': `session-${session.start}`, onclick: toggle},
         el('span', {class: 'chevron', 'aria-hidden': 'true'}, '›'), sessionTimes(session, timezone())),
-      el('div', {class: 'session-task'}, session.status === 'excluded' ? el('span', {class: 'muted'}, 'Excluded') : taskButton(session)),
+      el('div', {class: 'session-task'}, session.status === 'excluded' ? el('span', {class: 'badge'}, 'Excluded') : taskButton(session)),
       el('div', {class: 'session-projects'}, projectNames(session), session.tags.map(tagLink)),
       el('div', {class: 'session-duration'}, el('strong', null, hours(rounded)), el('small', null, hours(session.actual_seconds)))),
     open && sessionPanel(session, siblings));

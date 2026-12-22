@@ -147,7 +147,7 @@ export function labelPage(kind) {
     el('div', {class: 'chips'},
       kind === 'tasks' && row.projects.map(id => project(id)).filter(Boolean).map(owner => el('span', {class: 'chip'}, dot(owner.color), owner.name)),
       row.match.map(item => el('span', {class: 'chip'}, attributeText(item))),
-      row.archived && el('span', {class: 'muted'}, 'Archived')))))
+      row.archived && el('span', {class: 'badge'}, 'Archived')))))
       : el('p', {class: 'card empty'}, `No ${kind} yet.`),
   ];
 }
