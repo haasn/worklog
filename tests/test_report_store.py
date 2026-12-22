@@ -61,6 +61,7 @@ class ReportStoreTest(unittest.TestCase):
         toggle = {'id': task['id'], 'revision': task['revision'], 'deleted': True}
         deleted = save_record(self.root, 'tasks', toggle)
         self.assertEqual(load_records(self.root)['tasks'], [])
+        self.assertEqual(load_records(self.root, include_deleted=True)['tasks'], [deleted])
         self.assertEqual(deleted['name'], task['name'])
         with self.assertRaisesRegex(ValueError, 'has changed'):
             save_record(self.root, 'tasks', task)

@@ -1,0 +1,137 @@
+import json
+import os
+import subprocess
+import sys
+import unittest
+from datetime import datetime
+from http.client import HTTPConnection
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+from unittest.mock import patch
+
+from worklog.gui.server import GuiServer
+from worklog.journal import Journal
+
+
+class GuiApiTest(unittest.TestCase):
+    def setUp(self):
+        base = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=str(base / 'config'), XDG_DATA_HOME=str(base / 'data')))
+        self.root = base / 'data/worklog'
+        self.config = base / 'config/worklog/config.toml'
+        self.config.parent.mkdir(parents=True)
+        self.config.write_text("# preserve the config\n[report]\ntimezone = 'Asia/Tokyo'\n")
+        self.activity = self.root / 'activity'
+        Journal(self.activity, 'one').append([
+            {'v': 1, 'source': 'git', 'id': 'first', 'machine': 'one', 'type': 'git.commit',
+             'ts': '2025-01-31T14:59:00Z', 'project': 'example', 'duration': 120}])
+        Journal(self.activity, 'two').append([
+            {'v': 1, 'source': 'fish', 'id': 'later', 'machine': 'two', 'type': 'shell.command',
+             'ts': '2025-02-01T04:00:00Z', 'project': 'other'}])
+        self.server = self.enterContext(GuiServer())
+        thread = Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.01})
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(self.server.shutdown)
+
+    def request(self, path, body=None, *, status=200):
+        with_header = {'Origin': self.server.url, 'Content-Type': 'application/json'}
+        conn = HTTPConnection(*self.server.server_address, timeout=5)
+        try:
+            if body is None:
+                conn.request('GET', f'/api/{path}')
+            else:
+                conn.request('POST', f'/api/{path}', json.dumps(body), with_header)
+            response = conn.getresponse()
+            self.assertEqual(response.getheader('Content-Type'), 'application/json')
+            result = json.loads(response.read())
+            self.assertEqual(response.status, status, result.get('error'))
+            return result
+        finally:
+            conn.close()
+
+    def test_state_period_and_filters_use_whole_session_accounting(self):
+        with patch('worklog.report.service.datetime', wraps=datetime) as clock:
+            clock.now.side_effect = lambda zone: datetime.fromisoformat('2025-01-31T16:00:00Z').astimezone(zone)
+            state = self.request('state?group_by=day,source&project=ex*')
+        self.assertEqual(state['summary']['period'], {'start': '2025-02-01', 'end_exclusive': '2025-03-01',
+                                                     'timezone': 'Asia/Tokyo'})
+        row, = state['summary']['rows']
+        session, = state['sessions']
+        self.assertEqual(row['group'], {'day': '2025-02-01', 'source': 'git'})
+        self.assertEqual(row['session_ids'], [session['id']])
+        self.assertEqual((row['actual_seconds'], row['rounded_seconds']), (60, 450))
+        self.assertEqual((session['actual_seconds'], session['rounded_seconds']), (120, 900))
+        full = self.request('state?date=all')
+        self.assertEqual(len(full['sessions']), 2)
+        self.assertIsNone(full['summary']['period']['start'])
+        self.assertIsNone(full['summary']['period']['end_exclusive'])
+        self.assertEqual(self.request('state?after=2025-02-01&before=2025-02-02')['summary']['totals'],
+                         state['summary']['totals'])
+        self.assertIn('invalid report group_by', self.request('state?group_by=unknown', status=400)['error'])
+        self.assertFalse((self.root / 'reporting').exists())
+
+    def test_cli_and_http_export_the_same_summary(self):
+        expected = self.request('state?after=2025-02-01&before=2025-02-02&group_by=day,source&project=ex*')
+        command = [sys.executable, '-m', 'worklog', 'report', '--after', '2025-02-01', '--before', '2025-02-02',
+                   '--group-by', 'day,source', '--where', 'project=ex*', '--json']
+        cli = subprocess.run(command, check=True, capture_output=True, text=True, timeout=5)
+        self.assertEqual(json.loads(cli.stdout), expected['summary'])
+
+    def test_record_previews_save_and_decision_undo(self):
+        journal_bytes = {p: p.read_bytes() for p in self.activity.glob('*/*')}
+        body = {'name': 'Maintenance', 'color': '#a0B1c2'}
+        preview = self.request('tasks?preview=1&date=all', body)
+        self.assertEqual(preview['records']['tasks'][0]['name'], body['name'])
+        self.assertFalse((self.root / 'reporting').exists())
+        task = self.request('tasks', body)
+        self.assertRegex(task['id'], r'^[0-9a-f]{32}$')
+        stale_edit = dict(task, revision='old revision')
+        for endpoint in ('tasks?preview=1', 'tasks'):
+            self.assertIn('has changed', self.request(endpoint, stale_edit, status=400)['error'])
+
+        rule_body = {'task_id': task['id'], 'match': {'project': 'ex*', 'source': 'git'}}
+        preview = self.request('rules?preview=1&date=all', rule_body)
+        self.assertEqual(preview['summary']['rows'][0]['task_id'], task['id'])
+        self.assertEqual(self.request('state?date=all')['records']['rules'], [])
+        rule = self.request('rules', rule_body)
+        self.assertEqual(self.request('state?date=all')['records']['rules'], [rule])
+        self.assertIn('referenced task', self.request('rules', dict(rule_body, task_id='f' * 32), status=400)['error'])
+
+        original = self.request('state?date=all')
+        session = original['sessions'][0]
+        decision = {'action': 'exclude', 'start': session['start'], 'end': session['end'],
+                    'refs': [[event['source'], event['id']] for event in session['evidence']]}
+        for endpoint in ('decisions?preview=1', 'decisions'):
+            bogus = dict(decision, refs=[['git', 'missing']])
+            self.assertIn('decision evidence', self.request(endpoint, bogus, status=400)['error'])
+        preview = self.request('decisions?preview=1&date=all', decision)
+        self.assertEqual(preview['summary']['totals']['excluded_seconds'], 120)
+        self.assertEqual(self.request('state?date=all'), original)
+        saved = self.request('decisions', decision)
+        changed = self.request('state?date=all')
+        self.assertEqual(changed['summary'], preview['summary'])
+        self.assertEqual(changed['records']['decisions'], [saved])
+
+        undo = {'id': saved['id'], 'revision': saved['revision'], 'deleted': True}
+        self.assertEqual(self.request('decisions?preview=1&date=all', undo), original)
+        self.assertEqual(self.request('state?date=all'), changed)
+        tombstone = self.request('decisions', undo)
+        self.assertNotEqual(tombstone['revision'], saved['revision'])
+        self.assertEqual(self.request('state?date=all'), original)
+        self.assertEqual({p: p.read_bytes() for p in self.activity.glob('*/*')}, journal_bytes)
+
+    def test_settings_preview_save_and_expected_policy(self):
+        original = self.request('state?date=all')
+        old = self.config.read_bytes()
+        settings = {'policy': dict(original['policy'], rounding='0m'), 'expected': original['policy']}
+        preview = self.request('settings?preview=1&date=all', settings)
+        self.assertEqual(preview['summary']['totals']['rounded_seconds'], 120)
+        self.assertEqual(self.config.read_bytes(), old)
+        self.assertEqual(self.request('state?date=all'), original)
+        self.assertEqual(self.request('settings', settings), settings['policy'])
+        self.assertEqual(self.request('state?date=all'), preview)
+        self.assertIn(b'# preserve the config', self.config.read_bytes())
+        for endpoint in ('settings?preview=1', 'settings'):
+            self.assertIn('has changed', self.request(endpoint, settings, status=400)['error'])
