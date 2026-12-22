@@ -31,16 +31,18 @@ class GitLab(PublicForge):
         # GitLab's exclusive date filter uses the instance's time zone, not UTC.
         after = (since - timedelta(days=2)).isoformat()
         resource = 'events' if auth else f'users/{self.username}/events'
-        query = {'scope': 'all'} if auth else {}
         for page in count(1):
             rows, headers = self.page(url, resource, auth=auth, after=after, sort='desc',
-                                      per_page=100, page=page, **query)
+                                      per_page=100, page=page)
             if rows:
                 yield rows
             if not has_next(headers) and not headers.get('X-Next-Page'):
                 break
 
     def classify(self, row, *, private):
+        author = row.get('author_username')
+        if not isinstance(author, str) or author.lower() != self.username.lower():
+            return None, None
         action = row.get('action_name')
         target = row.get('target_type')
         if action in ('pushed', 'pushed new', 'pushed to'):
