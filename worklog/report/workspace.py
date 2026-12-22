@@ -1,9 +1,11 @@
 """Serve reports and edits from an incrementally updated view of the journal."""
 
+import json
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
+from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from stat import S_ISREG
 from threading import Lock
@@ -121,17 +123,32 @@ class Workspace:
         with self._lock:
             return self._report(params)
 
+    def review(self, params: Mapping[str, str]) -> dict:
+        """Report on classified activity without loading dashboard settings or credentials."""
+        with self._lock:
+            return self._review(self._ledger(), params)
+
+    def catalog(self) -> dict:
+        """Read task and project definitions without scanning the journal."""
+        config = settings.load_config()
+        return {'projects': parse_projects(config), 'tasks': store.load_records(_root())['tasks']}
+
+    def _review(self, ledger: Ledger, params: Mapping[str, str]) -> dict:
+        return overview.report(ledger, overview.parse(params, ledger.records, ledger.policy))
+
     def _report(self, params: Mapping[str, str]) -> dict:
         ledger = self._ledger()
-        result = overview.report(ledger, overview.parse(params, ledger.records, ledger.policy))
+        result = self._review(ledger, params)
         return result | {'config': settings.describe(settings.load_config()),
                          'policy': ledger.policy, 'projects': ledger.records['projects'],
                          'tasks': ledger.records['tasks']}
 
-    def session(self, identity: str) -> dict:
+    def session(self, identity: str, *, reviewed: bool = False) -> dict:
         with self._lock:
             ledger = self._ledger()
-            return overview.detail(ledger, _session(ledger, identity))
+            session = _session(ledger, identity)
+            detail = overview.detail(ledger, session)
+            return detail | {'revision': _session_revision(ledger, session, detail)} if reviewed else detail
 
     # Attribute discovery
 
@@ -146,7 +163,8 @@ class Workspace:
             return {'fields': [{'field': field, 'count': values.total(), 'distinct': len(values)}
                                for field, values in sorted(self._attributes(self._ledger()).items())]}
 
-    def values(self, field: str, search: str = '', projects: str = '', regex: str = '') -> dict:
+    def values(self, field: str, search: str = '', projects: str = '', regex: str = '', *,
+               offset: int = 0, limit: int = 100) -> dict:
         """Find the most common values of an attribute, optionally within some projects."""
         pattern = _compile(regex)
         with self._lock:
@@ -166,7 +184,7 @@ class Workspace:
             counts = nested
         found = [(value, count) for value, count in counts.items() if search.casefold() in value.casefold() and pattern.search(value)]
         found.sort(key=lambda item: (-item[1], item[0]))
-        return {'values': [{'value': value, 'count': count} for value, count in found[:100]], 'total': len(found)}
+        return {'values': [{'value': value, 'count': count} for value, count in found[offset:offset + limit]], 'total': len(found)}
 
     def branches(self, projects: str = '', regex: str = '') -> dict:
         """List branches, the most recently used first, and whether a task matches them by name."""
@@ -262,11 +280,21 @@ class Workspace:
 
     # Edits
 
-    def change(self, action: str, body: dict, params: Mapping[str, str]) -> dict:
-        """Apply an edit, then return the updated report and the changes which undo it."""
+    def change(self, action: str, body: dict, params: Mapping[str, str] | None = None, *,
+               session_revisions: Mapping[str, str] | None = None) -> dict:
+        """Apply an edit and return its inverse, refreshing the report only when requested."""
         with self._lock:
             ledger = self._ledger()
-            overview.parse(params, ledger.records, ledger.policy)
+            if params is not None:
+                overview.parse(params, ledger.records, ledger.policy)
+            if action == 'session' and session_revisions is not None:
+                ids = [body['id']] if 'id' in body else body.get('ids', [])
+                if session_revisions.keys() != set(ids):
+                    raise ValueError('expected reviewed revisions for the selected sessions')
+                for identity, revision in session_revisions.items():
+                    session = _session(ledger, identity)
+                    if revision != _session_revision(ledger, session, overview.detail(ledger, session)):
+                        raise ValueError('this session has changed; review it again before editing')
             if action == 'config':
                 result = _save_config(_config_changes(ledger, body))
             elif action == 'prefer':
@@ -277,7 +305,7 @@ class Workspace:
                     raise ValueError('unknown report endpoint')
                 saved, undo = _save(edits[action](ledger, body, action))
                 result = {'saved': saved, 'undo': {'action': 'undo', 'body': {'changes': undo}}}
-            return result | {'report': self._report(params)}
+            return result if params is None else result | {'report': self._report(params)}
 
 
 def _draft(body: dict, *others: str) -> dict:
@@ -418,6 +446,13 @@ def _session(ledger: Ledger, identity: object) -> sessions.Session:
         if session.id == identity:
             return session
     raise ValueError('this session has changed; try again')
+
+
+def _session_revision(ledger: Ledger, session: sessions.Session, detail: dict) -> str:
+    # Automatic IDs can stay the same as the session grows or rules change.
+    state = (session.start, session.end, session.task, sorted(session.candidates), session.record,
+             overview.status(session), ledger.policy, detail)
+    return sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
 def _time(ledger: Ledger, value: object) -> int:
