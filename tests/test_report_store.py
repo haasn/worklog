@@ -19,25 +19,18 @@ class ReportStoreTest(unittest.TestCase):
         self.reporting = activity.parent / 'reporting'
 
     def test_round_trip_in_resolved_activity_sibling(self):
-        self.assertEqual(load_records(self.root), {'projects': [], 'tasks': [], 'rules': [], 'decisions': [],
-                                                  'sessions': [], 'entries': []})
+        self.assertEqual(load_records(self.root), {'projects': [], 'tasks': [], 'sessions': [], 'entries': []})
         self.assertFalse(self.reporting.exists())
         project = save_record(self.root, 'projects', {'name': 'work[1]'})
         task = save_record(self.root, 'tasks', {'name': 'Maintenance', 'color': '#a0B1c2', 'project': 'work[1]'})
         self.assertEqual(task['project'], 'work[1]')
-        rule = save_record(self.root, 'rules', {
-            'task_id': task['id'], 'match': {'project': 'work*', 'data.labels.name': 'review'},
-            'after': '2025-01-01', 'before': '2025-02-01',
+        session = save_record(self.root, 'sessions', {
+            'start': '2025-01-01T10:00:00+00:00', 'end': '2025-01-01T11:00:00Z', 'task_id': task['id'],
         })
-        decision = save_record(self.root, 'decisions', {
-            'start': '2025-01-01T10:00:00+00:00', 'end': '2025-01-01T10:00:00Z',
-            'refs': [['git', 'event/1']], 'action': 'split', 'task_id': task['id'],
-        })
-        self.assertEqual(decision['start'], '2025-01-01T10:00:00.000000Z')
+        self.assertEqual(session['start'], '2025-01-01T10:00:00.000000Z')
         self.assertEqual(load_records(self.root), {'projects': [project], 'tasks': [task],
-                                                  'rules': [rule], 'decisions': [decision],
-                                                  'sessions': [], 'entries': []})
-        for kind, record in zip(('projects', 'tasks', 'rules', 'decisions'), (project, task, rule, decision)):
+                                                  'sessions': [session], 'entries': []})
+        for kind, record in zip(('projects', 'tasks', 'sessions'), (project, task, session)):
             self.assertRegex(record['id'], r'^[0-9a-f]{32}$')
             path = self.reporting / kind / f'{record["id"]}.json'
             self.assertEqual(json.loads(path.read_bytes()), record)
@@ -104,9 +97,7 @@ class ReportStoreTest(unittest.TestCase):
             save_record(self.root, 'tasks', dict(task, name='Third'))
 
     def test_invalid_records_are_rejected_for_preview_and_save(self):
-        rule = {'task_id': 'a' * 32, 'match': {'project': 'work*'}}
-        decision = {'action': 'exclude', 'refs': [['git', 'item']],
-                    'start': '2025-01-01T10:00:00Z', 'end': '2025-01-01T11:00:00Z'}
+        session = {'start': '2025-01-01T10:00:00Z', 'end': '2025-01-01T11:00:00Z'}
         for kind, record in (
             ('tasks', {'name': 'Task', 'archived': 'false'}),
             ('tasks', {'name': 'Task', 'id': '../activity'}),
@@ -116,16 +107,9 @@ class ReportStoreTest(unittest.TestCase):
             ('tasks', {'name': 'Task', 'projects': ['libplacebo']}),
             ('projects', {'name': 'work', 'match': [{'field': 'missing', 'value': '*'}]}),
             ('projects', {'name': 'work', 'match': [{'field': 'project', 'value': ''}]}),
-            ('rules', dict(rule, match={'missing': '*'})),
-            ('rules', dict(rule, after='2025-01-01', before='2025-01-01')),
-            ('rules', dict(rule, after='2025-02-30')),
-            ('decisions', dict(decision, action='assign')),
-            ('decisions', dict(decision, action='adjust')),
-            ('decisions', dict(decision, action='adjust', new_end='2025-01-01T09:00:00Z')),
-            ('decisions', dict(decision, start='2025-01-01T10:00:00+01:00')),
-            ('decisions', dict(decision, refs=[['git']])),
-            ('sessions', {'start': decision['start'], 'end': decision['start']}),
-            ('sessions', {'start': decision['start'], 'end': decision['end'], 'task_id': 'Task'}),
+            ('sessions', dict(session, end=session['start'])),
+            ('sessions', dict(session, start='2025-01-01T10:00:00+01:00')),
+            ('sessions', dict(session, task_id='Task')),
             ('entries', {'ref': ['git', 'item']}),
         ):
             with self.subTest(kind=kind, record=record):
@@ -133,7 +117,6 @@ class ReportStoreTest(unittest.TestCase):
                     validate_record(kind, record)
                 with self.assertRaises(ValueError):
                     save_record(self.root, kind, record)
-        self.assertEqual(validate_record('rules', rule)['match'], rule['match'])
         with self.assertRaisesRegex(ValueError, 'current revision'):
             save_record(self.root, 'tasks', {'id': 'a' * 32, 'name': 'Missing revision'})
         with self.assertRaisesRegex(ValueError, 'no longer exists'):

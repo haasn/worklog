@@ -5,7 +5,7 @@ import json
 import os
 import re
 import tempfile
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -15,8 +15,6 @@ from .projects import SELECTORS
 _FIELDS = {
     'projects': {'name', 'color', 'archived', 'match', 'over'},
     'tasks': {'name', 'color', 'archived', 'project', 'projects', 'match'},
-    'rules': {'task_id', 'match', 'after', 'before'},
-    'decisions': {'start', 'end', 'refs', 'action', 'task_id', 'new_start', 'new_end'},
     'sessions': {'start', 'end', 'cover_start', 'cover_end', 'task_id', 'excluded'},
     'entries': {'ref', 'project_id'},
 }
@@ -99,46 +97,6 @@ def _selector(key: object) -> bool:
     return key in SELECTORS or (key.startswith('data.') and all(map(_text, key.split('.')[1:])))
 
 
-def _validate_rule(record: dict) -> None:
-    if not _id(record.get('task_id')):
-        raise ValueError('expected a task ID for the rule')
-    match = record.get('match')
-    if (not isinstance(match, dict) or not match
-            or not all(_selector(key) and _text(value) for key, value in match.items())):
-        raise ValueError('expected nonempty selector globs in rule match')
-    for key in ('after', 'before'):
-        if key in record:
-            value = record[key]
-            if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
-                raise ValueError(f'{key} must be a local date in YYYY-MM-DD format')
-    if 'after' in record and 'before' in record and record['after'] >= record['before']:
-        raise ValueError('rule before date must follow after date')
-    record['match'] = dict(match)
-
-
-def _validate_decision(record: dict) -> None:
-    action = record.get('action')
-    if action not in ('assign', 'exclude', 'split', 'adjust', 'merge'):
-        raise ValueError('invalid decision action')
-    refs = record.get('refs')
-    if (not isinstance(refs, list) or not refs or not all(
-            isinstance(ref, list) and len(ref) == 2 and all(map(_text, ref)) for ref in refs)):
-        raise ValueError('expected nonempty [source, id] references')
-    if (action == 'assign' or 'task_id' in record) and not _id(record.get('task_id')):
-        raise ValueError('expected a task ID for the decision')
-    if action == 'exclude' and 'task_id' in record:
-        raise ValueError('exclude cannot specify a task ID')
-    if (action == 'adjust') != bool({'new_start', 'new_end'} & record.keys()):
-        raise ValueError('new_start and new_end are only for adjust; supply at least one for adjust')
-    for key in ('start', 'end', 'new_start', 'new_end'):
-        if key in ('start', 'end') or key in record:
-            record[key] = _timestamp(record.get(key))
-    if (record['end'] < record['start']
-            or record.get('new_end', record['end']) < record.get('new_start', record['start'])):
-        raise ValueError('decision end cannot precede start')
-    record['refs'] = [list(ref) for ref in refs]
-
-
 def _validate_session(record: dict) -> None:
     for key in ('start', 'end'):
         record[key] = _timestamp(record.get(key))
@@ -164,7 +122,7 @@ def _validate_entry(record: dict) -> None:
 def validate_record(kind: str, record: dict) -> dict:
     """Validate and normalize a record without reading or writing storage."""
     if not isinstance(kind, str) or kind not in _FIELDS:
-        raise ValueError('expected projects, tasks, rules, decisions, sessions or entries')
+        raise ValueError('expected projects, tasks, sessions or entries')
     if not isinstance(record, dict) or record.keys() - (_FIELDS[kind] | _METADATA):
         raise ValueError(f'invalid fields for {kind} record')
     result = {'v': 1, **record}
@@ -179,7 +137,6 @@ def validate_record(kind: str, record: dict) -> dict:
     if {'id', 'revision', 'deleted'} <= result.keys() <= _METADATA:
         return result  # A delete or restore can keep the currently stored fields.
     validators = {'projects': _validate_project, 'tasks': _validate_task,
-                  'rules': _validate_rule, 'decisions': _validate_decision,
                   'sessions': _validate_session, 'entries': _validate_entry}
     validators[kind](result)
     return result
