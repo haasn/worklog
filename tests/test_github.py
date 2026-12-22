@@ -24,7 +24,7 @@ class GitHubTests(unittest.TestCase):
                 rows = [review, dict(review, id='124', public=False)]
                 headers = {'Link': '<https://other.invalid/>; rel="next"'}
             else:
-                rows = [dict(review, id='125', type='PushEvent')]
+                rows = [dict(review, id='125', type='PushEvent', payload={'ref': 'refs/heads/topic'})]
                 headers = {}
             response = io.BytesIO(json.dumps(rows).encode())
             response.headers = headers
@@ -39,6 +39,7 @@ class GitHubTests(unittest.TestCase):
                                      'type': 'review.submitted', 'data': {'repository_id': 42,
                                      'repository': 'org/repo', 'item_kind': 'pull_request', 'item_number': 7}})
         self.assertEqual([event['type'] for event in records], ['review.submitted', 'git.push'])
+        self.assertEqual(records[1]['branch'], 'topic')
 
     def test_private_feed_requires_a_matching_account_and_protected_token(self):
         with TemporaryDirectory() as directory:

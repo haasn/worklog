@@ -13,7 +13,7 @@ class GitLabTests(unittest.TestCase):
         previous = (now.date() - timedelta(days=4)).isoformat()
         cursor = {'checked': {key: previous, 'other.example.org/alice': previous}}
         row = {'id': 33, 'project_id': 42, 'created_at': now.isoformat(), 'action_name': 'accepted',
-               'target_type': 'MergeRequest', 'target_iid': 8, 'target_title': 'not journaled',
+               'target_type': 'MergeRequest', 'target_iid': 8, 'target_title': 'Fix it',
                'author_username': 'Alice'}
         note = dict(row, id=34, action_name='commented on', target_type='DiffNote', target_iid=70,
                     note={'noteable_type': 'MergeRequest', 'noteable_iid': 8, 'body': 'not journaled'})
@@ -30,7 +30,8 @@ class GitLabTests(unittest.TestCase):
             self.assertEqual(batch.events[0], {'v': 1, 'source': 'gitlab', 'machine': 'desk',
                                                'id': 'gitlab.example.org:event:33', 'ts': now.isoformat(),
                                                'type': 'pull_request.merged', 'data': {'repository_id': 42,
-                                               'repository': 'org/repo', 'item_kind': 'pull_request', 'item_number': 8}})
+                                               'repository': 'org/repo', 'item_kind': 'pull_request', 'item_number': 8,
+                                               'item_title': 'Fix it'}})
             self.assertEqual(batch.events[1]['data'], batch.events[0]['data'])
             lookup.assert_called_once_with(api, 'projects/42', None)
             with self.assertRaisesRegex(RuntimeError, 'unavailable'):

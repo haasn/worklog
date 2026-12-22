@@ -71,6 +71,10 @@ class GitLab(PublicForge):
             self._repositories[key] = name
         return self._repositories[key]
 
+    def pushed_ref(self, row):
+        push = row.get('push_data') or {}
+        return f"refs/heads/{push.get('ref') or ''}" if push.get('ref_type') == 'branch' else None
+
     def details(self, row, kind, repository_id, url, auth):
         repository = self.repository(repository_id, url, auth)
         target = row.get('target_type')
@@ -80,4 +84,4 @@ class GitLab(PublicForge):
             target = note.get('noteable_type')
             number = note.get('noteable_iid')
         item = {'Issue': 'issue', 'WorkItem': 'issue', 'MergeRequest': 'pull_request'}.get(target)
-        return reference(repository, item, number)
+        return reference(repository, item, number, row.get('target_title'))

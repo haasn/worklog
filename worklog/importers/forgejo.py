@@ -23,6 +23,7 @@ _ACTIONS = {
     'pull_review_dismissed': 'review.dismissed',
     'publish_release': 'release.published',
 }
+_TITLED = ('create_issue', 'create_pull_request', 'merge_pull_request')
 
 
 class Forgejo(PublicForge):
@@ -50,6 +51,9 @@ class Forgejo(PublicForge):
             return None, None
         return _ACTIONS.get(row.get('op_type')), row.get('repo_id')
 
+    def pushed_ref(self, row):
+        return row.get('ref_name')
+
     def details(self, row, kind, repository_id, url, auth):
         repository = (row.get('repo') or {}).get('full_name')
         if kind.startswith(('pull_request.', 'review.')) or row.get('op_type') == 'comment_pull':
@@ -60,7 +64,7 @@ class Forgejo(PublicForge):
             return reference(repository)
         # Forgejo prefixes legacy activity content with the index and puts it first in newer JSON arrays.
         content = row.get('content')
-        number = None
+        number = title = None
         if isinstance(content, str):
             if content.startswith('['):
                 try:
@@ -69,8 +73,11 @@ class Forgejo(PublicForge):
                     parts = []
                 if isinstance(parts, list) and parts:
                     number = parts[0]
+                    # For comments and reviews, this is their text instead.
+                    if len(parts) > 1 and row.get('op_type') in _TITLED:
+                        title = parts[1]
             else:
                 number = content.partition('|')[0]
         if isinstance(number, str) and len(number) <= 19 and number.isascii() and number.isdecimal():
             number = int(number)
-        return reference(repository, item, number)
+        return reference(repository, item, number, title)

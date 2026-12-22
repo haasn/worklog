@@ -53,15 +53,18 @@ class GitHub(PublicForge):
             action = 'merged'
         return _ACTIONS.get(event_type, {}).get(action), repo.get('id')
 
+    def pushed_ref(self, row):
+        return (row.get('payload') or {}).get('ref')
+
     def details(self, row, kind, repository_id, url, auth):
         repository = (row.get('repo') or {}).get('name')
         event_type = row.get('type')
         payload = row.get('payload') or {}
         if event_type in ('PullRequestEvent', 'PullRequestReviewEvent', 'PullRequestReviewCommentEvent'):
-            number = (payload.get('pull_request') or {}).get('number') or payload.get('number')
-            return reference(repository, 'pull_request', number)
+            pull = payload.get('pull_request') or {}
+            return reference(repository, 'pull_request', pull.get('number') or payload.get('number'), pull.get('title'))
         if event_type in ('IssuesEvent', 'IssueCommentEvent'):
             issue = payload.get('issue') or {}
             item = 'pull_request' if isinstance(issue.get('pull_request'), dict) else 'issue'
-            return reference(repository, item, issue.get('number'))
+            return reference(repository, item, issue.get('number'), issue.get('title'))
         return reference(repository)
