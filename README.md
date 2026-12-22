@@ -31,7 +31,16 @@ Every command supports `--json` for JSON Lines on stdout. Errors go to stderr. I
 
 Requires a running [ActivityWatch](https://docs.activitywatch.net/en/latest/api/rest.html) server and watchers. Worklog reads local `currentwindow` and `afkstatus` buckets from `127.0.0.1:5600` (override `port` under `[importers.activitywatch]`). The first poll reads all available history. Later polls revisit the latest heartbeat in each bucket and append duration increases.
 
-**Window titles, app IDs, URLs and raw bucket names are never saved by this importer.** Exact app IDs in the [allowlist](worklog/importers/activitywatch.py) map to `terminal`, `editor` or `browser` in `data.category`. All other windows produce `window.focus` with timing but no category. Focus changes and `desktop.active` / `desktop.idle` intervals still reveal usage patterns. None of these intervals alone establishes working time.
+**Title matching is off by default.** The importer maps [recognized app IDs](worklog/importers/activitywatch.py) to `terminal`, `editor`, `browser` or `media` in `data.category`. Steam IDs of the form `steam_app_123` map to `game`. Other windows have no category. App IDs and raw bucket names are not exported. Focus changes and `desktop.active` / `desktop.idle` intervals still reveal usage patterns. None of these intervals alone establishes working time.
+
+To allow selected title fragments, add a Python regex to the existing section in `config.toml`. Use TOML single quotes to preserve backslashes:
+
+```toml
+[importers.activitywatch]
+title_regex = '(?i)\b(?:example\.org|projectname)\b'
+```
+
+`data.title_matches` contains distinct nonempty matches in title order, preserving case. The **entire match** is saved, not just capture groups; broad patterns like `.*` can expose the whole title. Recognized games skip matching. Unknown applications can still match. Changes affect new observations only; previously recorded labels remain on replay and heartbeat extension.
 
 This filtering applies to worklog only. ActivityWatch itself may store full window titles and application names.
 
