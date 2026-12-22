@@ -1,6 +1,6 @@
 """Summarize sessions over a local period."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -184,6 +184,8 @@ def report(ledger: Ledger, query: Query) -> dict:
     increment = _increment(ledger.policy)
     totals = dict.fromkeys(('actual', 'rounded', 'unassigned', 'conflict', 'excluded', 'unclaimed'), 0.0)
     rows: dict[tuple, _Row] = {}
+    # Rounded time regardless of the project filter, except that unclaimed time is not rounded.
+    by_project: dict[str, float] = defaultdict(float)
     sessions = []
     for session in ledger.sessions:
         start, end = moment(session.start), moment(session.end)
@@ -193,20 +195,27 @@ def report(ledger: Ledger, query: Query) -> dict:
             continue
         if query.task is not None and (session.task or '') != query.task:
             continue
+        if query.filters and not any(all(matcher(ledger.entries[item.index].attributes) for matcher in query.filters)
+                                     for item in session.items):
+            continue
+        length = session.end - session.start
+        overlap = (right - left) / (end - start) if length else 0
+        if session.unclaimed:
+            by_project[NONE] += length * overlap
+        elif length:
+            for key, value in session.projects.items():
+                if key is not None:
+                    by_project[key] += rounded(session, increment) * value / length * overlap
         if query.project == '':
             projects = session.projects if session.unclaimed else {}
         else:
             projects = {key: value for key, value in session.projects.items() if query.project in (None, key)}
         if not projects and (start != end or query.project is not None):
             continue
-        if query.filters and not any(all(matcher(ledger.entries[item.index].attributes) for matcher in query.filters)
-                                     for item in session.items):
-            continue
         sessions.append(_light(ledger, session, increment))
-        length = session.end - session.start
         if not length:
             continue
-        weight = sum(projects.values()) / length * ((right - left) / (end - start))
+        weight = sum(projects.values()) / length * overlap
         actual, billed = length * weight, rounded(session, increment) * weight
         state = status(session)
         if state != 'assigned':
@@ -247,6 +256,7 @@ def report(ledger: Ledger, query: Query) -> dict:
             'policy': dict(ledger.policy), 'group_by': list(query.groups), 'rows': result,
             'totals': {f'{key}_seconds': _seconds(value) for key, value in totals.items()},
         },
+        'project_seconds': {key: _seconds(value) for key, value in by_project.items()},
         'sessions': sessions,
     }
 

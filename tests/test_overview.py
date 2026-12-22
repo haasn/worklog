@@ -65,6 +65,13 @@ class OverviewTest(unittest.TestCase):
         self.assertEqual(self.rows({'date': 'all', 'group_by': 'project'}, ('01-01T10:00', 40, 'x', 'pi'),
                                    projects=both), [('Several projects', 40, 30)])
 
+    def test_time_per_project_ignores_the_project_filter(self):
+        work = [('01-31T23:40', 30, 'a', 'pi'), ('02-01T00:10', 10, 'b', 'pi'), ('02-02T10:00', 40, 'c', 'pi')]
+        for project in ({}, {'project': 'B'}, {'project': 'none'}):
+            with self.subTest(project=project):
+                result = self.report({'date': '2026-02', **project}, *work)
+                self.assertEqual(result['project_seconds'], {'a': 675, 'b': 225, 'none': 2400})
+
     def test_invalid_queries_are_rejected(self):
         for params in ({'date': '202603'}, {'after': '2026-03-01', 'before': '2026-03-01'},
                        {'group_by': 'task,task'}, {'group_by': 'type'}, {'unknown': 'x'}, {'project': 'missing'}):
