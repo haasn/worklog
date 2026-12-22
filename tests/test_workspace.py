@@ -47,7 +47,7 @@ class WorkspaceTest(unittest.TestCase):
         first, second = (s['id'] for s in self.workspace.report(DATE)['sessions'])
         task = self.task['id']
         labelled = ('10:00', '10:55', 'assigned', task, True)
-        other = ('15:00', '15:55', 'unassigned', None, False)
+        other = ('15:00', '15:55', 'unclaimed', None, False)
         for body, expected in (
                 ({'op': 'label', 'ids': [first], 'task_id': task}, [labelled, other]),
                 ({'op': 'exclude', 'ids': [first], 'excluded': True},

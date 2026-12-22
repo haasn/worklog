@@ -84,6 +84,14 @@ class SessionsTest(unittest.TestCase):
         first, other, last = self.build(events)
         self.assertEqual((other.key, other.projects), (None, {None: 45 * MINUTE}))
 
+    def test_edited_sessions_are_claimed_by_enough_project_time(self):
+        for minutes, unclaimed in ((5, True), (20, False)):
+            events = points(0, minutes, 'c') + points(minutes, 90)
+            with self.subTest(minutes=minutes):
+                session, = self.build(events, edit(0, 90))
+                self.assertEqual((session.unclaimed, session.projects),
+                                 (unclaimed, {None if unclaimed else 'c': 90 * MINUTE}))
+
     def test_idle_clips_measured_time_and_only_bridges_the_grace(self):
         def spans(until):
             idle = event(20, until=until, source='activitywatch', kind='desktop.idle')

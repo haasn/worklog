@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from .matching import SECOND, Entry, Matcher, Owners
 from .periods import _CALENDAR, _calendar_slices, _midnight, _next_date, _parse_date
 from .projects import SELECTORS, selector_path, selector_value
-from .sessions import Session
+from .sessions import SEVERAL, Session
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _RAW = ('source', 'machine', 'repository', 'branch')
@@ -43,7 +43,7 @@ class Query:
     start: date | None
     end: date | None
     groups: tuple[str, ...]
-    # An empty string selects sessions without a project or task.
+    # An empty string selects unclaimed sessions, or those without a task.
     project: str | None
     task: str | None
     filters: tuple[Matcher, ...]
@@ -92,6 +92,8 @@ def status(session: Session) -> str:
         return 'excluded'
     if session.conflict:
         return 'conflict'
+    if session.unclaimed:
+        return 'unclaimed'
     return 'assigned' if session.task is not None else 'unassigned'
 
 
@@ -153,14 +155,16 @@ def report(ledger: Ledger, query: Query) -> dict:
     Sessions are clipped to the period, and apportioned to calendar groups and
     projects by elapsed time, after rounding. Filters other than the project
     select whole sessions with a matching entry; the project filter selects
-    only the time spent on that project.
+    only the time spent on that project. Unclaimed sessions only count when
+    selected by that filter.
     """
     after = _midnight(query.start, query.zone) if query.start is not None else None
     before = _midnight(query.end, query.zone) if query.end is not None else None
     calendar = max((name for name in query.groups if name in _CALENDAR), key=_CALENDAR.__getitem__, default=None)
     names = {row['id']: row['name'] for kind in ('projects', 'tasks') for row in ledger.records[kind]}
+    names[SEVERAL] = 'Several projects'
     increment = _increment(ledger.policy)
-    totals = dict.fromkeys(('actual', 'rounded', 'unassigned', 'conflict', 'excluded'), 0.0)
+    totals = dict.fromkeys(('actual', 'rounded', 'unassigned', 'conflict', 'excluded', 'unclaimed'), 0.0)
     rows: dict[tuple, _Row] = {}
     sessions = []
     for session in ledger.sessions:
@@ -171,8 +175,10 @@ def report(ledger: Ledger, query: Query) -> dict:
             continue
         if query.task is not None and (session.task or '') != query.task:
             continue
-        projects = {key: value for key, value in session.projects.items()
-                    if query.project is None or (key or '') == query.project}
+        if query.project == '':
+            projects = session.projects if session.unclaimed else {}
+        else:
+            projects = {key: value for key, value in session.projects.items() if query.project in (None, key)}
         if not projects and (start != end or query.project is not None):
             continue
         if query.filters and not any(all(matcher(ledger.entries[item.index].attributes) for matcher in query.filters)
@@ -187,7 +193,7 @@ def report(ledger: Ledger, query: Query) -> dict:
         state = status(session)
         if state != 'assigned':
             totals[state] += actual
-        if state == 'excluded':
+        if state == 'excluded' or (state == 'unclaimed' and query.project is None):
             continue
         totals['actual'] += actual
         totals['rounded'] += billed

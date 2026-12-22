@@ -13,6 +13,8 @@ from .matching import SECOND, Entry, Owners, microseconds
 MIN_SWITCH = 15 * 60 * SECOND
 _FORGES = {'github', 'gitlab', 'forgejo'}
 _PRESENCE = {'desktop.idle', 'desktop.active'}
+# Stands in for a project where several match.
+SEVERAL = 'several'
 
 # The tasks detected in a run: none within a project (empty), or activity
 # outside any project (None).
@@ -63,7 +65,9 @@ class Session:
     candidates: frozenset[str] = frozenset()
     conflict: bool = False
     excluded: bool = False
-    # Time per project, with None for time outside any single project.
+    # Outside every project and task, so not part of any total.
+    unclaimed: bool = False
+    # Time per project, or SEVERAL. None is a task's time without a project.
     projects: dict[str | None, int] = field(default_factory=dict)
     measured: int = 0
     items: list[Item] = field(default_factory=list)
@@ -242,7 +246,8 @@ def _shares(spans: Iterable[Span], start: int, end: int) -> dict[str | None, int
     for span in spans:
         elapsed = min(span.end, end) - max(span.start, start)
         if elapsed > 0:
-            shares[next(iter(span.projects)) if len(span.projects) == 1 else None] += elapsed
+            project = SEVERAL if len(span.projects) > 1 else next(iter(span.projects), None)
+            shares[project] += elapsed
             remaining -= elapsed
     if remaining:
         shares[None] += remaining
@@ -327,6 +332,31 @@ def _covers(records: Iterable[dict]) -> list[tuple[Window, dict]]:
     return result
 
 
+def _settle(session: Session, links: dict[str, set[str]]) -> None:
+    """Leave no time without a project in a session which has one."""
+    owned = {project: elapsed for project, elapsed in session.projects.items() if project is not None}
+    total = sum(owned.values())
+    length = session.end - session.start
+    if session.task is None and not session.conflict:
+        if session.record is None:
+            session.unclaimed = session.key is None
+        else:
+            session.unclaimed = total < MIN_SWITCH and total * 2 < length
+    if session.unclaimed:
+        session.projects = {None: length}
+    elif None in session.projects:
+        if session.task is not None and len(links[session.task]) == 1:
+            # Work on a task belongs to its project even without evidence for it.
+            project, = links[session.task]
+            owned[project] = owned.get(project, 0) + length - total
+        elif total:
+            owned = {project: elapsed * length // total for project, elapsed in owned.items()}
+            owned[max(owned, key=owned.__getitem__)] += length - sum(owned.values())
+        else:
+            return
+        session.projects = owned
+
+
 def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[dict]],
           grace: int) -> list[Session]:
     """Return disjoint sessions in order.
@@ -388,10 +418,7 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
                 result.pop()
         result.append(session)
     for session in result:
-        if session.task is not None and len(links[session.task]) == 1 and None in session.projects:
-            # Work on a task belongs to its project even without evidence for it.
-            project, = links[session.task]
-            session.projects[project] = session.projects.get(project, 0) + session.projects.pop(None)
+        _settle(session, links)
         if not session.id:
             first = min(session.items)
             session.id = sha256('\0'.join((*entries[first.index].ref, str(session.start))).encode()).hexdigest()[:32]

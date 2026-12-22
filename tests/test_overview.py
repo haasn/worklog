@@ -48,8 +48,22 @@ class OverviewTest(unittest.TestCase):
         result = self.report({'date': 'all'}, *work, sessions=[dict(cover, id='x', excluded=True)])
         self.assertEqual(result['summary']['totals'], {
             'actual_seconds': 3600, 'rounded_seconds': 3600, 'unassigned_seconds': 3600,
-            'conflict_seconds': 0, 'excluded_seconds': 3600})
+            'conflict_seconds': 0, 'excluded_seconds': 3600, 'unclaimed_seconds': 0})
         self.assertEqual([s['status'] for s in result['sessions']], ['excluded', 'unassigned'])
+
+    def test_unclaimed_sessions_only_count_when_selected(self):
+        work = [('01-01T10:00', 40, 'x', 'pi'), ('01-01T12:00', 20, 'a', 'pi'), ('01-01T12:20', 10, 'x', 'pi')]
+        for params, rows, unclaimed in (({}, [('A', 30, 30)], 2400), ({'project': 'none'}, [(None, 40, 30)], 2400),
+                                        ({'project': 'A'}, [('A', 30, 30)], 0)):
+            with self.subTest(params=params):
+                params = {'date': 'all', 'group_by': 'project'} | params
+                self.assertEqual(self.rows(params, *work), rows)
+                self.assertEqual(self.report(params, *work)['summary']['totals']['unclaimed_seconds'], unclaimed)
+
+    def test_time_matching_several_projects_counts(self):
+        both = [{'id': name, 'name': name, 'over': [], 'match': [{'field': 'project', 'value': 'x'}]} for name in 'ab']
+        self.assertEqual(self.rows({'date': 'all', 'group_by': 'project'}, ('01-01T10:00', 40, 'x', 'pi'),
+                                   projects=both), [('Several projects', 40, 30)])
 
     def test_invalid_queries_are_rejected(self):
         for params in ({'date': '202603'}, {'after': '2026-03-01', 'before': '2026-03-01'},
