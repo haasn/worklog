@@ -2,10 +2,13 @@ import {
   api, dimensions, downloadSummary, el, empty, evidenceInspector, filters, localDate,
   option, overview, panel, queryFor, sessionList, statuses, taskOptions,
 } from './report.js';
+import {createEditor} from './editor.js';
+import {manage, ruleEditor, taskEditor} from './manage.js';
 
 const views = {
   overview: ['Activity reporting', 'Overview', 'Understand how your journal adds up, from recorded activity to rounded time.'],
   timeline: ['Activity reporting', 'Timeline', 'Follow consolidated work sessions and trace them back to the original journal observations.'],
+  tasks: ['Classification', 'Tasks & rules', 'Name your work and teach the report how to match the evidence that belongs to it.'],
 };
 
 const byId = id => document.getElementById(id);
@@ -21,6 +24,17 @@ let lastRequestedQuery = activeQuery;
 let pending;
 let drill;
 let timelineStatus = '';
+const openEditor = createEditor(byId('editor'), (query, success, undo) => {
+  notify(success, undo);
+  load(query);
+});
+const edit = options => openEditor(state, activeQuery, options);
+
+function notify(message, undo) {
+  byId('notice').hidden = !message;
+  byId('notice-text').textContent = message;
+  byId('notice-actions').replaceChildren(...(undo ? [el('button', {class: 'small', type: 'button', onclick: () => edit(undo)}, 'Undo')] : []));
+}
 
 function currentView() {
   const view = location.hash.slice(1);
@@ -101,10 +115,18 @@ function render() {
   const timezone = byId('timezone');
   timezone.hidden = !state;
   if (state) timezone.textContent = state.policy.timezone;
-  byId('heading-actions').replaceChildren(...(state && view === 'overview' ? [
-    el('button', {type: 'button', onclick: () => downloadSummary(state.summary)}, '↓ Download JSON'),
-  ] : []));
-  if (state) content.replaceChildren(...(view === 'overview' ? overview(state, showDrill) : [timeline()]));
+  controls.hidden = view === 'tasks';
+  const actions = [];
+  if (state && view === 'overview') actions.push(el('button', {type: 'button', onclick: () => downloadSummary(state.summary)}, '↓ Download JSON'));
+  if (state && view === 'tasks') actions.push(
+    el('button', {type: 'button', disabled: !state.records.tasks.some(task => !task.archived), onclick: () => ruleEditor(state, edit)}, '+ New rule'),
+    el('button', {type: 'button', class: 'primary', onclick: () => taskEditor(edit)}, '+ New task'),
+  );
+  byId('heading-actions').replaceChildren(...actions);
+  if (state) {
+    const nodes = view === 'overview' ? overview(state, showDrill) : view === 'tasks' ? manage(state, edit) : [timeline()];
+    content.replaceChildren(...nodes);
+  }
 }
 
 async function load(query) {
@@ -113,16 +135,25 @@ async function load(query) {
   const controller = new AbortController();
   pending = controller;
   content.setAttribute('aria-busy', 'true');
+  const undo = byId('notice-actions').querySelector('button');
+  if (undo) undo.disabled = true;
+  byId('retry').hidden = false;
   showError('');
   try {
     const result = await api(`/api/state?${query}`, {signal: controller.signal});
     if (controller.signal.aborted) return;
-    if (!state && !query.has('date') && !query.has('after')) seedDates(result.policy.timezone);
-    activeQuery = query;
+    activeQuery = new URLSearchParams(query);
+    if (!query.has('date') && !query.has('after')) {
+      seedDates(result.policy.timezone);
+      if (result.summary.period.start) fields.month.value = result.summary.period.start.slice(0, 7);
+      activeQuery.set('date', fields.month.value);
+    }
     state = result;
     drill = undefined;
     const task = fields.task.value;
-    fields.task.replaceChildren(...taskOptions(result.records.tasks, task, 'Any task'));
+    const options = taskOptions(result.records.tasks, task, 'Any task');
+    if (task && !result.records.tasks.some(record => record.id === task)) options.push(option(task, 'Unavailable task', true));
+    fields.task.replaceChildren(...options);
     updateControlCounts();
     render();
   } catch (error) {
@@ -133,6 +164,7 @@ async function load(query) {
     if (pending === controller) {
       pending = undefined;
       content.setAttribute('aria-busy', 'false');
+      if (undo) undo.disabled = false;
     }
   }
 }
@@ -157,7 +189,6 @@ controls.addEventListener('submit', event => {
     return;
   }
   groups.open = filterPopover.open = false;
-  byId('retry').hidden = false;
   load(query);
 });
 document.addEventListener('click', event => {

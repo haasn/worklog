@@ -19,6 +19,8 @@
       <p class="nav-label">Reports</p>
       <a href="#overview" data-view="overview" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg>Overview</a>
       <a href="#timeline" data-view="timeline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M5 6h12M5 12h15M5 18h8"/></svg>Timeline</a>
+      <p class="nav-label">Manage</p>
+      <a href="#tasks" data-view="tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h16"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="19" r="2"/></svg>Tasks &amp; rules</a>
     </nav>
     <div class="sidebar-foot"><span class="local-dot" aria-hidden="true"></span><span>Local workspace<small>Evidence stays in your journal</small></span></div>
   </aside>
@@ -47,7 +49,7 @@
           <button type="submit" class="primary">Apply</button>
         </div>
       </form>
-      <div id="notice" class="notice" role="status" hidden></div>
+      <div id="notice" class="notice" hidden><span id="notice-text" role="status"></span><span id="notice-actions"></span></div>
       <div id="request-error" class="error-banner" role="alert" hidden><p id="error-text"></p><button class="small" id="retry" type="button">Retry</button></div>
       <div id="content" aria-busy="true"><div class="empty">Loading activity…</div></div>
     </div>
@@ -55,6 +57,10 @@
   <dialog id="inspector" aria-labelledby="inspector-title" class="inspector">
     <div class="dialog-header"><div><p class="eyebrow">Session detail</p><h2 id="inspector-title">Evidence inspector</h2></div><form method="dialog"><button type="submit" class="icon-button" aria-label="Close evidence inspector">×</button></form></div>
     <div id="inspector-content" class="dialog-content"></div>
+  </dialog>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <div class="dialog-header"><div><p class="eyebrow">Report changes</p><h2 id="editor-title"></h2></div><button type="button" class="icon-button" aria-label="Close change editor">×</button></div>
+    <div class="dialog-content"></div>
   </dialog>
 </body>
 </html>
