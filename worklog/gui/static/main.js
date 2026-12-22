@@ -176,6 +176,7 @@ function show() {
   document.title = `${pages[name]} · Worklog`;
   byId('navigation').replaceChildren(...Object.entries(pages).map(([key, label]) => {
     const node = link({}, key, label, key === 'review' && state.report && pending().count > 0 && el('span', {class: 'count'}, pending().count));
+    node.className = 'nav-item';
     node.dataset.focus = `page-${key}`;
     if (key === name) node.setAttribute('aria-current', 'page');
     return node;
