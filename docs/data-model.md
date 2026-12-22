@@ -50,6 +50,8 @@ For records without IDs, derive a stable fingerprint from immutable source field
 
 The writer suppresses repeats in its own daily file. Readers also deduplicate across machines. Ignore differences in `machine` for otherwise identical copies. For a growing heartbeat with the same start and payload, take the largest observed duration, never the sum. Append an extension only if it increases the known duration. Flag other conflicting payloads for inspection rather than silently choosing a winner. Source edits and deletions are not automatically mirrored.
 
+Forge observations can be enriched on replay with a previously missing repository label or item reference. Keep the first known repository label, since a repository can be renamed; differing item references still conflict.
+
 A shell command, an editor save and a commit are distinct observations even if simultaneous. Preventing overlapping work time from being counted twice is a reporting concern, not deduplication.
 
 ## Checkpoints

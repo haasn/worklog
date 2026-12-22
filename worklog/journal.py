@@ -20,6 +20,15 @@ def sync_dir(path: Path) -> None:
         os.close(fd)
 
 
+def _forge_details(event):
+    body = dict(event)
+    data = dict(body.pop('data', {}))
+    details = {key: data.pop(key) for key in ('repository', 'item_kind', 'item_number') if key in data}
+    if data:
+        body['data'] = data
+    return body, details
+
+
 def merge(index: Index, event: Event) -> str:
     key = event['source'], event['id']
     previous = index.get(key)
@@ -29,9 +38,22 @@ def merge(index: Index, event: Event) -> str:
     comparable = dict(previous, machine=event['machine'])
     if 'duration' in previous and 'duration' in event:
         comparable['duration'] = event['duration']
-    if comparable != event:
+    candidate = event
+    enriched = False
+    if event['source'] in ('github', 'gitlab', 'forgejo'):
+        comparable, old = _forge_details(comparable)
+        candidate, new = _forge_details(event)
+        for field in ('item_kind', 'item_number'):
+            if field in old and field in new and old[field] != new[field]:
+                raise ValueError(f'conflicting observation {key!r}')
+        # The repository name is a snapshot; a replay may see a rename.
+        details = new | old
+        enriched = details != old
+        if details:
+            event = dict(candidate, data=candidate.get('data', {}) | details)
+    if comparable != candidate:
         raise ValueError(f'conflicting observation {key!r}')
-    if 'duration' not in event or event['duration'] <= previous['duration']:
+    if not enriched and ('duration' not in event or event['duration'] <= previous['duration']):
         return 'duplicate'
     index[key] = event
     return 'updated'
@@ -104,7 +126,8 @@ class Journal:
                 result = merge(index, event)
                 counts[result] += 1
                 if result != 'duplicate':
-                    lines.append(json.dumps(event, separators=(',', ':')) + '\n')
+                    entry = index[event['source'], event['id']]
+                    lines.append(json.dumps(entry, separators=(',', ':')) + '\n')
             if self.dry_run:
                 continue
             self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)

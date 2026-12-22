@@ -11,12 +11,25 @@ from pathlib import Path
 from .importers.activitywatch import ActivityWatch
 from .importers.claude import Claude
 from .importers.fish import Fish
+from .importers.forge import PublicForge
+from .importers.forgejo import Forgejo
 from .importers.git import Git
+from .importers.github import GitHub
+from .importers.gitlab import GitLab
 from .importers.pi import Pi
 from .importers.zed import Zed
 
-SOURCES = {'activitywatch': ActivityWatch, 'claude': Claude, 'fish': Fish,
-           'git': Git, 'pi': Pi, 'zed': Zed}
+SOURCES = {
+    'activitywatch': ActivityWatch,
+    'claude': Claude,
+    'fish': Fish,
+    'forgejo': Forgejo,
+    'git': Git,
+    'github': GitHub,
+    'gitlab': GitLab,
+    'pi': Pi,
+    'zed': Zed,
+}
 
 
 def xdg(name: str, default: str) -> Path:
@@ -83,6 +96,8 @@ def set_enabled(name: str, active: bool, path: str | None = None) -> None:
         raise ValueError(f'unknown importer: {name}')
     if name == 'activitywatch' and path is not None:
         raise ValueError('ActivityWatch uses the local server, not a file path')
+    if path is not None and issubclass(SOURCES[name], PublicForge):
+        raise ValueError(f'configure [importers.{name}] in config.toml instead of passing a file path')
     if path is not None:
         path = str(Path(path).expanduser().absolute())
     target = config_path().resolve()

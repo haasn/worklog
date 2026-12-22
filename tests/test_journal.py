@@ -33,6 +33,17 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(events(self.root, '2026', after=result[0]['ts'], before=result[1]['ts']),
                          result[:1])
 
+    def test_forge_reference_enrichment(self):
+        event = dict(self.event, source='gitlab', data={'repository_id': 9})
+        self.writer.append([event])
+        named = dict(event, data=dict(event['data'], repository='org/repo', item_kind='pull_request', item_number=11))
+        self.assertEqual(self.writer.append([named]), {'updated': 1})
+        renamed = dict(named, data=dict(named['data'], repository='org/renamed'))
+        self.assertEqual(self.writer.append([renamed, event]), {'duplicate': 2})
+        self.assertEqual(events(self.root)[0]['data'], named['data'])
+        with self.assertRaisesRegex(ValueError, 'conflicting'):
+            self.writer.append([dict(named, data=dict(named['data'], item_number=12))])
+
     def test_partial_tail_and_corruption(self):
         self.writer.append([self.event])
         with self.path.open('ab') as stream:
