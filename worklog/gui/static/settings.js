@@ -3,7 +3,7 @@ import {api, el, option, panel} from './report.js';
 const policyFields = [
   ['timezone', 'Report timezone', 'Controls calendar dates, period boundaries and date-bounded rules.'],
   ['inactivity_grace', 'Inactivity grace', 'The longest idle gap that compatible observations may bridge.'],
-  ['rounding', 'Rounding increment', 'Round each consolidated session up once, before allocating time to local dates.'],
+  ['rounding', 'Rounding increment', 'Round each session to the nearest multiple. Sessions shorter than half of it count as zero.'],
 ];
 
 const durationPattern = '[1-9][0-9]*[smhd]';

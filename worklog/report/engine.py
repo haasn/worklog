@@ -74,7 +74,7 @@ def _nearby(sessions: list[Session], events: list[Observation], grace: timedelta
 def _rounded_seconds(actual: timedelta, rounding: timedelta) -> float:
     if rounding:
         units, remainder = divmod(actual, rounding)
-        actual = (units + bool(remainder)) * rounding
+        actual = (units + (2 * remainder >= rounding)) * rounding
     return actual.total_seconds()
 
 

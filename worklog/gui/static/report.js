@@ -163,7 +163,7 @@ export function metrics(summary) {
   const {totals, unresolved_seconds} = summary;
   return el('section', {class: 'metrics', 'aria-label': 'Report totals'}, [
     ['Actual time', totals.actual_seconds, 'Accounted activity', 'actual'],
-    ['Rounded time', totals.rounded_seconds, summary.policy.rounding === '0m' ? 'Rounding disabled' : `Rounded up by ${summary.policy.rounding} per session`, 'rounded'],
+    ['Rounded time', totals.rounded_seconds, summary.policy.rounding === '0m' ? 'Rounding disabled' : `Each session to the nearest ${summary.policy.rounding}`, 'rounded'],
     ['Needs review', unresolved_seconds, `${duration(totals.unassigned_seconds)} unassigned · ${duration(totals.conflict_seconds)} in conflict`, 'unresolved'],
     ['Excluded time', totals.excluded_seconds, 'Outside the accounted total', 'excluded'],
   ].map(([label, amount, description, kind]) => el('article', {class: `metric ${kind}`},

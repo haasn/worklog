@@ -22,7 +22,7 @@ class GuiApiTest(unittest.TestCase):
         self.root = base / 'data/worklog'
         self.config = base / 'config/worklog/config.toml'
         self.config.parent.mkdir(parents=True)
-        self.config.write_text("# preserve the config\n[report]\ntimezone = 'Asia/Tokyo'\n")
+        self.config.write_text("# preserve the config\n[report]\ntimezone = 'Asia/Tokyo'\nrounding = '4m'\n")
         self.activity = self.root / 'activity'
         Journal(self.activity, 'one').append([
             {'v': 1, 'source': 'git', 'id': 'first', 'machine': 'one', 'type': 'git.commit',
@@ -62,8 +62,8 @@ class GuiApiTest(unittest.TestCase):
         session, = state['sessions']
         self.assertEqual(row['group'], {'day': '2025-02-01', 'source': 'git'})
         self.assertEqual(row['session_ids'], [session['id']])
-        self.assertEqual((row['actual_seconds'], row['rounded_seconds']), (60, 450))
-        self.assertEqual((session['actual_seconds'], session['rounded_seconds']), (120, 900))
+        self.assertEqual((row['actual_seconds'], row['rounded_seconds']), (60, 120))
+        self.assertEqual((session['actual_seconds'], session['rounded_seconds']), (120, 240))
         full = self.request('state?date=all')
         self.assertEqual(len(full['sessions']), 2)
         self.assertIsNone(full['summary']['period']['start'])
