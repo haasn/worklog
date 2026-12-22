@@ -90,4 +90,21 @@ if [[ ! -e $config/worklog/config.toml && ! -L $config/worklog/config.toml ]]; t
 else
     echo "Preserved $config/worklog/config.toml"
 fi
-"$launcher" sources
+sources=$("$launcher" sources)
+echo "$sources"
+
+if ! command -v systemctl >/dev/null || ! systemctl --user daemon-reload; then
+    echo 'No systemd user manager available. Run worklog import manually or with a scheduler.'
+elif systemctl --user is-active --quiet worklog-import.timer; then
+    echo 'The worklog timer is already active.'
+elif [[ $sources != *': enabled'* ]]; then
+    echo 'Enable a source first with worklog enable SOURCE.'
+else
+    echo 'The first import reads all retained history. Check your hostname and journal sync first.'
+    if ask 'Start importing every five minutes and enable at login?'; then
+        systemctl --user enable --now worklog-import.timer
+    else
+        echo 'Preview with: worklog import --dry-run'
+        echo 'Start later with: systemctl --user enable --now worklog-import.timer'
+    fi
+fi
