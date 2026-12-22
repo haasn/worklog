@@ -127,8 +127,9 @@ class WorkspaceTest(unittest.TestCase):
         api = self.workspace
         result += [api.report(DATE), *(api.session(row['id']) for row in api.report(DATE)['sessions']), api.fields(),
                    api.suggestions(), api.match({'patterns': {'window_title': ['sentinel']}}),
+                   api.branches(), api.evidence({'ids': [row['id'] for row in api.report(DATE)['sessions']], 'patterns': {}}),
                    *(api.values(row['field']) for row in api.fields()['fields'])]
-        self.assertEqual(result[-1 - len(api.fields()['fields'])]['count'], 1)
+        self.assertEqual(result[-3 - len(api.fields()['fields'])]['count'], 1)
         self.assertNotIn('SENTINEL', json.dumps(result))
         self.assertIn('Demo', json.dumps(result))
 
@@ -141,12 +142,53 @@ class WorkspaceTest(unittest.TestCase):
             {'field': 'project', 'value': 'other', 'count': 18},
             {'field': 'project', 'value': 'notes', 'count': 6}])
 
+    def test_branches_are_listed_by_last_use(self):
+        self.change('tasks', {'name': 'Other', 'patterns': {'branch': ['^new']}, 'projects': ['work']})
+        self.journal.append([{'v': 1, 'source': 'git', 'id': str(day), 'machine': 'machine', 'type': 'git.commit',
+                              'ts': f'2026-03-0{day}T10:00:00Z', 'project': project, 'branch': branch}
+                             for day, project, branch in ((4, 'work', 'old'), (5, 'work', 'new_v2'), (6, 'other', 'new'),
+                                                          (7, 'work', 'old'))])
+        rows = self.workspace.branches()['branches']
+        self.assertEqual([(row['branch'], row['count'], row['projects'], row['task']) for row in rows],
+                         [('old', 2, ['work'], False), ('new', 1, [], False), ('new_v2', 1, ['work'], True)])
+        self.assertEqual([row['branch'] for row in self.workspace.branches('work', '^N')['branches']], ['new_v2'])
+
+    def test_labelling_can_save_the_task_in_the_same_edit(self):
+        before = self.workspace.report(DATE)
+        session = before['sessions'][0]['id']
+        rules = {'patterns': {'project': ['^work$']}}
+        for task in ({'name': 'New', **rules}, {**self.task, **rules}):
+            with self.subTest(task=task['name']):
+                result = self.change('session', {'op': 'label', 'ids': [session], 'task': task})
+                saved = result['saved'][0]
+                self.assertEqual((saved['name'], saved['patterns']), (task['name'], rules['patterns']))
+                self.assertEqual(result['report']['sessions'][0]['task_id'], saved['id'])
+                self.undo(result)
+                after = self.workspace.report(DATE)
+                self.assertEqual(after['sessions'], before['sessions'])
+                self.assertEqual([(row['name'], row['patterns']) for row in after['tasks']], [('Task', {})])
+
+    def test_evidence_is_limited_to_the_sessions_and_projects(self):
+        self.journal.append([{'v': 1, 'source': 'git', 'id': branch, 'machine': 'machine', 'type': 'git.commit',
+                              'ts': f'2026-03-0{day}T10:0{minute}:00Z', 'project': project, 'branch': branch}
+                             for day, minute, project, branch in ((4, 0, 'work', 'one'), (4, 1, 'work', 'two'),
+                                                                  (4, 2, 'other', 'three'), (5, 0, 'work', 'four'))])
+        ids = [row['id'] for row in self.workspace.report({'date': '2026-03-04'})['sessions']]
+        def values(**body):
+            return [(row['field'], row['value']) for row in self.workspace.evidence({'ids': ids, **body})['attributes']]
+        self.assertEqual(values(patterns={'branch': ['^one$']}, projects=['work']), [('branch', 'two')])
+        self.assertEqual(values(patterns={}), [('project', 'work'), ('project', 'other'), ('branch', 'one'),
+                                               ('branch', 'two'), ('branch', 'three')])
+
     def test_attribute_values_and_draft_matches(self):
         self.journal.append([{'v': 1, 'source': 'pi', 'id': name, 'machine': 'machine', 'type': 'agent.prompt',
                               'ts': '2026-03-04T10:00:00Z', 'data': {'cwd': f'/home/me/src/{name}'}}
                              for name in ('one', 'two')])
         values = self.workspace.values('data.cwd', 'src')['values']
         self.assertEqual(values[0], {'value': '~/src', 'count': 2})
+        self.assertEqual(self.workspace.values('data.cwd', regex='^~/SRC/(one|x)$')['total'], 1)
+        with self.assertRaisesRegex(ValueError, 'invalid regular expression'):
+            self.workspace.values('data.cwd', regex='(')
         self.assertEqual(self.workspace.values('project', projects='work')['values'],
                          [{'value': 'work', 'count': 12}])
         draft = self.workspace.match({'patterns': {'cwd': ['^~/src/'], 'project': ['work']}})

@@ -33,7 +33,7 @@ class OverviewTest(unittest.TestCase):
         self.assertEqual(self.rows({'date': 'all', 'project': 'B', 'group_by': 'project'}, *work), [('B', 10, 7.5)])
 
     def test_filters_select_whole_sessions_with_one_matching_entry(self):
-        work = [('01-01T10:00', 30, 'a', 'pi'), ('01-01T10:30', 30, 'b', 'git')]
+        work = [('01-01T10:00', 50, 'a', 'pi'), ('01-01T10:50', 10, 'b', 'git')]
         for params, expected in (({'source': 'git'}, 60), ({'source': 'g*'}, 60), ({'source': 'g'}, None),
                                  ({'source': 'git', 'machine': 'pi'}, None), ({'task': 'none'}, 60),
                                  ({'project': 'none'}, None)):
@@ -71,6 +71,14 @@ class OverviewTest(unittest.TestCase):
             with self.subTest(project=project):
                 result = self.report({'date': '2026-02', **project}, *work)
                 self.assertEqual(result['project_seconds'], {'a': 675, 'b': 225, 'none': 2400})
+
+    def test_time_per_task_ignores_the_task_filter(self):
+        task = {'id': 't', 'name': 'T', 'projects': [], 'patterns': {'source': ['^git$']}}
+        work = [('01-01T10:00', 60, 'a', 'git'), ('01-01T12:00', 30, 'a', 'pi'), ('01-01T14:00', 30, 'b', 'pi')]
+        for params, expected in (({}, {'t': 3600, 'none': 3600}), ({'task': 'T'}, {'t': 3600, 'none': 3600}),
+                                 ({'task': 'none', 'project': 'A'}, {'t': 3600, 'none': 1800})):
+            with self.subTest(params=params):
+                self.assertEqual(self.report({'date': 'all', **params}, *work, tasks=[task])['task_seconds'], expected)
 
     def test_chart_adds_up_to_the_total(self):
         work = [('01-31T23:40', 30, 'a', 'pi'), ('02-01T00:10', 10, 'b', 'pi'), ('02-02T10:00', 40, 'c', 'pi')]

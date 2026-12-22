@@ -2,11 +2,14 @@
 const directories = ['data.cwd', 'data.directory'];
 const quote = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** The key of patterns for an attribute. */
+export const patternKey = field => field === 'data.title_matches' ? 'window_title' : field.replace(/^data\./, '');
+
 /** Add a pattern which matches exactly one value of an attribute, or everything below a directory. */
 export function addValue(patterns, field, value) {
-  if (field === 'data.title_matches') return addRegex(patterns, 'window_title', quote(value));
+  if (field === 'data.title_matches') return addRegex(patterns, patternKey(field), quote(value));
   const regex = directories.includes(field) ? `^${quote(value.replace(/\/$/, ''))}(/|$)` : `^${quote(value)}$`;
-  return addRegex(patterns, field.replace(/^data\./, ''), regex);
+  return addRegex(patterns, patternKey(field), regex);
 }
 
 export function addRegex(patterns, key, regex) {
@@ -45,3 +48,8 @@ export function projectId(name, taken) {
 /** Save projects as a single edit. Each is a draft with the record it replaces, if any. */
 export const saveProjects = (...rows) => ['config', {changes: rows.map(({id, draft, record}) =>
   ({table: ['project', id], value: draft ? projectTable(draft) : null, expected: record?.config ?? null}))}];
+
+const taskFields = ['id', 'revision', 'name', 'color', 'archived', 'patterns', 'projects'];
+
+export const taskRecord = record => Object.fromEntries(taskFields.filter(key => key in record).map(key => [key, record[key]]));
+export const saveTask = record => ['tasks', taskRecord(record)];

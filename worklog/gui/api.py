@@ -8,7 +8,9 @@ _workspace = Workspace()
 def _read(name: str, query: dict[str, str]) -> dict | None:
     if name == 'report':
         return _workspace.report(query)
-    arguments = {'session': {'id'}, 'fields': set(), 'suggestions': set(), 'values': {'field', 'search', 'projects'}}
+    arguments = {'session': {'id'}, 'fields': set(), 'suggestions': set(),
+                 'branches': {'projects', 'regex'},
+                 'values': {'field', 'search', 'projects', 'regex'}}
     if name not in arguments:
         return None
     if not query.keys() <= arguments[name]:
@@ -19,7 +21,10 @@ def _read(name: str, query: dict[str, str]) -> dict | None:
         return _workspace.fields()
     if name == 'suggestions':
         return _workspace.suggestions()
-    return _workspace.values(query.get('field', ''), query.get('search', ''), query.get('projects', ''))
+    if name == 'branches':
+        return _workspace.branches(query.get('projects', ''), query.get('regex', ''))
+    return _workspace.values(query.get('field', ''), query.get('search', ''), query.get('projects', ''),
+                             query.get('regex', ''))
 
 
 def dispatch(method: str, path: str, query: dict[str, str], body: dict) -> dict:
@@ -29,6 +34,8 @@ def dispatch(method: str, path: str, query: dict[str, str], body: dict) -> dict:
             return result
         if method == 'POST' and name == 'match':
             return _workspace.match(body)
+        if method == 'POST' and name == 'evidence':
+            return _workspace.evidence(body)
         if method == 'POST' and name.startswith('edit/'):
             return _workspace.change(name.removeprefix('edit/'), body, query)
         raise ValueError('unknown report endpoint')

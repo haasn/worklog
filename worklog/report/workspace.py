@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from stat import S_ISREG
 from threading import Lock
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 from ..config import sources, xdg
@@ -16,7 +16,7 @@ from ..model import Event
 from . import matching, overview, sessions, settings, store
 from .matching import SECOND, Entry, Owners
 from .overview import Ledger, stamp
-from .patterns import Patterns, Titles, parse_projects
+from .patterns import TITLE, UNSPECIFIC, Patterns, Titles, parse_projects
 from .projects import git_projects
 
 Records = dict[str, list[dict]]
@@ -146,8 +146,9 @@ class Workspace:
             return {'fields': [{'field': field, 'count': values.total(), 'distinct': len(values)}
                                for field, values in sorted(self._attributes(self._ledger()).items())]}
 
-    def values(self, field: str, search: str = '', projects: str = '') -> dict:
+    def values(self, field: str, search: str = '', projects: str = '', regex: str = '') -> dict:
         """Find the most common values of an attribute, optionally within some projects."""
+        pattern = _compile(regex)
         with self._lock:
             ledger = self._ledger()
             if projects:
@@ -163,16 +164,35 @@ class Workspace:
                     if len(path.parts) > (1 if value.startswith('~') else 3):
                         nested[str(path)] += count
             counts = nested
-        found = [(value, count) for value, count in counts.items() if search.casefold() in value.casefold()]
+        found = [(value, count) for value, count in counts.items() if search.casefold() in value.casefold() and pattern.search(value)]
         found.sort(key=lambda item: (-item[1], item[0]))
         return {'values': [{'value': value, 'count': count} for value, count in found[:100]], 'total': len(found)}
 
+    def branches(self, projects: str = '', regex: str = '') -> dict:
+        """List branches, the most recently used first, and whether a task matches them by name."""
+        pattern = _compile(regex)
+        scope = set(projects.split(',')) if projects else None
+        found: dict[str, dict] = {}
+        with self._lock:
+            ledger = self._ledger()
+            links = {row['id']: set(row['projects']) for row in ledger.records['tasks']}
+            matcher = Patterns(ledger.records['tasks'])
+            for entry, owner in zip(ledger.entries, ledger.owners):
+                if (name := entry.event.get('branch')) is None or scope is not None and not scope & owner.projects:
+                    continue
+                row = found.setdefault(name, {'branch': name, 'count': 0, 'projects': set(), 'task': False})
+                row['count'] += 1
+                row['last'] = entry.start
+                row['projects'] |= owner.projects
+                row['task'] = row['task'] or any(
+                    not links[task] or links[task] & owner.projects
+                    for task in matcher(entry.event['source'], (('branch', name),)).best)
+        rows = sorted((row for row in found.values() if pattern.search(row['branch'])), key=lambda row: -row['last'])
+        return {'branches': [dict(row, last=stamp(row['last']), projects=sorted(row['projects'])) for row in rows]}
+
     def match(self, body: dict) -> dict:
         """Count what a draft project or task would match, and which other projects also match."""
-        if body.keys() - {'id', 'patterns', 'projects'}:
-            raise ValueError('expected patterns and optional projects')
-        draft = store.validate_record('tasks', {'name': 'draft', 'patterns': body.get('patterns'),
-                                                'projects': body.get('projects', [])})
+        draft = _draft(body, 'id')
         matcher = Patterns([dict(draft, id='draft')])
         scope = set(draft['projects'])
         with self._lock:
@@ -192,6 +212,29 @@ class Workspace:
                     shared.update(other.strong if own.strong else () if other.strong else other.weak)
             return {'count': count, 'last': stamp(last) if last is not None else None,
                     'shared': [{'project_id': project, 'count': number} for project, number in shared.most_common()]}
+
+    def evidence(self, body: dict) -> dict:
+        """List attributes of sessions which could identify a draft task, but do not yet match it."""
+        draft = _draft(body, 'ids')
+        if not isinstance(body.get('ids'), list):
+            raise ValueError('choose a session')
+        matcher = Patterns([dict(draft, id='draft')])
+        scope = set(draft['projects'])
+        skipped = UNSPECIFIC | ({'project', 'repository'} if scope else set())
+        counts: dict[str, Counter[str]] = {}
+        with self._lock:
+            ledger = self._ledger()
+            found = {item.index: item.owners for identity in body['ids'] for item in _session(ledger, identity).items}
+            for index, owner in found.items():
+                if scope and not scope & owner.projects:
+                    continue
+                entry = ledger.entries[index]
+                for field, value in entry.attributes:
+                    name = TITLE if field == 'data.title_matches' else field
+                    if field not in skipped and not matcher(entry.event['source'], ((name, value),)).best:
+                        counts.setdefault(field, Counter())[value] += 1
+        return {'attributes': [{'field': field, 'value': value, 'count': count} for field, values in counts.items()
+                               for value, count in values.most_common(10)]}
 
     def suggestions(self) -> dict:
         """Find common attributes of recent entries which no project claims."""
@@ -235,6 +278,21 @@ class Workspace:
                 saved, undo = _save(edits[action](ledger, body, action))
                 result = {'saved': saved, 'undo': {'action': 'undo', 'body': {'changes': undo}}}
             return result | {'report': self._report(params)}
+
+
+def _draft(body: dict, *others: str) -> dict:
+    if body.keys() - {'patterns', 'projects', *others}:
+        raise ValueError('expected patterns and optional projects')
+    return store.validate_record('tasks', {'name': 'draft', 'patterns': body.get('patterns'),
+                                           'projects': body.get('projects', [])})
+
+
+def _compile(regex: str) -> re.Pattern[str]:
+    """Compile a regular expression in the same way as those of projects and tasks."""
+    try:
+        return re.compile(regex, re.IGNORECASE)
+    except re.error as exc:
+        raise ValueError(f'invalid regular expression: {exc}') from None
 
 
 def _count(entries: Iterable[Entry], fields: tuple[str, ...] | None = None) -> dict[str, Counter[str]]:
@@ -409,11 +467,20 @@ def _make_room(ledger: Ledger, start: int, end: int, *keep: str) -> list[Change]
 
 def _session_edit(ledger: Ledger, body: dict, _: str) -> list[Change]:
     operation = body.get('op')
+    saved: list[Change] = []
+    if operation == 'label' and 'task' in body:
+        # Changing the task first could change which sessions there are.
+        if not isinstance(body['task'], dict) or body['task'].get('deleted') or 'task_id' in body:
+            raise ValueError('expected a task to save')
+        (kind, record), = _task(ledger, body['task'], 'tasks')
+        record = {'id': uuid4().hex, **record}
+        saved.append((kind, record))
+        body = {key: value for key, value in body.items() if key != 'task'} | {'task_id': record['id']}
     expected = {'label': {'ids', 'task_id'}, 'exclude': {'ids', 'excluded'}, 'move': {'id', 'start', 'end'},
                 'split': {'id', 'at'}, 'merge': {'ids'}, 'reset': {'ids'}, 'add': {'start', 'end', 'task_id'}}
     if operation not in expected or body.keys() != expected[operation] | {'op'}:
         raise ValueError('invalid session edit')
-    if 'task_id' in body:
+    if 'task_id' in body and not saved:
         _check(ledger, 'tasks', body['task_id'])
     if operation == 'add':
         start, end = _time(ledger, body['start']), _time(ledger, body['end'])
@@ -435,7 +502,7 @@ def _session_edit(ledger: Ledger, body: dict, _: str) -> list[Change]:
         changes = {field: body[field]}
         if operation == 'label':
             changes['excluded'] = False
-        return [('sessions', _edit(session, **changes)) for session in selected]
+        return saved + [('sessions', _edit(session, **changes)) for session in selected]
     session = _session(ledger, body['id'])
     if operation == 'move':
         start, end = _time(ledger, body['start']), _time(ledger, body['end'])

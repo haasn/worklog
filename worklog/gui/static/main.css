@@ -104,8 +104,8 @@ input[type=color] { width: 2.6rem; padding: .2rem; }
 .nav-item:hover { background: var(--bg-3); text-decoration: none; }
 .nav-item[aria-current] { background: var(--primary); color: var(--bg); }
 .nav-item .count { margin-left: auto; padding: 0 7px; border-radius: 99px; background: var(--warn-bg); color: var(--warn); font-size: 12px; }
-.nav-projects { display: grid; gap: 2px; }
-.nav-projects h2 { margin: 16px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-2); }
+.nav-group { display: grid; gap: 2px; }
+.nav-group h2 { margin: 16px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-2); }
 .nav-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .nav-item .sum { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .nav-item[aria-current] :is(.sum, .muted) { color: inherit; }
@@ -280,6 +280,12 @@ dialog::backdrop { background: rgb(15 21 42 / 35%); }
 .picker-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .picker-list .picker-heading { padding: .4rem .5rem .1rem; font-size: .74rem; font-weight: 600; color: var(--text-2); }
 .picker-empty { color: var(--text-2); }
+.rules { display: grid; gap: .6rem; width: min(26rem, calc(100vw - 40px)); padding: .3rem; }
+.rule-groups { display: grid; gap: .6rem; max-height: min(22rem, 50vh); padding: 3px; overflow: auto; }
+.rules section { display: grid; gap: .2rem; }
+.rules li { display: grid; gap: .2rem; font-size: .88rem; }
+.rules .check { cursor: pointer; }
+.rule-value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .calendar { display: flex; gap: .75rem; }
 .calendar-shortcuts { display: grid; align-content: start; }
 .calendar-shortcuts button { text-align: left; min-height: 30px; padding-block: .1rem; }
@@ -301,7 +307,7 @@ dialog::backdrop { background: rgb(15 21 42 / 35%); }
   .brand { display: none; }
   #navigation { flex-direction: row; overflow-x: auto; }
   .nav-item { white-space: nowrap; }
-  .nav-projects, .nav-add { display: none; }
+  .nav-group, .nav-add { display: none; }
   main { padding: 1rem 1rem 5rem; }
 }
 @media (max-width: 700px) {

@@ -191,13 +191,23 @@ def _spans(items: list[Item], grace: int) -> list[Span]:
     return spans
 
 
+def _same_work(key: Key, projects: set[str], other_key: Key, other_projects: set[str]) -> bool:
+    """Compare the tasks, or the projects of work without a task. Several projects are alternatives."""
+    return key == other_key and (key != frozenset() or not projects or not other_projects
+                                 or not projects.isdisjoint(other_projects))
+
+
 def _merge_equal(runs: list[Run]) -> list[Run]:
     result: list[Run] = []
     for run in runs:
-        if result and result[-1].key == run.key:
+        if result and _same_work(result[-1].key, result[-1].projects, run.key, run.projects):
             previous = result[-1]
             previous.end = run.end
-            previous.projects |= run.projects
+            if run.key == frozenset():
+                # Only what both have in common can explain all of it.
+                previous.projects = previous.projects & run.projects or previous.projects | run.projects
+            else:
+                previous.projects |= run.projects
             for task, elapsed in run.absorbed.items():
                 previous.absorbed[task] += elapsed
         else:
@@ -229,7 +239,7 @@ def _runs(spans: list[Span], links: dict[str, set[str]]) -> list[Run]:
         target = max(adjacent, key=lambda other: (other.key is not None, other.length))
         for task in run.key or ():
             run.absorbed[task] += run.length
-        run.key = target.key
+        run.key, run.projects = target.key, set(target.projects)
         runs = _merge_equal(runs)
     return runs
 
@@ -299,9 +309,13 @@ def _edited(record: dict, cover: Window, items: list[Item], grace: int) -> Sessi
     return session
 
 
+def _candidates(session: Session) -> set[str]:
+    return set().union(*(span.projects for span in session.spans))
+
+
 def _continues(edited: Session, detected: Session, links: dict[str, set[str]]) -> bool:
     if edited.record.get('task_id') is None:
-        return edited.key == detected.key
+        return _same_work(edited.key, _candidates(edited), detected.key, _candidates(detected))
     if detected.key is None:
         return edited.key is None
     if not detected.key:
@@ -362,8 +376,9 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
     """Return disjoint sessions in order.
 
     A session ends when there is no activity for longer than the grace period,
-    or when activity moves to another task for at least MIN_SWITCH. Several
-    tasks which overlap or alternate for that long conflict.
+    or when activity moves to another task for at least MIN_SWITCH, or to
+    another project without a task. Several tasks which overlap or alternate
+    for that long conflict.
 
     An edited session keeps growing with matching activity, unless that edge
     was moved or the session was added by hand.

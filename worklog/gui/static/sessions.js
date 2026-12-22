@@ -3,6 +3,8 @@ import {shade} from './colors.js';
 import {el} from './dom.js';
 import {fieldName, hidden, nextColor, rank} from './fields.js';
 import {closePopover, dot, openPicker, openPopover} from './picker.js';
+import {taskRecord} from './patterns.js';
+import {askRules} from './rules.js';
 import {edit, link, project, query, state, task, timezone, update} from './state.js';
 import {addDays, dayStart, formatDate, hours, localDate, localTime, sessionTimes, timeLabel} from './time.js';
 
@@ -46,30 +48,30 @@ export function pickTask(anchor, {sessions, onpick}) {
   const [session] = sessions;
   const owners = new Set(sessions.flatMap(item => item.projects.map(row => row.id)));
   const candidates = sessions.length === 1 ? session.candidates : [];
-  const apply = onpick ?? ((id, name) => {
-    const message = id ? `Labelled ${name}` : 'Removed the task';
-    return change(session, message, ['session', {op: 'label', ids: sessions.map(item => item.id), task_id: id}]);
-  });
+  const ids = sessions.map(item => item.id);
+  const clear = () => change(session, 'Removed the task', ['session', {op: 'label', ids, task_id: null}]);
+  /** Label with a task, which is saved as well if it is new or gets more patterns. */
+  const label = row => askRules(anchor, {task: row, ids, onsubmit: patterns => change(session, `Labelled ${row.name}`, ['session',
+    {op: 'label', ids, ...(patterns || !row.id ? {task: taskRecord({...row, ...(patterns && {patterns})})} : {task_id: row.id})}])});
   const tasks = current('tasks');
   const linked = tasks.filter(row => row.projects.some(id => owners.has(id)));
   const entry = heading => row => ({
     label: row.name, color: row.color, heading, checked: sessions.length === 1 && row.id === session.task_id,
-    detail: row.projects.map(id => project(id)?.name).filter(Boolean).join(', '), pick: () => apply(row.id, row.name),
+    detail: row.projects.map(id => project(id)?.name).filter(Boolean).join(', '), pick: () => onpick ? onpick(row.id, row.name) : label(row),
   });
   const suggested = tasks.filter(row => candidates.includes(row.id));
   const first = linked.filter(row => !suggested.includes(row));
   const rest = tasks.filter(row => !suggested.includes(row) && !linked.includes(row));
   const items = [...suggested.map(entry('Detected')), ...first.map(entry('Tasks')), ...rest.map(entry(first.length ? 'Other tasks' : 'Tasks'))];
-  if (!onpick && sessions.some(item => item.status !== 'unassigned')) items.push({label: 'No task', heading: 'Change', pick: () => apply(null)});
+  if (!onpick && sessions.some(item => item.status !== 'unassigned')) items.push({label: 'No task', heading: 'Change', pick: clear});
   if (!onpick && sessions.length === 1 && session.labelled) items.push({label: 'Back to automatic', heading: 'Change', pick: () => reset(session)});
   openPicker(anchor, {
     items, label: 'Task', placeholder: tasks.length ? 'Find or create a task…' : 'Name a new task…',
     create: name => ({label: `Create “${name}”`, pick: () => {
       const known = [...owners].filter(id => project(id));
-      const step = ['tasks', {name, color: nextColor(state.report.tasks), projects: known.length === 1 ? known : []}];
-      if (onpick) edit(`Created ${name}`, step).then(([result]) => onpick(result.saved[0].id, name)).catch(() => {});
-      else change(session, `Labelled ${name}`, step, ([result]) =>
-        ['session', {op: 'label', ids: sessions.map(item => item.id), task_id: result.saved[0].id}]);
+      const row = {name, color: nextColor(state.report.tasks), projects: known.length === 1 ? known : []};
+      if (onpick) edit(`Created ${name}`, ['tasks', row]).then(([result]) => onpick(result.saved[0].id, name)).catch(() => {});
+      else label(row);
     }}),
   });
 }

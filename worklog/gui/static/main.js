@@ -2,7 +2,7 @@ import {downloadSummary} from './api.js';
 import {chart} from './chart.js';
 import {shade} from './colors.js';
 import {el} from './dom.js';
-import {fieldName, pickAttribute} from './fields.js';
+import {fieldName, pickAttribute, pickValue} from './fields.js';
 import {editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, popoverOpen} from './picker.js';
@@ -12,8 +12,9 @@ import {currentToast, dismiss, edit, link, load, navigate, onChange, page, proje
 import {formatDate, hours} from './time.js';
 
 const pages = {report: 'Report', review: 'Review', projects: 'Projects', tasks: 'Tasks', settings: 'Settings'};
-const groupings = {project: 'Project', task: 'Task', day: 'Day', month: 'Month', year: 'Year', source: 'Source', machine: 'Machine', repository: 'Repository'};
-const reserved = ['date', 'after', 'before', 'group_by', 'project', 'task'];
+const groupings = {project: 'Project', task: 'Task', day: 'Day', month: 'Month', year: 'Year', source: 'Source', machine: 'Machine', repository: 'Repository', branch: 'Branch'};
+const kept = ['date', 'after', 'before', 'group_by'];
+const reserved = [...kept, 'project', 'task'];
 const byId = id => document.getElementById(id);
 const openGroups = new Set();
 
@@ -42,20 +43,25 @@ function filterBar() {
   const choose = (anchor, key, none) => openPicker(anchor, {label: groupings[key], placeholder: `${groupings[key]}…`, items: [
     ...[...state.report[`${key}s`]].sort((a, b) => a.name.localeCompare(b.name)).map(row => ({label: row.name, color: row.color, checked: row.id === query().get(key), pick: () => navigate({[key]: row.id})})),
     {label: none, pick: () => navigate({[key]: 'none'})}]});
+  const active = [...params.keys()].filter(key => !kept.includes(key));
   return el('div', {class: 'filters'},
     owner && named('project', owner, 'Outside your projects'), label && named('task', label, 'No task'),
     [...params].filter(([key]) => !reserved.includes(key)).map(([key, value]) =>
       chip(key, [el('span', {class: 'muted'}, fieldName(key)), ` ${value}`], `${fieldName(key)} ${value}`)),
     el('button', {type: 'button', class: 'label empty-label', 'data-focus': 'filter', 'aria-haspopup': 'listbox', onclick: event => {
       const anchor = event.currentTarget;
+      const projects = project(owner)?.id ?? '';
+      const onpick = (field, value) => navigate({[field]: value});
       pickAttribute(anchor, {
         // A project by its detected name is not what the `project` filter means.
-        exclude: ['project'], projects: project(owner)?.id ?? '', placeholder: 'Filter by…',
+        exclude: ['project', 'branch'], projects, placeholder: 'Filter by…',
         extra: [{label: 'Project', pick: () => choose(anchor, 'project', 'Outside your projects')},
-          {label: 'Task', pick: () => choose(anchor, 'task', 'No task')}],
-        onpick: (field, value) => navigate({[field]: value}),
+          {label: 'Task', pick: () => choose(anchor, 'task', 'No task')},
+          {label: 'Branch', pick: () => pickValue(anchor, {field: 'branch', projects, onpick})}],
+        onpick,
       });
-    }}, '+ Filter'));
+    }}, '+ Filter'),
+    active.length > 0 && el('button', {type: 'button', class: 'quiet', onclick: () => navigate(Object.fromEntries(active.map(key => [key, null])))}, 'Clear'));
 }
 
 function totals() {
@@ -172,9 +178,16 @@ function settingsPage() {
 
 const render = {report: reportPage, review: reviewPage, projects: () => labelPage('projects'), tasks: () => labelPage('tasks'), settings: settingsPage};
 
+/** Whether a task can apply to a project. */
+const within = (row, id) => !row?.projects.length || row.projects.includes(id);
+
 function navigation(current) {
-  const selected = current === 'report' && query().get('project');
-  const owner = selected && state.report ? project(selected)?.id ?? selected : selected;
+  const selected = (key, find) => {
+    const value = current === 'report' && query().get(key);
+    return value && state.report ? find(value)?.id ?? value : value;
+  };
+  const owner = selected('project', project);
+  const label = selected('task', task);
   const item = (key, active, changes, target, ...content) => {
     const node = link(changes, target, content);
     node.className = 'nav-item';
@@ -182,19 +195,27 @@ function navigation(current) {
     if (active) node.setAttribute('aria-current', 'page');
     return node;
   };
-  const pageItem = (key, changes = {}, label = pages[key], ...extra) => item(key, key === current && !(key === 'report' && owner), changes, key, label, extra);
+  const pageItem = (key, changes = {}, name = pages[key], ...extra) => item(key, key === current && !(key === 'report' && (owner || label)), changes, key, name, extra);
   const count = state.report ? pending().count : 0;
   const times = state.report?.project_seconds ?? {};
-  // Clicking the selected project again shows all of them.
-  const projectItem = (id, seconds, ...content) => item(id, id === owner, {project: id === owner ? null : id}, 'report',
-    content, seconds > 0 && el('span', {class: 'sum'}, hours(seconds)));
+  const taskTimes = state.report?.task_seconds ?? {};
+  const content = (seconds, row, none) => [row && dot(row.color), el('span', {class: `nav-name${row ? '' : ' muted'}`}, row?.name ?? none),
+    seconds > 0 && el('span', {class: 'sum'}, hours(seconds))];
+  // Clicking the selected project or task again shows all of them.
+  const projectItem = (id, row) => item(id, id === owner, {project: id === owner ? null : id,
+    ...(label && label !== 'none' && !within(task(label), id) && {task: null})}, 'report', content(times[id], row, 'Outside'));
+  const taskItem = (id, row) => item(`task-${id}`, id === label, {task: id === label ? null : id}, 'report', content(taskTimes[id], row, 'No task'));
+  const tasks = (state.report?.tasks ?? []).filter(row => row.id === label || taskTimes[row.id] || (!row.archived && (!owner || within(row, owner))))
+    .sort((a, b) => a.name.localeCompare(b.name));
   const rows = (state.report?.projects ?? []).filter(row => !row.archived || times[row.id]).sort((a, b) => a.name.localeCompare(b.name));
-  return [pageItem('report', {project: null}), pageItem('review', {}, 'Review', count > 0 && el('span', {class: 'count'}, count)), pageItem('tasks'),
-    el('div', {class: 'nav-projects'}, el('h2', null, 'Projects'),
-      rows.map(row => projectItem(row.id, times[row.id], dot(row.color), el('span', {class: 'nav-name'}, row.name))),
-      rows.length > 0 && (times.none > 0 || owner === 'none') && projectItem('none', times.none, el('span', {class: 'nav-name muted'}, 'Outside'))),
-    pageItem('projects', {}, 'All projects'),
-    el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': 'nav-new', disabled: !state.report, onclick: () => editLabel('projects')}, '+ New project'),
+  const add = (kind, name) => el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `nav-new-${kind}`, disabled: !state.report, onclick: () => editLabel(kind)}, name);
+  return [pageItem('report', {project: null, task: null}), pageItem('review', {}, 'Review', count > 0 && el('span', {class: 'count'}, count)),
+    el('div', {class: 'nav-group'}, el('h2', null, 'Projects'), rows.map(row => projectItem(row.id, row)),
+      rows.length > 0 && (times.none > 0 || owner === 'none') && projectItem('none')),
+    pageItem('projects', {}, 'All projects'), add('projects', '+ New project'),
+    el('div', {class: 'nav-group'}, el('h2', null, 'Tasks'), tasks.map(row => taskItem(row.id, row)),
+      tasks.length > 0 && (taskTimes.none > 0 || label === 'none') && taskItem('none')),
+    pageItem('tasks', {}, 'All tasks'), add('tasks', '+ New task'),
     pageItem('settings')];
 }
 
