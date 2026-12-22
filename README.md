@@ -83,6 +83,20 @@ title_regex = '(?i)\b(?:example\.org|projectname)\b'
 
 This filtering applies to worklog only. ActivityWatch itself may store full window titles and application names.
 
+## GitHub public activity
+
+Add to `~/.config/worklog/config.toml`:
+
+```toml
+[importers.github]
+username = "octocat"
+instances = ["github.com", "https://github.example.org/api/v3"]
+```
+
+Omit `instances` to use only GitHub.com. The same username is used on each instance. Then run `worklog import github --dry-run` to preview, or omit `--dry-run` to import. No token is used.
+
+Worklog replays the [retained public Events feed](https://docs.github.com/en/rest/activity/events#list-public-events-for-a-user) (up to 300 events from the past 30 days), including pushes, issue and pull request lifecycle events, comments, reviews and releases. It stores only the instance-scoped event ID, event type, time and numeric repository ID when supplied. The feed can be delayed, omit activity and truncate busy histories; anonymous requests also count toward GitHub's rate limit. Polling does not reconstruct missing history or measure time worked.
+
 ## Git reflogs
 
 `worklog enable git` looks for repositories directly inside `~/dev`. Pass a different parent directory or a single repository with `worklog enable git PATH`. Linked worktrees are included even outside that directory. Only file-backed `HEAD` reflogs are read, not branch logs or the commit graph. Reftable is not supported.

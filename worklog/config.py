@@ -13,6 +13,7 @@ from .importers.claude import Claude
 from .importers.fish import Fish
 from .importers.forge import PublicForge
 from .importers.git import Git
+from .importers.github import GitHub
 from .importers.pi import Pi
 
 SOURCES = {
@@ -20,6 +21,7 @@ SOURCES = {
     'claude': Claude,
     'fish': Fish,
     'git': Git,
+    'github': GitHub,
     'pi': Pi,
 }
 
