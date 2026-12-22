@@ -19,7 +19,8 @@ The detected project (`project`) is the one recorded with the observation. Other
 
 ## Sessions
 
-- A session ends after a gap longer than the inactivity grace, or once activity moves to another task, or outside all projects, for 15 minutes. Work without a task also ends once it moves to another project for that long. Shorter switches stay in the session. Tasks which overlap or alternate for 15 minutes conflict until you choose one.
+- A session ends after a gap longer than the inactivity grace, or once activity moves to another task, or outside all projects, for 15 minutes. Work without a task also ends once it moves to another project for that long. Shorter switches stay in the session, and so does unmatched activity of less than 30 minutes between matches of the same task or project. Tasks which overlap or alternate for 15 minutes conflict until you choose one.
+- Opening a session within a project shows its agent prompts in full, as recorded. Outside your projects, they are only listed shortened among the other entries.
 - Overlapping activity counts once, across sources and machines. Recorded desktop idle time ends measured activity on that machine; forge events and other single points are unaffected.
 - An edited session replaces detection in the time it covers. It keeps growing with matching activity, except at an edge you moved. It is never split automatically. **Back to automatic** drops the edit.
 - A session outside all projects without a task is **unclaimed** as a whole. Otherwise, all of its time counts towards its projects.

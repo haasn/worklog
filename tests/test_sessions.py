@@ -96,6 +96,12 @@ class SessionsTest(unittest.TestCase):
         first, other, last = self.build(events)
         self.assertEqual((other.key, other.projects), (None, {None: 45 * MINUTE}))
 
+    def test_unmatched_activity_between_the_same_work_belongs_to_it(self):
+        for gap, project, expected in ((25, 'c', 1), (30, 'c', 3), (25, 'b', 3)):
+            events = points(0, 20, 'c') + points(25, 15 + gap) + points(20 + gap, 40 + gap, project)
+            with self.subTest(gap=gap, project=project):
+                self.assertEqual(len(self.build(events, tasks=())), expected)
+
     def test_edited_sessions_are_claimed_by_enough_project_time(self):
         for minutes, unclaimed in ((5, True), (20, False)):
             events = points(0, minutes, 'c') + points(minutes, 90)
