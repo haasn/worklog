@@ -281,10 +281,7 @@ def _record(ledger: Ledger, body: dict, kind: str) -> list[Change]:
         raise ValueError('enter a name')
     if any(row['name'].casefold() == name.casefold() and row['id'] != body.get('id') for row in ledger.records[kind]):
         raise ValueError(f'{name} already exists')
-    record = dict(body, name=name)
-    if kind == 'projects':
-        record.setdefault('match', [])
-    return [(kind, record)]
+    return [(kind, dict(body, name=name))]
 
 
 def _prefer_edit(ledger: Ledger, body: dict, _: str) -> list[Change]:

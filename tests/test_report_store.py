@@ -22,8 +22,7 @@ class ReportStoreTest(unittest.TestCase):
         self.assertEqual(load_records(self.root), {'projects': [], 'tasks': [], 'sessions': [], 'entries': []})
         self.assertFalse(self.reporting.exists())
         project = save_record(self.root, 'projects', {'name': 'work[1]'})
-        task = save_record(self.root, 'tasks', {'name': 'Maintenance', 'color': '#a0B1c2', 'project': 'work[1]'})
-        self.assertEqual(task['project'], 'work[1]')
+        task = save_record(self.root, 'tasks', {'name': 'Maintenance', 'color': '#a0B1c2', 'projects': [project['id']]})
         session = save_record(self.root, 'sessions', {
             'start': '2025-01-01T10:00:00+00:00', 'end': '2025-01-01T11:00:00Z', 'task_id': task['id'],
         })
@@ -63,7 +62,7 @@ class ReportStoreTest(unittest.TestCase):
         self.assertEqual(load_records(self.root)['tasks'], saved)
 
     def test_tombstone_retains_fields_and_can_be_undone(self):
-        task = save_record(self.root, 'tasks', {'name': 'Before', 'archived': True, 'project': None})
+        task = save_record(self.root, 'tasks', {'name': 'Before', 'archived': True})
         toggle = {'id': task['id'], 'revision': task['revision'], 'deleted': True}
         deleted = save_record(self.root, 'tasks', toggle)
         self.assertEqual(load_records(self.root)['tasks'], [])
@@ -75,17 +74,6 @@ class ReportStoreTest(unittest.TestCase):
         self.assertEqual(load_records(self.root)['tasks'], [restored])
         self.assertEqual(restored['id'], task['id'])
         self.assertTrue(restored['archived'])
-        self.assertIsNone(restored['project'])
-
-    def test_projects_saved_as_a_bare_name_match_that_name(self):
-        project = save_record(self.root, 'projects', {'name': 'work'})
-        path = self.reporting / 'projects' / f'{project["id"]}.json'
-        path.write_text(json.dumps({key: project[key] for key in ('v', 'id', 'revision', 'name')}))
-        self.assertEqual(load_records(self.root)['projects'], [project])
-        self.assertEqual(project['match'], [{'field': 'project', 'value': 'work'}])
-        renamed = save_record(self.root, 'projects', dict(project, name='renamed', match=[]))
-        self.assertEqual((renamed['id'], renamed['match']), (project['id'], []))
-        self.assertNotEqual(save_record(self.root, 'projects', {'name': 'work'})['id'], project['id'])
 
     def test_conflicting_sync_copy_is_not_silently_ignored(self):
         task = save_record(self.root, 'tasks', {'name': 'First'})
@@ -102,8 +90,6 @@ class ReportStoreTest(unittest.TestCase):
             ('tasks', {'name': 'Task', 'archived': 'false'}),
             ('tasks', {'name': 'Task', 'id': '../activity'}),
             ('tasks', {'name': 'Task', 'color': 'red; invalid'}),
-            ('tasks', {'name': 'Task', 'project': 123}),
-            ('tasks', {'name': 'Task', 'project': ' '}),
             ('tasks', {'name': 'Task', 'projects': ['libplacebo']}),
             ('projects', {'name': 'work', 'match': [{'field': 'missing', 'value': '*'}]}),
             ('projects', {'name': 'work', 'match': [{'field': 'project', 'value': ''}]}),

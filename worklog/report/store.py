@@ -7,14 +7,14 @@ import re
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import uuid4
 
 from ..journal import sync_dir
 from .projects import SELECTORS
 
 _FIELDS = {
     'projects': {'name', 'color', 'archived', 'match', 'over'},
-    'tasks': {'name', 'color', 'archived', 'project', 'projects', 'match'},
+    'tasks': {'name', 'color', 'archived', 'projects', 'match'},
     'sessions': {'start', 'end', 'cover_start', 'cover_end', 'task_id', 'excluded'},
     'entries': {'ref', 'project_id'},
 }
@@ -36,11 +36,6 @@ def _timestamp(value: object) -> str:
     if not isinstance(value, str) or not _TIMESTAMP.fullmatch(value):
         raise ValueError('expected an ISO UTC timestamp')
     return datetime.fromisoformat(value).isoformat(timespec='microseconds').removesuffix('+00:00') + 'Z'
-
-
-def _project_id(name: str) -> str:
-    # The same exact name on different machines must sync to the same file.
-    return uuid5(NAMESPACE_URL, f'worklog:reporting:project:{name}').hex
 
 
 def _validate_display(record: dict) -> None:
@@ -69,12 +64,10 @@ def _validate_attributes(record: dict) -> None:
 
 
 def _validate_project(record: dict) -> None:
-    name = record.get('name')
-    if not _text(name):
+    if not _text(record.get('name')):
         raise ValueError('expected a project name')
     _validate_display(record)
-    # Projects used to be nothing but a detected name.
-    record.setdefault('match', [{'field': 'project', 'value': name}])
+    record.setdefault('match', [])
     _validate_attributes(record)
     _validate_ids(record, 'over')
 
@@ -82,9 +75,6 @@ def _validate_project(record: dict) -> None:
 def _validate_task(record: dict) -> None:
     if not _text(record.get('name')):
         raise ValueError('expected a task name')
-    project = record.get('project')
-    if project is not None and not _text(project):
-        raise ValueError('task project must be a nonempty string or null')
     _validate_display(record)
     record.setdefault('match', [])
     _validate_attributes(record)
@@ -178,7 +168,7 @@ def load_records(root: Path, *, include_deleted: bool = False) -> dict[str, list
 def save_record(root: Path, kind: str, record: dict, *, new_id: str | None = None) -> dict:
     record = validate_record(kind, record)
     editing = 'id' in record
-    if new_id is not None and (editing or kind == 'projects' or not _id(new_id)):
+    if new_id is not None and (editing or not _id(new_id)):
         raise ValueError('expected a new record ID on creation')
     if editing != ('revision' in record):
         raise ValueError('editing requires a record ID and its current revision')
@@ -206,14 +196,6 @@ def save_record(root: Path, kind: str, record: dict, *, new_id: str | None = Non
                 raise ValueError('reporting record has changed; reload before saving')
             if record.keys() <= _METADATA:
                 record = previous | record
-        elif kind == 'projects':
-            record['id'] = _project_id(record['name'])
-            path = directory / f'{record["id"]}.json'
-            if path.exists() and not (previous := _read_record(path, kind)).get('deleted'):
-                if previous['name'] == record['name']:
-                    raise ValueError('project is already in the sidebar')
-                record['id'] = uuid4().hex
-                path = directory / f'{record["id"]}.json'
         else:
             while True:
                 record['id'] = new_id or uuid4().hex
