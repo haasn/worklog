@@ -5,6 +5,7 @@ import re
 import socket
 import tempfile
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -74,11 +75,16 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
         except TypeError:
             raise ValueError(f'invalid settings for {name}') from None
 
+    return _update_table(text, ('importers', name), expected, options, changes)
+
+
+def _update_table(text: str, table: tuple[str, ...], expected: dict, options: dict, changes: dict) -> str:
     # Edit only simple table assignments. Reparse before saving so unusual TOML
     # layouts cannot accidentally change another option or importer.
     lines = text.splitlines(keepends=True)
-    problem = f'edit [importers.{name}] manually in config.toml'
-    header = re.compile(rf'\s*\[\s*importers\s*\.\s*{re.escape(name)}\s*\]')
+    problem = f'edit [{".".join(table)}] manually in config.toml'
+    path = r'\s*\.\s*'.join(map(re.escape, table))
+    header = re.compile(rf'\s*\[\s*{path}\s*\]')
     start = next((i + 1 for i, line in enumerate(lines) if header.match(line)), None)
     if start is None:
         raise ValueError(problem)
@@ -92,7 +98,7 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
             lines.insert(start, f'{key} = {literal}\n')
         else:
             scalar = r'''"(?:[^"\\]|\\.)*"|'[^']*'|\[.*?\]|\d+|true|false'''
-            assignment = re.compile(rf'(\s*)({key}\s*=\s*)({scalar})(?=\s*(?:#|$))')
+            assignment = re.compile(rf'(\s*)({re.escape(key)}\s*=\s*)({scalar})(?=\s*(?:#|$))')
             for i in range(start, len(lines)):
                 if lines[i].lstrip().startswith('['):
                     break
@@ -149,13 +155,24 @@ def configure(name: str, assignments: list[str]) -> None:
 def _save(name: str, changes: dict, *, create: bool) -> None:
     if name not in SOURCES:
         raise ValueError(f'unknown importer: {name}')
+    _edit_config(lambda text: _update(text, name, changes, create=create))
+
+
+def _read_config(target: Path) -> str:
+    try:
+        return target.read_bytes().decode('utf-8')
+    except FileNotFoundError:
+        return ''
+
+
+def _edit_config(update: Callable[[str], str]) -> None:
     target = config_path().resolve()
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory = os.open(target.parent, os.O_DIRECTORY | os.O_RDONLY)
     try:
         fcntl.flock(directory, fcntl.LOCK_EX)
-        original = target.read_text(encoding='utf-8') if target.exists() else ''
-        updated = _update(original, name, changes, create=create)
+        original = _read_config(target)
+        updated = update(original)
         if updated == original:
             return
         with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
@@ -172,14 +189,10 @@ def _save(name: str, changes: dict, *, create: bool) -> None:
 
 
 def load_profiles() -> dict[str, dict]:
-    try:
-        with config_path().open('rb') as stream:
-            config = tomllib.load(stream)
-    except FileNotFoundError:
-        config = {}
+    config = tomllib.loads(_read_config(config_path()))
     sources = config.get('importers', {})
-    if not isinstance(sources, dict) or config.keys() - {'importers'}:
-        raise ValueError('expected [importers.NAME] sections')
+    if not isinstance(sources, dict) or config.keys() - {'importers', 'report'}:
+        raise ValueError('expected [importers.NAME] or [report] sections')
     for name, options in sources.items():
         if name not in SOURCES or not isinstance(options, dict):
             raise ValueError(f'invalid importer: {name}')
