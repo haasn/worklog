@@ -146,8 +146,9 @@ class Workspace:
             return {'fields': [{'field': field, 'count': values.total(), 'distinct': len(values)}
                                for field, values in sorted(self._attributes(self._ledger()).items())]}
 
-    def values(self, field: str, search: str = '', projects: str = '') -> dict:
+    def values(self, field: str, search: str = '', projects: str = '', regex: str = '') -> dict:
         """Find the most common values of an attribute, optionally within some projects."""
+        pattern = _compile(regex)
         with self._lock:
             ledger = self._ledger()
             if projects:
@@ -163,7 +164,7 @@ class Workspace:
                     if len(path.parts) > (1 if value.startswith('~') else 3):
                         nested[str(path)] += count
             counts = nested
-        found = [(value, count) for value, count in counts.items() if search.casefold() in value.casefold()]
+        found = [(value, count) for value, count in counts.items() if search.casefold() in value.casefold() and pattern.search(value)]
         found.sort(key=lambda item: (-item[1], item[0]))
         return {'values': [{'value': value, 'count': count} for value, count in found[:100]], 'total': len(found)}
 
@@ -235,6 +236,14 @@ class Workspace:
                 saved, undo = _save(edits[action](ledger, body, action))
                 result = {'saved': saved, 'undo': {'action': 'undo', 'body': {'changes': undo}}}
             return result | {'report': self._report(params)}
+
+
+def _compile(regex: str) -> re.Pattern[str]:
+    """Compile a regular expression in the same way as those of projects and tasks."""
+    try:
+        return re.compile(regex, re.IGNORECASE)
+    except re.error as exc:
+        raise ValueError(f'invalid regular expression: {exc}') from None
 
 
 def _count(entries: Iterable[Entry], fields: tuple[str, ...] | None = None) -> dict[str, Counter[str]]:

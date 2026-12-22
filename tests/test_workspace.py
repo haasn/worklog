@@ -147,6 +147,9 @@ class WorkspaceTest(unittest.TestCase):
                              for name in ('one', 'two')])
         values = self.workspace.values('data.cwd', 'src')['values']
         self.assertEqual(values[0], {'value': '~/src', 'count': 2})
+        self.assertEqual(self.workspace.values('data.cwd', regex='^~/SRC/(one|x)$')['total'], 1)
+        with self.assertRaisesRegex(ValueError, 'invalid regular expression'):
+            self.workspace.values('data.cwd', regex='(')
         self.assertEqual(self.workspace.values('project', projects='work')['values'],
                          [{'value': 'work', 'count': 12}])
         draft = self.workspace.match({'patterns': {'cwd': ['^~/src/'], 'project': ['work']}})

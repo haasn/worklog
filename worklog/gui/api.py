@@ -8,7 +8,8 @@ _workspace = Workspace()
 def _read(name: str, query: dict[str, str]) -> dict | None:
     if name == 'report':
         return _workspace.report(query)
-    arguments = {'session': {'id'}, 'fields': set(), 'suggestions': set(), 'values': {'field', 'search', 'projects'}}
+    arguments = {'session': {'id'}, 'fields': set(), 'suggestions': set(), 
+                 'values': {'field', 'search', 'projects', 'regex'}}
     if name not in arguments:
         return None
     if not query.keys() <= arguments[name]:
@@ -19,7 +20,8 @@ def _read(name: str, query: dict[str, str]) -> dict | None:
         return _workspace.fields()
     if name == 'suggestions':
         return _workspace.suggestions()
-    return _workspace.values(query.get('field', ''), query.get('search', ''), query.get('projects', ''))
+    return _workspace.values(query.get('field', ''), query.get('search', ''), query.get('projects', ''),
+                             query.get('regex', ''))
 
 
 def dispatch(method: str, path: str, query: dict[str, str], body: dict) -> dict:
