@@ -79,11 +79,16 @@ class Fish:
         counts = Counter()
         stream = BytesIO(snapshot)
         events = []
+        checkpoint = offset
         for seconds, program in entries(stream):
             key = (seconds, program)
             counts[key] += 1
             end = stream.tell()
             if end <= offset:
+                continue
+            digest.update(snapshot[offset:end])
+            offset = end
+            if seconds == 0:  # Fish uses zero for unknown command times.
                 continue
             ts = datetime.fromtimestamp(seconds, UTC).isoformat()
             event = Event(v=1, machine=machine, source='fish', type='shell.command', ts=ts,
@@ -91,10 +96,9 @@ class Fish:
             if program:
                 event['data'] = {'program': program}
             events.append(event)
-            digest.update(snapshot[offset:end])
-            offset = end
             if len(events) == 512:
                 yield Batch(events, {'offset': offset, 'digest': digest.hexdigest()})
+                checkpoint = offset
                 events = []
-        if events:
+        if offset > checkpoint:
             yield Batch(events, {'offset': offset, 'digest': digest.hexdigest()})

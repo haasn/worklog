@@ -47,6 +47,16 @@ class FishTest(unittest.TestCase):
         self.assertEqual({e['id'] for e in replay[:-1]}, ids)
         self.assertNotIn(replay[-1]['id'], ids)
 
+    def test_zero_time_is_consumed_but_not_logged(self):
+        self.path.write_bytes(entry('git', 0))
+        skipped, = self.poll()
+        self.assertEqual(skipped.events, [])
+        self.assertEqual(self.poll(skipped.cursor), [])
+        self.path.write_bytes(entry('git', 0) + entry('git', 1))
+        resumed, = self.poll(skipped.cursor)
+        self.assertEqual(self.poll(), [resumed])
+        self.assertEqual([e['id'] for e in resumed.events], ['desktop:1:git:1'])
+
     def test_malformed_interior(self):
         self.path.write_bytes(b'- cmd: private\n' + entry('git'))
         with self.assertRaisesRegex(ValueError, 'timestamp at byte 0'):
