@@ -70,12 +70,14 @@ def _state(result: engine.Report, policy: dict, records: dict[str, list[dict]],
 
 
 def _accounting_records(records: dict[str, list[dict]]) -> dict[str, list[dict]]:
-    # Only task membership affects rules or decisions. Labels and other task
-    # metadata come from the current records when rendering the report.
+    # Labels and display metadata come from current records when rendering.
+    # Membership and project scope can affect what the engine matches.
     inputs = {kind: [{key: value for key, value in row.items() if key not in ('v', 'revision', 'deleted')}
                      for row in records[kind]] for kind in ('rules', 'decisions')}
-    referenced = {row.get('task_id') for rows in inputs.values() for row in rows}
-    inputs['tasks'] = [{'id': task['id']} for task in records['tasks'] if task['id'] in referenced]
+    rule_tasks = {row['task_id'] for row in inputs['rules']}
+    referenced = rule_tasks | {row.get('task_id') for row in inputs['decisions']}
+    inputs['tasks'] = [dict(id=task['id'], project=task.get('project') if task['id'] in rule_tasks else None)
+                       for task in records['tasks'] if task['id'] in referenced]
     return inputs
 
 

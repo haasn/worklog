@@ -77,6 +77,17 @@ class ReportServiceTest(unittest.TestCase):
             self.assertIsNone(self.service.state(self.query)['sessions'][0]['task_id'])
             self.assertEqual(build.call_count, 2)
 
+    def test_accounting_rebuilds_when_a_rules_task_changes_projects(self):
+        task = {'id': 'a' * 32, 'name': 'Example', 'project': 'example'}
+        records = {'tasks': [task], 'rules': [{'task_id': task['id'], 'match': {'project': '*'}}], 'decisions': []}
+        with (patch('worklog.report.store.load_records', return_value=records),
+              patch.object(engine, 'build', wraps=engine.build) as build):
+            self.service.state(self.query)
+            task['project'] = 'another'
+            self.service.state(self.query)
+        self.assertEqual(build.call_count, 2)
+        self.assertEqual(build.call_args.args[2]['tasks'], [{'id': task['id'], 'project': 'another'}])
+
     def test_change_record_reuses_rule_and_decision_previews_after_save(self):
         task = self.service.change_record('tasks', {'name': 'Example'})
         with patch.object(engine, 'build', wraps=engine.build) as build:
