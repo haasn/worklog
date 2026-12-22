@@ -138,12 +138,12 @@ def _read_record(path: Path, kind: str) -> dict:
         raise ValueError(f'{path}: {exc}') from exc
 
 
-def load_records(root: Path) -> dict[str, list[dict]]:
+def load_records(root: Path, *, include_deleted: bool = False) -> dict[str, list[dict]]:
     records = {}
     reporting = _reporting(root)
     for kind in _FIELDS:
         found = (_read_record(path, kind) for path in _record_paths(reporting / kind))
-        records[kind] = [record for record in found if not record.get('deleted')]
+        records[kind] = [record for record in found if include_deleted or not record.get('deleted')]
     return records
 
 
