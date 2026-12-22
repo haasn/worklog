@@ -77,12 +77,13 @@ Use `--source`, `--type`, `--machine`, `--project`, `--branch`, `--device`, `--c
 
 Run `worklog gui` to open the dashboard. It prints a loopback URL and opens it in your browser. Use `--no-browser` to open the URL yourself, `--port PORT` to choose a port, and Ctrl+C to stop the server. Reports read existing journal data; they do not run importers or rewrite observations.
 
-- **Overview:** Choose a local month, day, year or custom range (exclusive end), grouping and filters, then click **Apply**. Click a row's session count to drill down into **Timeline**. Use **Inspect** there to see how a session was formed and expand its original observations.
-- **Tasks & rules:** Create tasks and add matching rules. All selectors in a rule must match the same observation. Patterns are case-sensitive; local date bounds are optional. Archiving hides a task from new assignments and new rules, but existing rules and assignments still apply. End-date or remove rules you want to stop applying.
-- **Review:** Inspect unmatched or conflicting sessions and use **Resolve** (or **Correct session** in the inspector) to assign, exclude, split, adjust or merge. Corrections use UTC timestamps and journal evidence; merge only offers sessions in the applied report. **Decision history** includes stale decisions and lets you undo saved decisions.
-- **Settings:** Edit the report timezone, inactivity grace and rounding.
+- **Projects:** Select an observed project in the sidebar to scope the report and **Tasks & rules**, or select **All projects** to clear just that scope.
+- **Overview:** Choose a local period, grouping and filters, then click **Apply**. Pick observed filter values for exact matches, type case-sensitive patterns, or add a filter for a `data.*` key. Click a row's session count to drill down into **Timeline**, where **Inspect** explains how a session was formed.
+- **Tasks & rules:** Create tasks with or without a project, then add matching rules. A project task's rules only match evidence from that project. Archiving hides a task from new assignments and rules without disabling its existing rules or assignments.
+- **Review:** On unmatched or conflicting sessions, use **Create rule** to start a reusable rule from the session's evidence, or **Resolve** to correct just the session. Use **Decision history** to inspect and undo manual decisions.
+- **Settings:** Edit the report timezone, inactivity grace and rounding. Changes save when you leave a field or press Enter, then the report refreshes.
 
-**Preview changes** tests an edit against the last applied report without saving. A saved edit can also affect time outside that report.
+For rules and manual decisions, save directly or use **Preview changes** to check the effect on the last applied report first. A saved edit can also affect work outside that report.
 
 **Download JSON** in Overview exports the applied summary. To get the same format from the CLI:
 
