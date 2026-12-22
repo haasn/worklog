@@ -1,0 +1,28 @@
+"""Route loopback requests to the shared reporting service."""
+
+from ..report.service import ReportService
+
+_service = ReportService()
+_RECORD_PATHS = {'/api/tasks': 'tasks', '/api/rules': 'rules', '/api/decisions': 'decisions'}
+
+
+def dispatch(method: str, path: str, query: dict[str, str], body: dict) -> dict:
+    try:
+        if method in ('GET', 'HEAD') and path == '/api/state':
+            return _service.state(query)
+        if method != 'POST' or (path != '/api/settings' and path not in _RECORD_PATHS):
+            raise ValueError('unknown report endpoint')
+        preview = None
+        if query:
+            if query.get('preview') != '1':
+                raise ValueError('report query parameters require preview=1')
+            preview = {key: value for key, value in query.items() if key != 'preview'}
+        if path == '/api/settings':
+            if body.keys() != {'policy', 'expected'}:
+                raise ValueError('expected policy and expected policy values')
+            return _service.change_policy(body['policy'], body['expected'], preview=preview)
+        return _service.change_record(_RECORD_PATHS[path], body, preview=preview)
+    except OverflowError:
+        raise ValueError('report date or duration is out of range') from None
+    except OSError as exc:
+        raise ValueError(f'could not access report data: {exc}') from exc
