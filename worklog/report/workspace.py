@@ -276,11 +276,12 @@ class Workspace:
 
     # Edits
 
-    def change(self, action: str, body: dict, params: Mapping[str, str]) -> dict:
-        """Apply an edit, then return the updated report and the changes which undo it."""
+    def change(self, action: str, body: dict, params: Mapping[str, str] | None = None) -> dict:
+        """Apply an edit and return its inverse, refreshing the report only when requested."""
         with self._lock:
             ledger = self._ledger()
-            overview.parse(params, ledger.records, ledger.policy)
+            if params is not None:
+                overview.parse(params, ledger.records, ledger.policy)
             if action == 'config':
                 result = _save_config(_config_changes(ledger, body))
             elif action == 'prefer':
@@ -291,7 +292,7 @@ class Workspace:
                     raise ValueError('unknown report endpoint')
                 saved, undo = _save(edits[action](ledger, body, action))
                 result = {'saved': saved, 'undo': {'action': 'undo', 'body': {'changes': undo}}}
-            return result | {'report': self._report(params)}
+            return result if params is None else result | {'report': self._report(params)}
 
 
 def _draft(body: dict, *others: str) -> dict:
