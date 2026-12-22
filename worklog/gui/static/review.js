@@ -1,6 +1,6 @@
 import {field, recordKey} from './editor.js';
 import {ruleEditor, taskEditor, tasksInScope} from './manage.js';
-import {duration, el, empty, evidenceProject, localDate, option, paged, panel, sessionList, sessionTimes, statuses, taskLabel, taskOptions, timeLabel} from './report.js';
+import {duration, el, empty, evidenceProject, localDate, negligible, option, paged, panel, sessionList, sessionTimes, statuses, taskLabel, taskOptions, timeLabel} from './report.js';
 
 const actions = {assign: 'Assign to a task', exclude: 'Exclude work', split: 'Split session', adjust: 'Adjust boundaries', merge: 'Merge sessions'};
 const unresolved = session => session.status === 'conflict' || session.status === 'unassigned';
@@ -171,8 +171,9 @@ export function review(state, inspect, correct, edit, {visibility, scope, catalo
     .sort((a, b) => Number(staleIds.has(b.id)) - Number(staleIds.has(a.id)) || b.start.localeCompare(a.start));
   const stale = new Set(decisions.filter(decision => staleIds.has(decision.id)).map(decision => decision.id));
   const queue = state.sessions.filter(unresolved);
+  const pending = queue.filter(session => !negligible(session));
   return [
-    panel('Review queue', `${queue.filter(session => session.status === 'unassigned').length} unassigned · ${queue.filter(session => session.status === 'conflict').length} in conflict`,
+    panel('Review queue', `${pending.filter(session => session.status === 'unassigned').length} unassigned · ${pending.filter(session => session.status === 'conflict').length} in conflict`,
       queue.length ? sessionList(state, queue, inspect, {visibility, action: session => [
         el('button', {class: 'small', type: 'button', disabled: !session.evidence.length, onclick: () => correct(session)}, 'Resolve'),
         el('button', {class: 'small primary', type: 'button', disabled: !session.evidence.length,

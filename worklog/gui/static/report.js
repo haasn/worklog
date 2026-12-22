@@ -206,6 +206,9 @@ export function overview(state, drill, widenPeriod) {
     el('p', {class: 'panel-note'}, 'Duration bars share one scale across all rows. Evidence and session counts are not additive.'))];
 }
 
+// Excluded sessions never have rounded time, whatever their length.
+export const negligible = session => session.rounded_seconds === 0 && session.status !== 'excluded';
+
 export function sessionTimes(session, timezone) {
   const start = localDate(new Date(session.start), timezone);
   const end = localDate(new Date(session.end), timezone);
@@ -286,7 +289,7 @@ export function sessionList(state, sessions, inspect, {action, visibility = {}, 
   if (!sessions.length) return empty('No sessions to show', 'Try changing the period or filters.');
   const timezone = state.policy.timezone;
   const ordered = [...sessions].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
-  const pointCount = ordered.reduce((count, session) => count + (session.actual_seconds === 0), 0);
+  const shortCount = ordered.filter(negligible).length;
   function renderDays(page) {
     const days = new Map();
     for (const session of page) {
@@ -316,17 +319,15 @@ export function sessionList(state, sessions, inspect, {action, visibility = {}, 
   }
   const body = el('div');
   function refresh() {
-    const shown = visibility.hidePoints ? ordered.filter(session => session.actual_seconds !== 0) : ordered;
+    const shown = visibility.showShort ? ordered : ordered.filter(session => !negligible(session));
     body.replaceChildren(shown.length ? paged(shown, renderDays, {label: 'sessions'}) :
-      empty('Only zero-duration points match', 'Uncheck Hide zero-duration points to see them.'));
+      empty('Only sessions that round to zero match', 'Check Show sessions that round to zero to see them.'));
   }
   refresh();
-  return el('div', null, pointCount > 0 && el('div', {class: 'list-controls point-controls'},
-    el('label', {class: 'check'}, el('input', {type: 'checkbox', checked: visibility.hidePoints,
-      onchange: event => { visibility.hidePoints = event.target.checked; refresh(); }}), 'Hide zero-duration points'),
-    el('span', {class: 'field-hint'}, pointCount === ordered.length ?
-      `${pointCount.toLocaleString()} ${pointCount === 1 ? 'point' : 'points'} · no recorded time` :
-      `${pointCount.toLocaleString()} ${pointCount === 1 ? 'point' : 'points'}`)), body);
+  return el('div', null, shortCount > 0 && el('div', {class: 'list-controls point-controls'},
+    el('label', {class: 'check'}, el('input', {type: 'checkbox', checked: visibility.showShort,
+      onchange: event => { visibility.showShort = event.target.checked; refresh(); }}), 'Show sessions that round to zero'),
+    el('span', {class: 'field-hint'}, shortCount.toLocaleString())), body);
 }
 
 export function evidenceInspector(state, session, action) {

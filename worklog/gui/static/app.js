@@ -1,6 +1,6 @@
 import {
   api, dimensions, downloadSummary, el, empty, evidenceInspector, localDate,
-  option, overview, panel, queryFor, sessionList, statuses, taskOptions,
+  negligible, option, overview, panel, queryFor, sessionList, statuses, taskOptions,
 } from './report.js';
 import {createEditor} from './editor.js';
 import {manage, taskEditor, tasksInScope} from './manage.js';
@@ -280,7 +280,7 @@ function render() {
   );
   byId('heading-actions').replaceChildren(...actions);
   const reviewCount = byId('review-count');
-  const count = state?.sessions.filter(session => session.status === 'unassigned' || session.status === 'conflict').length ?? 0;
+  const count = state?.sessions.filter(session => !negligible(session) && (session.status === 'unassigned' || session.status === 'conflict')).length ?? 0;
   reviewCount.hidden = !count;
   reviewCount.textContent = count.toLocaleString();
   if (state) {

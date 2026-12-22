@@ -38,7 +38,7 @@ The export is a summary, not an evidence dump or an invoice. In version 1:
 
 - `period` contains `start`, `end_exclusive` and `timezone`; an open bound is `null`. `policy` contains the timezone, inactivity grace and rounding used, and `group_by` names the grouping dimensions.
 - Each entry in `rows` contains its `group` labels, `actual_seconds`, `rounded_seconds`, `session_count` and `session_ids` for drill-down. With task grouping, `task_id` is the stable ID independent of the task name (or `null` for unassigned work). A session can appear in multiple calendar rows.
-- `totals` includes actual and rounded seconds for assigned **and unassigned** work. `unassigned_seconds`, `conflict_seconds` and `excluded_seconds` are actual elapsed time. Conflict and excluded time are not in the work totals or rows. `unresolved_seconds` is unassigned plus conflict time. Zero-duration points can appear in Review or Timeline without contributing any time or summary rows. Seconds may be fractional; dashboard duration labels are for display.
+- `totals` includes actual and rounded seconds for assigned **and unassigned** work. `unassigned_seconds`, `conflict_seconds` and `excluded_seconds` are actual elapsed time. Conflict and excluded time are not in the work totals or rows. `unresolved_seconds` is unassigned plus conflict time. Zero-duration points can appear in Review or Timeline without contributing any time or summary rows; both hide sessions that round to zero by default. Seconds may be fractional; dashboard duration labels are for display.
 
 ## Storage and sync
 
