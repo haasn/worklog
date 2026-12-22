@@ -9,6 +9,7 @@ from .forge import ForgeHTTPError, PublicForge, has_next, reference
 _NOTES = ('Note', 'DiffNote', 'DiscussionNote')
 _ACTIONS = {
     'Issue': {'opened': 'issue.opened', 'closed': 'issue.closed', 'reopened': 'issue.reopened'},
+    'WorkItem': {'opened': 'issue.opened', 'closed': 'issue.closed', 'reopened': 'issue.reopened'},
     'MergeRequest': {'opened': 'pull_request.opened', 'closed': 'pull_request.closed',
                      'reopened': 'pull_request.reopened', 'accepted': 'pull_request.merged',
                      'merged': 'pull_request.merged', 'approved': 'review.submitted'},
@@ -78,5 +79,5 @@ class GitLab(PublicForge):
             note = row.get('note') or {}
             target = note.get('noteable_type')
             number = note.get('noteable_iid')
-        item = {'Issue': 'issue', 'MergeRequest': 'pull_request'}.get(target)
+        item = {'Issue': 'issue', 'WorkItem': 'issue', 'MergeRequest': 'pull_request'}.get(target)
         return reference(repository, item, number)
