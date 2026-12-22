@@ -89,6 +89,9 @@ class SessionsTest(unittest.TestCase):
         events = points(0, 30, 'a') + points(35, 60, 'b')
         self.assertEqual(spans(events, edit(0, 35)), [(0, 35), (35, 60)])
         self.assertEqual(spans(events, edit(0, 20)), [(0, 35), (35, 60)])
+        # Labelling one part of it does not join another session either.
+        events += [event(12, 'b'), event(15, 'a')]
+        self.assertEqual(spans(events, edit(0, 35, tasks={'b': None})), [(0, 35), (35, 60)])
 
     def test_unmatched_activity_splits_off_unless_brief(self):
         events = points(0, 20, 'c') + points(25, 25) + points(30, 50, 'c')

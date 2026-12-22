@@ -285,10 +285,22 @@ def _candidates(session: Session) -> set[str]:
     return set().union(*(span.projects for span in session.spans))
 
 
+def _main_projects(session: Session) -> set[str]:
+    """The project most of the session went to, or several if they are alternatives."""
+    elapsed: dict[str, int] = defaultdict(int)
+    for span in session.spans:
+        for project in span.projects:
+            elapsed[project] += span.end - span.start
+    most = max(elapsed.values(), default=0)
+    return {project for project, time in elapsed.items() if time == most}
+
+
 def _continues(edited: Session, detected: Session, links: dict[str, set[str]]) -> bool:
     task = edited.record.get('task_id')
     if task is None:
-        return _same_work(edited.key, _candidates(edited), detected.key, _candidates(detected))
+        # With a task per project, the session was meant to be about several.
+        projects = _main_projects if edited.record.get('tasks') else _candidates
+        return _same_work(edited.key, projects(edited), detected.key, projects(detected))
     if detected.key is None:
         return edited.key is None
     if not detected.key:
