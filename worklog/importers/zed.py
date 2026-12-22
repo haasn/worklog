@@ -1,4 +1,4 @@
-"""Read Zed command palette timestamps without retrieving typed queries."""
+"""Read the commands run from the Zed command palette, without the typed queries."""
 
 import os
 import sqlite3
@@ -22,13 +22,17 @@ def database_path() -> Path:
 
 @dataclass
 class Zed:
+    revision = 2
+
     path: str | None = None
 
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
         path = (Path(self.path).expanduser() if self.path else database_path()).resolve()
         key = sha256(os.fsencode(path)).hexdigest()
         with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
-            rows = db.execute('SELECT id, last_invoked FROM command_invocations ORDER BY id').fetchall()
+            found = db.execute('SELECT id, last_invoked, command_name FROM command_invocations ORDER BY id').fetchall()
+        names = {(number, seconds): name for number, seconds, name in found}
+        rows = list(names)
         if cursor and cursor.get('database') == key:
             # Replay retained rows if the anchor rolled off or the database was reset.
             anchor = tuple(cursor['last'])
@@ -38,6 +42,7 @@ class Zed:
             return
         events = [Event(v=1, machine=machine, source='zed', type='editor.command',
                         id=f'{machine}:{key}:{number}:{seconds}',
-                        ts=datetime.fromtimestamp(seconds, UTC).isoformat())
+                        ts=datetime.fromtimestamp(seconds, UTC).isoformat(),
+                        data={'command': names[number, seconds]})
                   for number, seconds in rows]
         yield Batch(events, {'database': key, 'last': list(rows[-1])})
