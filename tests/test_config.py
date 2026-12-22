@@ -45,6 +45,21 @@ class ConfigTest(unittest.TestCase):
                 configure('gitlab', ['username=bob', invalid])
             self.assertEqual(self.file.read_bytes(), before)
 
+    def test_interval_validation_and_separation(self):
+        for value, seconds in [('5s', 5), ('2m', 120), ('12h', 43200), ('1d', 86400)]:
+            configure('github', ['username=alice', f'interval={value}'])
+            config = Config.load()
+            self.assertEqual(config.intervals, {'github': seconds})
+            self.assertEqual(config.options['github'], {'username': 'alice'})
+        before = self.file.read_bytes()
+        for value in ('0h', '-1h', '0.5h', '12', '1w'):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'github.interval'):
+                configure('github', [f'interval={value}'])
+            self.assertEqual(self.file.read_bytes(), before)
+        self.file.write_text('[importers.github]\ninterval = 12\n')
+        with self.assertRaisesRegex(ValueError, 'github.interval'):
+            Config.load()
+
     def test_configure_instance_replaces_legacy_list(self):
         self.file.write_text('[importers.gitlab]\nusername = "alice"\n'
                              'instances = ["old.example", "new.example"] # keep\n')

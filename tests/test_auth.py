@@ -23,7 +23,7 @@ class AuthTest(unittest.TestCase):
 
     def test_auth_stores_secrets_separately_and_import_uses_them(self):
         unused_token = self.config.parent / 'unused-legacy-token'
-        settings = ('[importers.github]\nusername = "octocat" # keep\n'
+        settings = ('[importers.github]\nusername = "octocat" # keep\ninterval = "12h"\n'
                     f'token_files = {{ "github.com" = "{unused_token}" }}\n')
         self.config.write_text(settings)
         output = io.StringIO()

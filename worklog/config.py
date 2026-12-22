@@ -41,6 +41,13 @@ def config_path() -> Path:
     return xdg('XDG_CONFIG_HOME', '.config') / 'config.toml'
 
 
+def _interval_seconds(name: str, value: object) -> int:
+    match = re.fullmatch(r'([0-9]+)([smhd])', value) if isinstance(value, str) else None
+    if match is None or not (amount := int(match[1])):
+        raise ValueError(f'{name}.interval must be a positive whole number followed by s, m, h, or d')
+    return amount * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[match[2]]
+
+
 def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
     expected = tomllib.loads(text)
     sources = expected.setdefault('importers', {})
@@ -54,6 +61,8 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
     if create:
         settings = options | changes
         settings.pop('enabled', None)
+        if 'interval' in settings:
+            _interval_seconds(name, settings.pop('interval'))
         if issubclass(SOURCES[name], PublicForge):
             if 'username' not in settings:
                 raise ValueError(f'{name} requires username=NAME')
@@ -131,7 +140,7 @@ def configure(name: str, assignments: list[str]) -> None:
             value = int(value)
             if key == 'port' and not 1 <= value <= 65535:
                 raise ValueError('port must be between 1 and 65535')
-        elif key not in ('username', 'title_regex'):
+        elif key not in ('username', 'title_regex', 'interval'):
             raise ValueError(f'unsupported setting for {name}; use worklog auth for API tokens')
         changes[key] = value
     _save(name, changes, create=True)
@@ -168,6 +177,7 @@ class Config:
     machine: str
     options: dict[str, dict]
     disabled: set[str] = field(default_factory=set)
+    intervals: dict[str, int] = field(default_factory=dict)
 
     @property
     def enabled(self) -> dict[str, dict]:
@@ -185,6 +195,7 @@ class Config:
         if not isinstance(sources, dict) or config.keys() - {'importers'}:
             raise ValueError('expected [importers.NAME] sections')
         disabled = set()
+        intervals = {}
         for name, options in sources.items():
             if name not in SOURCES or not isinstance(options, dict):
                 raise ValueError(f'invalid importer: {name}')
@@ -193,4 +204,6 @@ class Config:
                 raise ValueError(f'{name}.enabled must be boolean')
             if not active:
                 disabled.add(name)
-        return cls(xdg('XDG_DATA_HOME', '.local/share'), socket.gethostname(), sources, disabled)
+            if 'interval' in options:
+                intervals[name] = _interval_seconds(name, options.pop('interval'))
+        return cls(xdg('XDG_DATA_HOME', '.local/share'), socket.gethostname(), sources, disabled, intervals)

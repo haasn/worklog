@@ -70,6 +70,7 @@ def configure_token(name: str, token_file: str | None) -> str:
     original = _config_text(config)
     options = dict(tomllib.loads(original).get('importers', {}).get(name, {}))
     options.pop('enabled', None)
+    options.pop('interval', None)
     if 'username' not in options:
         raise ValueError(f'set username and any custom instance in [importers.{name}] first')
     forge = AUTH_SOURCES[name](**options)
