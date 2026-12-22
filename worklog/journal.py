@@ -10,6 +10,10 @@ from pathlib import Path
 from .model import Event, normalize
 
 Index = dict[tuple[str, str], Event]
+_FORGE_DETAILS = ('repository', 'item_kind', 'item_number')
+# Metadata a replay may add to an observation that was recorded without it.
+_ENRICHABLE = {'github': _FORGE_DETAILS, 'gitlab': _FORGE_DETAILS, 'forgejo': _FORGE_DETAILS,
+               'activitywatch': ('app',)}
 
 
 def sync_dir(path: Path) -> None:
@@ -28,10 +32,10 @@ def signature(path: Path) -> tuple[int, int] | None:
     return info.st_size, info.st_mtime_ns
 
 
-def _forge_details(event):
+def _split_details(event, fields):
     body = dict(event)
     data = dict(body.pop('data', {}))
-    details = {key: data.pop(key) for key in ('repository', 'item_kind', 'item_number') if key in data}
+    details = {key: data.pop(key) for key in fields if key in data}
     if data:
         body['data'] = data
     return body, details
@@ -48,17 +52,19 @@ def merge(index: Index, event: Event) -> str:
         comparable['duration'] = event['duration']
     candidate = event
     enriched = False
-    if event['source'] in ('github', 'gitlab', 'forgejo'):
-        comparable, old = _forge_details(comparable)
-        candidate, new = _forge_details(event)
+    if fields := _ENRICHABLE.get(event['source']):
+        comparable, old = _split_details(comparable, fields)
+        candidate, new = _split_details(event, fields)
         for field in ('item_kind', 'item_number'):
             if field in old and field in new and old[field] != new[field]:
                 raise ValueError(f'conflicting observation {key!r}')
-        # The repository name is a snapshot; a replay may see a rename.
+        # Keep the first known value: a repository can be renamed.
         details = new | old
         enriched = details != old
         if details:
             event = dict(candidate, data=candidate.get('data', {}) | details)
+        if 'duration' in previous and 'duration' in event:
+            event = dict(event, duration=max(previous['duration'], event['duration']))
     if comparable != candidate:
         raise ValueError(f'conflicting observation {key!r}')
     if not enriched and ('duration' not in event or event['duration'] <= previous['duration']):
