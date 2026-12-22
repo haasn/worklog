@@ -43,6 +43,14 @@ class Span(NamedTuple):
     projects: frozenset[str]
 
 
+class Part(NamedTuple):
+    """Time spent on a task within a project. Parts of a session can overlap."""
+    project: str | None  # Or SEVERAL.
+    tasks: frozenset[str]  # Several tasks are alternatives.
+    elapsed: int
+    chosen: bool = False  # The task was chosen or removed by hand.
+
+
 @dataclass
 class Run:
     start: int
@@ -71,6 +79,7 @@ class Session:
     unclaimed: bool = False
     # Time per project, or SEVERAL. None is a task's time without a project.
     projects: dict[str | None, int] = field(default_factory=dict)
+    parts: list[Part] = field(default_factory=list)
     measured: int = 0
     items: list[Item] = field(default_factory=list)
     spans: list[Span] = field(default_factory=list)
@@ -377,8 +386,78 @@ def _settle(session: Session, links: dict[str, set[str]]) -> None:
         session.projects = owned
 
 
+def _choice(record: dict, projects: set[str | None], links: dict[str, set[str]]) -> dict[str | None, frozenset[str]]:
+    """Return the tasks chosen by hand for some of the projects in a session."""
+    if 'task_id' not in record:
+        return {}
+    task = record['task_id']
+    if task is None:
+        return dict.fromkeys(projects, frozenset())
+    # If the task does not belong to anything in the session, all of it was meant.
+    return dict.fromkeys(projects & links[task] or projects, frozenset((task,)))
+
+
+def _clear(works: set[tuple[str | None, frozenset[str]]]) -> set[tuple[str | None, frozenset[str]]]:
+    """Drop ambiguous work if something else explains the same time."""
+    works = {work for work in works if work[0] != SEVERAL} or works
+    return {(project, tasks) for project, tasks in works if not (
+        len(tasks) > 1 and any(other == project and len(others) == 1 for other, others in works)
+        or project is None and any(other is not None and others == tasks for other, others in works))}
+
+
+def _parts(session: Session, links: dict[str, set[str]], block: int) -> list[Part]:
+    """Divide a session between everything worked on, which can add up to more than its length.
+
+    Whatever matches during a block gets all of it. Blocks without a match are
+    divided in proportion to the others.
+    """
+    length = session.end - session.start
+    record = session.record or {}
+    if session.unclaimed:
+        return [Part(None, frozenset(), length)]
+    items = sorted(item for item in session.items if item.claimed and item.start <= session.end and (
+        item.end > session.start or item.start == session.start))
+    if not items:
+        # Only the time around it matched, or a session was added by hand.
+        chosen = record.get('task_id')
+        span = max((span for span in session.spans if span.key is not None),
+                   key=lambda span: span.end - span.start, default=Span(0, 0, frozenset(), frozenset()))
+        projects = span.projects or (links[chosen] if chosen is not None else frozenset())
+        project = next(iter(projects), None) if len(projects) < 2 else SEVERAL if span.projects else None
+        tasks = _choice(record, {project}, links).get(project)
+        return [Part(project, tasks if tasks is not None else span.key, length, tasks is not None)]
+    projects = [SEVERAL if len(item.owners.projects) > 1 else next(iter(item.owners.projects), None) for item in items]
+    choice = _choice(record, set(projects), links)
+    # Work without a task belongs to the last task of its project, or else to the next.
+    tasks = [item.owners.tasks for item in items]
+    for order in (range(len(items)), range(len(items) - 1, -1, -1)):
+        latest: dict[str | None, frozenset[str]] = {}
+        for number in order:
+            if tasks[number]:
+                latest[projects[number]] = tasks[number]
+            else:
+                tasks[number] = latest.get(projects[number], frozenset())
+    blocks = [set() for _ in range(max(-(-length // block), 1))]
+    for item, project, found in zip(items, projects, tasks):
+        first = min((max(item.start, session.start) - session.start) // block, len(blocks) - 1)
+        last = (min(item.end, session.end) - session.start - 1) // block
+        for number in range(first, max(first, last) + 1):
+            blocks[number].add((project, choice.get(project, found)))
+    elapsed: dict[tuple[str | None, frozenset[str]], int] = defaultdict(int)
+    matched = 0
+    for number, works in enumerate(blocks):
+        if works:
+            size = min(block, length - number * block)
+            matched += size
+            for work in _clear(works):
+                elapsed[work] += size
+    parts = [Part(project, found, length * time // matched if matched else 0, project in choice)
+             for (project, found), time in elapsed.items()]
+    return sorted(parts, key=lambda part: (-part.elapsed, part.project or '', sorted(part.tasks)))
+
+
 def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[dict]],
-          grace: int) -> list[Session]:
+          grace: int, block: int = MIN_SWITCH // 3) -> list[Session]:
     """Return disjoint sessions in order.
 
     A session ends when there is no activity for longer than the grace period,
@@ -440,6 +519,7 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
         result.append(session)
     for session in result:
         _settle(session, links)
+        session.parts = _parts(session, links, block)
         if not session.id:
             first = min(session.items)
             session.id = sha256('\0'.join((*entries[first.index].ref, str(session.start))).encode()).hexdigest()[:32]

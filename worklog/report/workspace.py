@@ -114,9 +114,10 @@ class Workspace:
             self._owners = key, entries, matching.classify(entries, records)
         _, entries, owners = self._owners
         grace = settings.duration(policy['inactivity_grace']) // timedelta(microseconds=1)
-        key = key, grace, records['sessions']
+        block = settings.duration(policy['block']) // timedelta(microseconds=1)
+        key = key, grace, block, records['sessions']
         if self._sessions[0] != key:
-            self._sessions = key, sessions.build(entries, owners, records, grace)
+            self._sessions = key, sessions.build(entries, owners, records, grace, block)
         return Ledger(entries, owners, self._sessions[1], records, policy)
 
     def report(self, params: Mapping[str, str]) -> dict:
