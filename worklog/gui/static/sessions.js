@@ -1,4 +1,5 @@
 import {api} from './api.js';
+import {shade} from './colors.js';
 import {el} from './dom.js';
 import {fieldName, hidden, nextColor, rank} from './fields.js';
 import {closePopover, dot, openPicker, openPopover} from './picker.js';
@@ -109,7 +110,7 @@ function fill(session) {
   const stops = session.projects.map(row => {
     const from = position;
     position += 100 * row.seconds / total;
-    return `${project(row.id)?.color ?? 'var(--several)'} ${from}% ${position}%`;
+    return `${shade(project(row.id)?.color)} ${from}% ${position}%`;
   });
   return `linear-gradient(90deg, ${stops})`;
 }
@@ -264,7 +265,7 @@ function editTrack(session, spans) {
   node.append(
     ...others.map(item => block('neighbor', ms(item.start), ms(item.end), null, describe(item))),
     ...spans.map(span => block('span', ms(span.start), ms(span.end),
-      span.projects.length ? (span.projects.length === 1 && project(span.projects[0])?.color) || 'var(--several)' : 'var(--unclaimed)',
+      span.projects.length ? shade(span.projects.length === 1 ? project(span.projects[0])?.color : null) : 'var(--unclaimed)',
       `${timeLabel(span.start, timezone())} – ${timeLabel(span.end, timezone())} · ${names(span.projects) || 'No project'}`)),
     range);
   const cursor = el('span', {class: 'cursor', hidden: true});

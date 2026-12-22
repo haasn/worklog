@@ -1,3 +1,4 @@
+import {shade} from './colors.js';
 import {el} from './dom.js';
 
 let current;
@@ -131,6 +132,6 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
 
 export function dot(color) {
   const node = el('span', {class: 'dot', 'aria-hidden': 'true'});
-  if (color) node.style.background = color;
+  node.style.background = shade(color);
   return node;
 }

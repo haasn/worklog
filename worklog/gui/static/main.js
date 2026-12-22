@@ -1,4 +1,5 @@
 import {downloadSummary} from './api.js';
+import {shade} from './colors.js';
 import {el} from './dom.js';
 import {fieldName, pickAttribute} from './fields.js';
 import {firstRun, labelPage, suggestionPanel} from './labels.js';
@@ -99,7 +100,7 @@ function breakdown() {
     const node = el('span', {class: 'bar', 'aria-hidden': 'true'});
     node.style.width = `${100 * row.rounded_seconds / longest}%`;
     const color = {project, task}[groups.findLast(key => key === 'project' || key === 'task')]?.(row[`${groups.findLast(key => key === 'project' || key === 'task')}_id`])?.color;
-    node.style.background = color ?? 'var(--primary)';
+    node.style.background = color ? shade(color) : 'var(--primary)';
     return node;
   };
   return el('section', {class: 'card breakdown'}, el('table', null,

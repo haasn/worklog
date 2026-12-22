@@ -19,9 +19,49 @@
   --several: #8b959e;
   --unclaimed: #cfdade;
   --stripe: #b9c8cd;
+  /* Shades of the colors offered for projects and tasks. */
+  --shade-1: #257de0;
+  --shade-2: #f47230;
+  --shade-3: #00b894;
+  --shade-4: #f2a600;
+  --shade-5: #ee7fac;
+  --shade-6: #008a17;
+  --shade-7: #6a4ce2;
+  --shade-8: #ec4647;
   font: 14px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--text);
   background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --primary: #6dcae0;
+    --primary-dark: #4aadcc;
+    --text: #f1f4f9;
+    --text-2: #cbd3e1;
+    --bg: #0a1319;
+    --bg-2: #0f1d25;
+    --bg-3: #132630;
+    --border: #1e3747;
+    --border-strong: #3a5c70;
+    --warn: #f3c26b;
+    --warn-bg: #33270f;
+    --bad: #ff8f84;
+    --bad-bg: #3a1513;
+    --muted-bg: #1a2731;
+    --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 4px 12px rgb(0 0 0 / 30%);
+    --several: #6f7f89;
+    --unclaimed: #2b3f4b;
+    --stripe: #35505f;
+    --shade-1: #3987e5;
+    --shade-2: #d95926;
+    --shade-3: #199e70;
+    --shade-4: #c98500;
+    --shade-5: #d55181;
+    --shade-6: #008300;
+    --shade-7: #9085e9;
+    --shade-8: #e66767;
+  }
 }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }

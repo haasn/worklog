@@ -1,4 +1,5 @@
 import {api} from './api.js';
+import {palette} from './colors.js';
 import {openPicker} from './picker.js';
 
 const names = {
@@ -13,9 +14,6 @@ const order = Object.keys(names);
 export const rank = field => order.includes(field) ? order.indexOf(field) : order.length;
 
 export const fieldName = field => names[field] ?? (field === 'data.repository' ? names.repository : field);
-
-// Fixed order; chosen to be told apart with color vision deficiencies.
-const palette = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 
 export function nextColor(records) {
   const used = color => records.filter(row => row.color === color).length;
