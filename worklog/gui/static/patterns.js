@@ -48,3 +48,8 @@ export function projectId(name, taken) {
 /** Save projects as a single edit. Each is a draft with the record it replaces, if any. */
 export const saveProjects = (...rows) => ['config', {changes: rows.map(({id, draft, record}) =>
   ({table: ['project', id], value: draft ? projectTable(draft) : null, expected: record?.config ?? null}))}];
+
+const taskFields = ['id', 'revision', 'name', 'color', 'archived', 'patterns', 'projects'];
+
+export const taskRecord = record => Object.fromEntries(taskFields.filter(key => key in record).map(key => [key, record[key]]));
+export const saveTask = record => ['tasks', taskRecord(record)];

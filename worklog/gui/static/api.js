@@ -13,6 +13,8 @@ export async function api(path, options) {
   return body;
 }
 
+export const post = (path, body) => api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+
 export function downloadSummary(summary) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(summary, null, 2) + '\n'], {type: 'application/json'}));
   const link = el('a', {href: url, download: `worklog-${summary.period.start?.slice(0, 10) ?? 'all'}.json`});

@@ -1,14 +1,11 @@
-import {api} from './api.js';
+import {api, post} from './api.js';
 import {el} from './dom.js';
 import {fieldName, nextColor, patternName, pickAttribute, pickValue} from './fields.js';
-import {addRegex, addValue, listPatterns, patternKey, projectId, removeRegex, saveProjects} from './patterns.js';
+import {addRegex, addValue, listPatterns, patternKey, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
 import {edit, project, state, timezone} from './state.js';
 import {timeLabel} from './time.js';
 
-const post = (path, body) => api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-const taskFields = ['id', 'revision', 'name', 'color', 'archived', 'patterns', 'projects'];
-const saveTask = record => ['tasks', Object.fromEntries(taskFields.filter(key => key in record).map(key => [key, record[key]]))];
 const projectIds = () => state.report.projects.map(row => row.id);
 
 const attributeText = ({field, value}) => [el('span', {class: 'muted'}, fieldName(field)), ` ${value}`];
