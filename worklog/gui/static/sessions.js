@@ -364,13 +364,17 @@ function sessionPanel(session, siblings) {
   return node;
 }
 
-const shownFields = ['data.title_matches', 'data.program', 'data.app', 'repository', 'data.item_number', 'data.cwd', 'data.category'];
+const shownFields = ['data.title_matches', 'data.program', 'data.args', 'data.command', 'data.file', 'data.app', 'repository', 'data.item_number', 'data.item_title',
+  'data.subject', 'data.cwd', 'data.text', 'data.category'];
+// Different for each entry, so there is no use in a summary.
+const prose = ['data.args', 'data.text', 'data.subject', 'data.item_title'];
+const shorten = text => text.length > 200 ? `${text.slice(0, 200)}…` : text;
 
 /** Everything recorded during a session, and how often. */
 function attributeList(entries) {
   const fields = new Map();
   for (const [field, value] of entries.flatMap(entry => entry.attributes)) {
-    if (hidden.includes(field)) continue;
+    if (hidden.includes(field) || prose.includes(field)) continue;
     if (!fields.has(field)) fields.set(field, new Map());
     const values = fields.get(field);
     values.set(value, (values.get(value) ?? 0) + 1);
@@ -387,7 +391,7 @@ function entryList(session, entries) {
   const groups = [];
   for (const entry of entries) {
     const values = field => entry.attributes.filter(([name]) => name === field).map(([, value]) => value);
-    const text = shownFields.flatMap(field => values(field).map(value => field === 'data.item_number' ? `#${value}` : value.replace(/^\/home\/[^/]+/, '~'))).join(' · ')
+    const text = shownFields.flatMap(field => values(field).map(value => field === 'data.item_number' ? `#${value}` : shorten(value))).join(' · ')
       || values('project').join();
     const key = [entry.type, text, entry.projects, entry.overridden].join('\0');
     const last = groups.at(-1);
