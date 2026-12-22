@@ -207,3 +207,17 @@ dialog.inspector { margin: 0 0 0 auto; width: min(39rem, 100%); max-width: 100%;
   .record-actions { grid-area: 1 / 2 / span 2; }
   .record-meta { grid-column: 1; }
 }
+
+.nav-count { margin-left: auto; background: #40365a; color: #eee8ff; padding: .08rem .36rem; border-radius: 6px; font-size: .71rem; }
+.correction-fields { display: grid; gap: .65rem; }
+.timestamp-input { font-family: ui-monospace, monospace; }
+.merge-candidates { min-width: 0; border: 1px solid var(--line); border-radius: 8px; margin: 0; padding: .35rem; background: var(--surface); }
+.merge-options { max-height: 13rem; overflow: auto; }
+.merge-option { padding: .35rem .45rem; }
+.merge-option + .merge-option { border-top: 1px solid var(--line); }
+.merge-option small { display: block; color: var(--muted); }
+.decision-anchors { margin-top: .2rem; color: var(--muted); font-size: .77rem; overflow-wrap: anywhere; }
+.decision-anchors summary { cursor: pointer; }
+.decision-anchors ul { margin: .2rem 0 0; padding-left: 1.15rem; }
+.decision-anchors p { margin-top: .25rem; }
+.inspector-summary button { display: block; margin-top: .8rem; }

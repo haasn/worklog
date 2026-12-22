@@ -4,10 +4,12 @@ import {
 } from './report.js';
 import {createEditor} from './editor.js';
 import {manage, ruleEditor, taskEditor} from './manage.js';
+import {correctSession, review} from './review.js';
 
 const views = {
   overview: ['Activity reporting', 'Overview', 'Understand how your journal adds up, from recorded activity to rounded time.'],
   timeline: ['Activity reporting', 'Timeline', 'Follow consolidated work sessions and trace them back to the original journal observations.'],
+  review: ['Classification', 'Review', 'Resolve ambiguous or unmatched work and revisit manual decisions as your journal changes.'],
   tasks: ['Classification', 'Tasks & rules', 'Name your work and teach the report how to match the evidence that belongs to it.'],
 };
 
@@ -72,8 +74,15 @@ function showError(message) {
   byId('request-error').hidden = !message;
 }
 
+function correct(session) {
+  if (inspector.open) inspector.close();
+  correctSession(state, edit, session);
+}
+
 function inspect(session) {
-  byId('inspector-content').replaceChildren(...evidenceInspector(state, session));
+  byId('inspector-content').replaceChildren(...evidenceInspector(state, session, target => el('button', {
+    class: 'small primary', type: 'button', disabled: !target.evidence.length, onclick: () => correct(target),
+  }, 'Correct session')));
   inspector.showModal();
   byId('inspector-content').scrollTop = 0;
 }
@@ -97,7 +106,8 @@ function timeline() {
       }}, option('', 'All statuses', !timelineStatus), Object.entries(statuses).map(([key, label]) => option(key, label, key === timelineStatus)))),
       drill && el('div', {class: 'drill'}, el('span', null, `Summary row: ${Object.values(drill.group).join(' / ')}`),
         el('button', {class: 'small', type: 'button', onclick: () => { drill = undefined; render(); content.querySelector('select').focus(); }}, 'Clear')),
-    ), sessionList(state, sessions, inspect));
+    ), sessionList(state, sessions, inspect),
+    el('p', {class: 'panel-note'}, 'Timeline durations show whole sessions. The summary allocates their time to report dates.'));
 }
 
 function render() {
@@ -123,9 +133,16 @@ function render() {
     el('button', {type: 'button', class: 'primary', onclick: () => taskEditor(edit)}, '+ New task'),
   );
   byId('heading-actions').replaceChildren(...actions);
+  const reviewCount = byId('review-count');
+  const count = state?.sessions.filter(session => session.status === 'unassigned' || session.status === 'conflict').length ?? 0;
+  reviewCount.hidden = !count;
+  reviewCount.textContent = count;
   if (state) {
-    const nodes = view === 'overview' ? overview(state, showDrill) : view === 'tasks' ? manage(state, edit) : [timeline()];
-    content.replaceChildren(...nodes);
+    const nodes = {
+      overview: () => overview(state, showDrill), timeline: () => [timeline()],
+      review: () => review(state, inspect, correct, edit), tasks: () => manage(state, edit),
+    };
+    content.replaceChildren(...nodes[view]());
   }
 }
 

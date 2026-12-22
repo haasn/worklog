@@ -11,7 +11,7 @@ export function el(tag, attrs, ...children) {
     if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
     else if (value !== false && value != null) node.setAttribute(key, value === true ? '' : value);
   }
-  node.append(...children.flat().filter(child => child != null));
+  node.append(...children.flat().filter(child => child != null && child !== false));
   return node;
 }
 
@@ -44,14 +44,26 @@ export function duration(seconds) {
   return [hours && `${hours}h`, minutes && `${minutes}m`, rest && `${rest}s`].filter(Boolean).join(' ');
 }
 
+const clocks = new Map();
+const dayFormat = new Intl.DateTimeFormat(undefined, {dateStyle: 'full', timeZone: 'UTC'});
+
+function clock(timezone) {
+  if (!clocks.has(timezone)) clocks.set(timezone, {
+    date: new Intl.DateTimeFormat('en-CA', {timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit'}),
+    dayTime: new Intl.DateTimeFormat(undefined, {timeZone: timezone, dateStyle: 'medium', timeStyle: 'short'}),
+    time: new Intl.DateTimeFormat(undefined, {timeZone: timezone, hour: 'numeric', minute: '2-digit'}),
+    offset: new Intl.DateTimeFormat(undefined, {timeZone: timezone, timeZoneName: 'shortOffset'}),
+  });
+  return clocks.get(timezone);
+}
+
 export function localDate(value, timezone) {
-  return new Intl.DateTimeFormat('en-CA', {timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit'}).format(value);
+  return clock(timezone).date.format(value);
 }
 
 export function timeLabel(value, timezone, includeDay = false) {
-  return new Intl.DateTimeFormat(undefined, {
-    timeZone: timezone, ...(includeDay ? {dateStyle: 'medium', timeStyle: 'short'} : {hour: 'numeric', minute: '2-digit'}),
-  }).format(new Date(value));
+  const {dayTime, time} = clock(timezone);
+  return (includeDay ? dayTime : time).format(new Date(value));
 }
 
 export function queryFor(period, data) {
@@ -148,13 +160,18 @@ export function overview(state, drill) {
   );
   return [metrics(summary), panel('Summary', labels,
     el('div', {class: 'table-wrap', tabindex: '0', role: 'region', 'aria-label': 'Summary rows'}, table),
-    el('p', {class: 'panel-note'}, 'Rows can share evidence. Use the report totals above rather than adding overlapping selector rows.'))];
+    el('p', {class: 'panel-note'}, 'A session can appear in more than one calendar row. Evidence and session counts are not additive.'))];
 }
 
 export function sessionTimes(session, timezone) {
   const start = localDate(new Date(session.start), timezone);
   const end = localDate(new Date(session.end), timezone);
-  return `${timeLabel(session.start, timezone)} – ${timeLabel(session.end, timezone, start !== end)}`;
+  const formatter = clock(timezone).offset;
+  const offset = value => formatter.formatToParts(new Date(value)).find(part => part.type === 'timeZoneName').value;
+  const startOffset = offset(session.start);
+  const endOffset = offset(session.end);
+  const showOffsets = startOffset !== endOffset;
+  return `${timeLabel(session.start, timezone)}${showOffsets ? ` ${startOffset}` : ''} – ${timeLabel(session.end, timezone, start !== end)}${showOffsets ? ` ${endOffset}` : ''}`;
 }
 
 export function sessionList(state, sessions, inspect, action) {
@@ -167,7 +184,7 @@ export function sessionList(state, sessions, inspect, action) {
     days.get(date).push(session);
   }
   return el('div', {class: 'days'}, [...days].map(([date, items]) => el('section', {class: 'day'},
-    el('h3', null, el('time', {datetime: date}, new Intl.DateTimeFormat(undefined, {dateStyle: 'full', timeZone: 'UTC'}).format(new Date(date)))),
+    el('h3', null, el('time', {datetime: date}, dayFormat.format(new Date(date)))),
     el('ul', {class: 'session-list'}, items.map(session => {
       const sources = [...new Set(session.evidence.map(event => event.source))];
       return el('li', {class: 'session-row'},
