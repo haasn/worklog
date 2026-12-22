@@ -6,7 +6,8 @@ from datetime import timedelta
 from pathlib import Path
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
-from ..config import Table, _read_config, check_source, config_path, edit_tables, sources
+from ..config import SOURCES, Table, _read_config, check_source, config_path, edit_tables, source_table, sources
+from ..credentials import AUTH_SOURCES, tokens_for
 from .patterns import parse_projects
 
 
@@ -66,6 +67,21 @@ def load_config() -> dict:
 
 def load_policy() -> dict:
     return validate_policy(load_config().get('report', {}))
+
+
+def describe(config: dict) -> dict:
+    """Return the raw tables of the config, along with where to save them."""
+    profiles = sources(config)
+    rows = []
+    for name in sorted(SOURCES):
+        row = {'name': name, 'table': source_table(config, name), 'value': profiles.get(name)}
+        if name in AUTH_SOURCES:
+            try:
+                row['token'] = bool(tokens_for(name)) or 'token_files' in profiles.get(name, {})
+            except ValueError:
+                row['token'] = None
+        rows.append(row)
+    return {'report': config.get('report'), 'sources': rows}
 
 
 def check_table(config: dict, table: Table) -> None:

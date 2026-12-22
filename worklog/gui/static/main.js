@@ -7,6 +7,7 @@ import {editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, popoverOpen} from './picker.js';
 import {isShort, pickTask, preferProject, sessionDays, sessionRows} from './sessions.js';
+import {sourceList} from './sources.js';
 import {currentToast, dismiss, edit, link, load, navigate, onChange, page, project, query, refresh, state, task} from './state.js';
 import {formatDate, hours} from './time.js';
 
@@ -165,7 +166,8 @@ function settingsPage() {
   return [el('header', {class: 'page-header'}, el('h1', null, 'Settings')), el('section', {class: 'card'},
     row('timezone', 'Timezone', 'Used for all times, and for where a day begins.', ['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])]),
     row('rounding', 'Round sessions to', 'Each session is rounded to the nearest multiple.', ['0m', '5m', '10m', '15m', '30m', '60m'], label),
-    row('inactivity_grace', 'End a session after', 'A longer gap without activity starts a new session.', ['5m', '10m', '15m', '20m', '30m', '45m', '60m'], label))];
+    row('inactivity_grace', 'End a session after', 'A longer gap without activity starts a new session.', ['5m', '10m', '15m', '20m', '30m', '45m', '60m'], label)),
+  el('h2', null, 'Sources'), el('p', {class: 'hint'}, 'What the scheduled import records on every machine using this config. Changes apply from the next import.'), sourceList()];
 }
 
 const render = {report: reportPage, review: reviewPage, projects: () => labelPage('projects'), tasks: () => labelPage('tasks'), settings: settingsPage};

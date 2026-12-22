@@ -124,7 +124,7 @@ class Workspace:
     def _report(self, params: Mapping[str, str]) -> dict:
         ledger = self._ledger()
         result = overview.report(ledger, overview.parse(params, ledger.records, ledger.policy))
-        return result | {'config': {'report': settings.load_config().get('report')},
+        return result | {'config': settings.describe(settings.load_config()),
                          'policy': ledger.policy, 'projects': ledger.records['projects'],
                          'tasks': ledger.records['tasks']}
 

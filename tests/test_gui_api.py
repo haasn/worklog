@@ -82,3 +82,16 @@ class GuiApiTest(unittest.TestCase):
         self.assertIn('has changed', self.request('edit/config', body, status=400)['error'])
         undone = self.request('edit/config?date=all', changed['undo']['body'])
         self.assertEqual(undone['report']['config']['report'], before)
+
+    def test_sources_can_be_edited_without_exposing_tokens(self):
+        self.config.with_name('secrets.toml').write_text('[tokens.github]\n"github.com" = "SENTINEL"\n')
+        self.config.with_name('secrets.toml').chmod(0o600)
+        report = self.request('report?date=all')
+        source, = [row for row in report['config']['sources'] if row['name'] == 'github']
+        self.assertEqual((source['value'], source['token']), (None, True))
+        self.assertNotIn('SENTINEL', json.dumps(report))
+        change = {'table': source['table'], 'value': {'username': 'alice', 'enabled': False}, 'expected': None}
+        self.request('edit/config', {'changes': [change]})
+        self.assertIn('[source.github]', self.config.read_text())
+        invalid = {'table': source['table'], 'value': {'username': 'not valid'}, 'expected': change['value']}
+        self.assertIn('username', self.request('edit/config', {'changes': [invalid]}, status=400)['error'])
