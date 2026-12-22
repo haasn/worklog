@@ -83,6 +83,14 @@ class Journal:
                 index = self.preview.setdefault(path, index)
             lines = []
             for event in group:
+                if event['source'] == 'activitywatch' and event['type'] == 'window.focus':
+                    # Classification rules can change while a heartbeat is open.
+                    # Freeze its original metadata, including the absence of labels.
+                    previous = index.get((event['source'], event['id']))
+                    if previous is not None:
+                        event.pop('data', None)
+                        if 'data' in previous:
+                            event['data'] = previous['data']
                 result = merge(index, event)
                 counts[result] += 1
                 if result != 'duplicate':

@@ -66,6 +66,17 @@ class ActivityWatchTest(unittest.TestCase):
             if path.is_file():
                 self.assertNotRegex(path.read_text(), 'private|konsole|title|URL')
 
+    def test_classification_is_frozen_on_replay(self):
+        self.collect()
+        (self.root / 'state/activitywatch.json').unlink()
+        with patch.dict(aw._CATEGORIES, {'konsole-private-game': 'game'}, clear=True):
+            self.windows[-1]['duration'] = 1.5
+            self.assertEqual(self.collect()['updated'], 1)
+        focus = [e for e in events(self.journal.directory.parent) if e['type'] == 'window.focus']
+        self.assertEqual(focus[0]['data'], {'category': 'terminal'})
+        self.assertNotIn('data', focus[1])
+        self.assertEqual(focus[1]['duration'], 1.5)
+
     def test_tied_pages_and_interruption(self):
         self.collect()
         self.windows.extend(row(i, i // 4 + 2) for i in range(3, 17))
