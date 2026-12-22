@@ -24,13 +24,15 @@ class FishTest(unittest.TestCase):
         self.path.write_bytes(data + entry('private')[:-1])
         first, = self.poll()
         event, = first.events
-        self.assertEqual(event['data'], {'program': 'git'})
+        self.assertEqual(event['data'], {'program': 'git', 'args': 'diff private\nmore'})
         self.assertEqual(event['ts'], '1970-01-01T00:01:40+00:00')
         self.assertEqual(self.poll(first.cursor), [])
         self.path.write_bytes(data + entry('private') + entry('/private/bin/git') + entry('zed private'))
         second, = self.poll(first.cursor)
-        self.assertEqual([e.get('data') for e in second.events], [None, None, {'program': 'zed'}])
-        self.assertNotIn('private', repr((first, second)))
+        self.assertEqual([e['data'] for e in second.events],
+                         [{'program': 'private'}, {'program': '/private/bin/git'}, {'program': 'zed', 'args': 'private'}])
+        # IDs do not contain unknown programs or arguments.
+        self.assertEqual([e['id'] for e in second.events], ['desktop:100::1', 'desktop:100::2', 'desktop:100:zed:1'])
 
     def test_ties_resume_and_rewrite(self):
         repeated = b''.join(entry('make test', 100 + i // 2) for i in range(513))
