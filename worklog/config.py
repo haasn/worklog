@@ -160,7 +160,7 @@ def _save(name: str, changes: dict, *, create: bool) -> None:
 
 def _read_config(target: Path) -> str:
     try:
-        return target.read_text(encoding='utf-8')
+        return target.read_bytes().decode('utf-8')
     except FileNotFoundError:
         return ''
 
@@ -189,14 +189,10 @@ def _edit_config(update: Callable[[str], str]) -> None:
 
 
 def load_profiles() -> dict[str, dict]:
-    try:
-        with config_path().open('rb') as stream:
-            config = tomllib.load(stream)
-    except FileNotFoundError:
-        config = {}
+    config = tomllib.loads(_read_config(config_path()))
     sources = config.get('importers', {})
-    if not isinstance(sources, dict) or config.keys() - {'importers'}:
-        raise ValueError('expected [importers.NAME] sections')
+    if not isinstance(sources, dict) or config.keys() - {'importers', 'report'}:
+        raise ValueError('expected [importers.NAME] or [report] sections')
     for name, options in sources.items():
         if name not in SOURCES or not isinstance(options, dict):
             raise ValueError(f'invalid importer: {name}')
