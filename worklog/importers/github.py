@@ -27,15 +27,16 @@ class GitHub(PublicForge):
             return 'github.com', 'https://api.github.com'
         return origin, url
 
-    def pages(self, url, since):
+    def pages(self, url, since, auth):
+        resource = f'users/{self.username}/events/public'
         for page in range(1, 4):
-            rows, headers = self.page(url, 'events/public', per_page=100, page=page)
+            rows, headers = self.page(url, resource, auth=auth, per_page=100, page=page)
             if rows:
                 yield rows
             if not has_next(headers):
                 break
 
-    def classify(self, row):
+    def classify(self, row, *, private):
         if row.get('public') is False:
             return None, None
         event_type = row.get('type')

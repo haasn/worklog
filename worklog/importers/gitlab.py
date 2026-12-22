@@ -21,17 +21,19 @@ class GitLab(PublicForge):
     api_path = '/api/v4'
     windowed = True
 
-    def pages(self, url, since):
+    def pages(self, url, since, auth):
         # GitLab's exclusive date filter uses the instance's time zone, not UTC.
         after = (since - timedelta(days=2)).isoformat()
+        resource = f'users/{self.username}/events'
         for page in count(1):
-            rows, headers = self.page(url, 'events', after=after, sort='desc', per_page=100, page=page)
+            rows, headers = self.page(url, resource, auth=auth, after=after, sort='desc',
+                                      per_page=100, page=page)
             if rows:
                 yield rows
             if not has_next(headers) and not headers.get('X-Next-Page'):
                 break
 
-    def classify(self, row):
+    def classify(self, row, *, private):
         action = row.get('action_name')
         target = row.get('target_type')
         if action in ('pushed', 'pushed new', 'pushed to'):

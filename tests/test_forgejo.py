@@ -16,8 +16,8 @@ class ForgejoTests(unittest.TestCase):
         rows = [row, dict(row, id=8, act_user_id=13), dict(row, id=7, is_private=True), old]
         with patch.object(importer, 'page', return_value=(rows, {})) as page:
             batch, checkpoint = list(importer.poll('desk', None))
-        page.assert_called_once_with('https://example.org/forge/api/v1', 'activities/feeds',
-                                     page=1, limit=50, **{'only-performed-by': 'true'})
+        page.assert_called_once_with('https://example.org/forge/api/v1', 'users/alice/activities/feeds',
+                                     auth=None, page=1, limit=50, **{'only-performed-by': 'true'})
         self.assertEqual(batch.events, [{'v': 1, 'source': 'forgejo', 'machine': 'desk',
                                          'id': 'example.org/forge:event:9', 'ts': now.isoformat(),
                                          'type': 'review.submitted', 'data': {'repository_id': 42}}])

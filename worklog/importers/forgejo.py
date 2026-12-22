@@ -32,15 +32,16 @@ class Forgejo(PublicForge):
     windowed = True
     ordered = True
 
-    def pages(self, url, since):
+    def pages(self, url, since, auth):
+        resource = f'users/{self.username}/activities/feeds'
         for page in count(1):
-            rows, _ = self.page(url, 'activities/feeds', page=page, limit=50,
+            rows, _ = self.page(url, resource, auth=auth, page=page, limit=50,
                                 **{'only-performed-by': 'true'})
             if not rows:
                 break
             yield rows
 
-    def classify(self, row):
+    def classify(self, row, *, private):
         if (row.get('is_private') is True or (row.get('repo') or {}).get('private') is True
                 or row.get('act_user_id') != row.get('user_id')):
             return None, None

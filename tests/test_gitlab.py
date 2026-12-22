@@ -24,7 +24,7 @@ class GitLabTests(unittest.TestCase):
                                                'type': 'pull_request.merged', 'data': {'repository_id': 42}})
             with self.assertRaisesRegex(RuntimeError, 'unavailable'):
                 next(batches)
-            page.assert_called_with(api, 'events', page=2, per_page=100, sort='desc',
+            page.assert_called_with(api, 'users/alice/events', auth=None, page=2, per_page=100, sort='desc',
                                     after=(now.date() - timedelta(days=8)).isoformat())
 
         with patch.object(importer, 'page', side_effect=[first_page, ([], {})]):

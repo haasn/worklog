@@ -1,9 +1,12 @@
-"""Shared polling and journal records for anonymous forge activity feeds."""
+"""Shared polling and journal records for forge activity feeds."""
 
 import json
+import os
 import re
+import stat
 from datetime import UTC, date, datetime, timedelta
 from http.client import HTTPException
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -42,9 +45,11 @@ class PublicForge:
     windowed = False
     ordered = False
     headers = {'Accept': 'application/json'}
+    auth_scheme = None
+    login_field = 'login'
 
     def __init__(self, *, username: str, instances: list[str] | None = None,
-                 backfill_days: int | None = None):
+                 backfill_days: int | None = None, token_files: dict[str, str] | None = None):
         if not isinstance(username, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', username):
             raise ValueError(f'{self.source}.username must be a forge username')
         self.username = quote(username, safe='')
@@ -59,6 +64,20 @@ class PublicForge:
             if type(backfill_days) is not int or not 1 <= backfill_days <= 36500:
                 raise ValueError(f'{self.source}.backfill_days must be between 1 and 36500')
         self.backfill_days = 30 if backfill_days is None else backfill_days
+        self.token_files = {}
+        if token_files is not None:
+            if not isinstance(token_files, dict) or self.auth_scheme is None:
+                raise ValueError(f'{self.source} does not accept this token_files configuration')
+            for instance, path in token_files.items():
+                _, url = self.instance(instance)
+                if url not in self.instances.values() or not url.startswith('https://'):
+                    raise ValueError(f'{self.source} token files require a configured HTTPS instance')
+                if not isinstance(path, str) or not path or '\x00' in path:
+                    raise ValueError(f'invalid {self.source} token file path')
+                path = Path(path).expanduser()
+                if not path.is_absolute() or url in self.token_files:
+                    raise ValueError(f'{self.source} requires one absolute token file path per instance')
+                self.token_files[url] = path
 
     def instance(self, value):
         error = ValueError(f'invalid {self.source} instance URL')
@@ -82,12 +101,31 @@ class PublicForge:
         origin = host + path
         return origin, f'{parsed.scheme}://{origin}{self.api_path}'
 
-    def page(self, url, resource, **query):
-        request = Request(f'{url}/users/{self.username}/{resource}?{urlencode(query)}',
-                          headers=self.headers)
+    def auth(self, url):
+        path = self.token_files.get(url)
+        if path is None:
+            return None
+        problem = RuntimeError(f'{self.source} token file must be private, owned by you and contain one token')
+        try:
+            with open(path, 'rb', opener=lambda name, flags: os.open(
+                    name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                    raise problem
+                raw = stream.read(4097)
+        except OSError:
+            raise problem from None
+        token = raw.rstrip(b'\r\n')
+        if len(raw) > 4096 or not re.fullmatch(rb'[!-~]+', token):
+            raise problem
+        return {'Authorization': f'{self.auth_scheme} {token.decode("ascii")}'}
+
+    def request(self, url, resource, auth, **query):
+        suffix = '?' + urlencode(query) if query else ''
+        request = Request(f'{url}/{resource}{suffix}', headers=self.headers | (auth or {}))
         try:
             with _open(request, timeout=15) as response:
-                rows = json.load(response)
+                data = json.load(response)
                 headers = response.headers
         except HTTPError as exc:
             exc.close()
@@ -96,6 +134,10 @@ class PublicForge:
             raise RuntimeError(f'{self.source} API request failed') from None
         except ValueError:
             raise RuntimeError(f'{self.source} API returned invalid JSON') from None
+        return data, headers
+
+    def page(self, url, resource, *, auth=None, **query):
+        rows, headers = self.request(url, resource, auth, **query)
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
             raise RuntimeError(f'{self.source} API did not return an event list')
         return rows, headers
@@ -116,7 +158,8 @@ class PublicForge:
         checked = dict((cursor or {}).get('checked', {}))
         first_error = None
         for instance, url in self.instances.items():
-            key = f'{instance}/{self.username.lower()}'
+            private = url in self.token_files
+            key = f'{instance}/{self.username.lower()}' + (':private' if private else '')
             since = None
             if self.windowed:
                 if key in checked:
@@ -125,8 +168,14 @@ class PublicForge:
                 else:
                     since = today - timedelta(days=self.backfill_days)
             try:
+                auth = self.auth(url)
+                if auth:
+                    profile, _ = self.request(url, 'user', auth)
+                    login = profile.get(self.login_field) if isinstance(profile, dict) else None
+                    if not isinstance(login, str) or login.lower() != self.username.lower():
+                        raise RuntimeError(f'{self.source} token does not belong to the configured account')
                 previous = None
-                for rows in self.pages(url, since):
+                for rows in self.pages(url, since, auth):
                     ids = [row.get('id') for row in rows]
                     if ids == previous:
                         raise RuntimeError(f'{self.source} API repeated an event page')
@@ -138,7 +187,7 @@ class PublicForge:
                         if since is not None and stamp.date() < since:
                             reached_boundary = True
                             continue
-                        kind, repository_id = self.classify(row)
+                        kind, repository_id = self.classify(row, private=private)
                         if kind:
                             events.append(self.event(row, stamp, kind, machine, instance, repository_id))
                     if events:
