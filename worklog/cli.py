@@ -6,7 +6,7 @@ from contextlib import nullcontext
 from datetime import UTC, date, datetime
 from fnmatch import fnmatchcase
 
-from .config import SOURCES, Config, configure, set_enabled
+from .config import SOURCES, Config, configure, load_profiles, set_enabled
 from .credentials import AUTH_SOURCES, configure_token
 from .journal import Journal, events
 from .runner import locked, read_state, run
@@ -76,10 +76,10 @@ def parse_args(argv):
                          metavar='FIELD=PATTERN', help='match a field or list member, e.g. data.title_matches=mpv')
     status = commands.add_parser('status', help='show local importer health')
     sources = commands.add_parser('sources', help='list registered importers')
-    settings = commands.add_parser('config', help='create or update a source profile (new profiles are manual by default)')
+    settings = commands.add_parser('config', help='show or edit a source profile')
     settings.add_argument('source', choices=sorted(SOURCES))
-    settings.add_argument('assignments', nargs='+', metavar='KEY=VALUE',
-                          help='e.g. path=~/dev, enabled=true, interval=12h, username=alice, instance=git.example.org')
+    settings.add_argument('assignments', nargs='*', metavar='KEY=VALUE',
+                          help='omit to show saved settings; e.g. interval=12h, enabled=true')
     enable = commands.add_parser('enable', help='include an existing profile in automatic imports')
     enable.add_argument('source', choices=sorted(SOURCES))
     disable = commands.add_parser('disable', help='only import this profile when named explicitly')
@@ -97,13 +97,27 @@ def parse_args(argv):
     return args
 
 
-def execute(args, config):
+def execute(args):
     def output(record, text):
-        print(json.dumps(record) if args.json else text)
+        print(json.dumps(record, default=str) if args.json else text)
 
     def show_source(name, enabled):
         output({'name': name, 'enabled': enabled}, f'{name}: {"automatic" if enabled else "manual"}')
 
+    if args.command == 'config':
+        if args.assignments:
+            configure(args.source, args.assignments)
+        else:
+            options = load_profiles().get(args.source)
+            if options is None:
+                raise ValueError(f'no profile for {args.source}')
+            lines = [f'[importers.{args.source}]']
+            lines.extend(f'{key} = {json.dumps(value, ensure_ascii=False, default=str)}'
+                         for key, value in options.items())
+            output({'name': args.source, 'settings': options}, '\n'.join(lines))
+        return 0
+
+    config = Config.load()
     root = config.root / 'activity'
     if args.command == 'events':
         filters = {}
@@ -128,10 +142,6 @@ def execute(args, config):
             if 'duration' in event:
                 label += f" {event['duration']}s"
             output(event, label)
-        return 0
-    if args.command == 'config':
-        configure(args.source, args.assignments)
-        show_source(args.source, args.source in Config.load().enabled)
         return 0
     if args.command in ('enable', 'disable'):
         active = args.command == 'enable'
@@ -188,7 +198,7 @@ def execute(args, config):
 def main(argv=None):
     args = parse_args(argv)
     try:
-        return execute(args, Config.load())
+        return execute(args)
     except (OSError, ValueError, OverflowError) as exc:
         print(f'worklog: {exc}', file=sys.stderr)
         return 1

@@ -171,6 +171,21 @@ def _save(name: str, changes: dict, *, create: bool) -> None:
         os.close(directory)
 
 
+def load_profiles() -> dict[str, dict]:
+    try:
+        with config_path().open('rb') as stream:
+            config = tomllib.load(stream)
+    except FileNotFoundError:
+        config = {}
+    sources = config.get('importers', {})
+    if not isinstance(sources, dict) or config.keys() - {'importers'}:
+        raise ValueError('expected [importers.NAME] sections')
+    for name, options in sources.items():
+        if name not in SOURCES or not isinstance(options, dict):
+            raise ValueError(f'invalid importer: {name}')
+    return sources
+
+
 @dataclass
 class Config:
     root: Path
@@ -185,20 +200,10 @@ class Config:
 
     @classmethod
     def load(cls):
-        path = config_path()
-        try:
-            with path.open('rb') as stream:
-                config = tomllib.load(stream)
-        except FileNotFoundError:
-            config = {}
-        sources = config.get('importers', {})
-        if not isinstance(sources, dict) or config.keys() - {'importers'}:
-            raise ValueError('expected [importers.NAME] sections')
+        sources = load_profiles()
         disabled = set()
         intervals = {}
         for name, options in sources.items():
-            if name not in SOURCES or not isinstance(options, dict):
-                raise ValueError(f'invalid importer: {name}')
             active = options.pop('enabled', True)
             if not isinstance(active, bool):
                 raise ValueError(f'{name}.enabled must be boolean')

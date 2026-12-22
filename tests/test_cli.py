@@ -54,6 +54,15 @@ class CliTest(unittest.TestCase):
         self.cli('config', 'pi', f'path={self.base}')
         self.assertEqual(self.cli('import', 'pi')[0]['new'], 0)
 
+    def test_show_config_and_save_quietly(self):
+        self.assertEqual(self.cli('config', 'gitlab', 'username=alice', 'instance=git.example.org'), [])
+        self.assertEqual(self.cli('config', 'gitlab', 'interval=12h'), [])
+        before = self.config.read_bytes()
+        self.assertEqual(self.cli('config', 'gitlab'), [{'name': 'gitlab', 'settings': {
+            'username': 'alice', 'instance': 'git.example.org', 'enabled': False, 'interval': '12h'}}])
+        self.assertEqual(self.config.read_bytes(), before)
+        self.cli('config', 'forgejo', status=1)
+
     def test_import_interval(self):
         self.cli('config', 'claude', 'interval=12h')
         state = self.root / 'state/claude.json'
@@ -130,8 +139,7 @@ class CliTest(unittest.TestCase):
 
     def test_enable_activitywatch(self):
         self.cli('config', 'activitywatch', 'path=unexpected-path', status=1)
-        self.assertEqual(self.cli('config', 'activitywatch', 'enabled=true'),
-                         [{'name': 'activitywatch', 'enabled': True}])
+        self.assertEqual(self.cli('config', 'activitywatch', 'enabled=true'), [])
         self.assertFalse(self.root.exists())
 
     def test_git_default_root(self):
