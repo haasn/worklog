@@ -1,5 +1,6 @@
 import {field, recordKey} from './editor.js';
-import {duration, el, empty, localDate, option, paged, panel, sessionList, sessionTimes, statuses, taskLabel, taskOptions, timeLabel} from './report.js';
+import {ruleEditor, taskEditor, tasksInScope} from './manage.js';
+import {duration, el, empty, evidenceProject, localDate, option, paged, panel, sessionList, sessionTimes, statuses, taskLabel, taskOptions, timeLabel} from './report.js';
 
 const actions = {assign: 'Assign to a task', exclude: 'Exclude work', split: 'Split session', adjust: 'Adjust boundaries', merge: 'Merge sessions'};
 const unresolved = session => session.status === 'conflict' || session.status === 'unassigned';
@@ -78,11 +79,11 @@ function mergeFields(state, seed) {
   };
 }
 
-export function correctSession(state, edit, session) {
+export function correctSession(state, edit, session, scope) {
   const isPoint = utcTimestamp(session.start) === utcTimestamp(session.end);
   const available = Object.entries(actions).filter(([key]) => (key !== 'split' || !isPoint) &&
     (key !== 'merge' || state.sessions.some(other => other !== session && other.evidence.length)));
-  const activeTasks = state.records.tasks.filter(task => !task.archived);
+  const activeTasks = tasksInScope(state.records.tasks, scope).filter(task => !task.archived);
   const defaultAction = unresolved(session) ? 'assign' : 'adjust';
   const task = field('Task', el('select', {name: 'task_id', required: true}, taskOptions(activeTasks)),
     !activeTasks.length && 'Create an active task in Tasks & rules to use this action.');
@@ -140,15 +141,45 @@ function undoDecision(edit, decision) {
   });
 }
 
-export function review(state, inspect, correct, edit, visibility) {
-  const stale = new Set(state.stale);
-  const decisions = [...state.records.decisions].sort((a, b) => Number(stale.has(b.id)) - Number(stale.has(a.id)) || b.start.localeCompare(a.start));
+function createSessionRule(state, edit, catalog, scope, session) {
+  const evidence = session.evidence.map((event, index) => ({event, project: evidenceProject(session, index)}));
+  const inScope = scope ? evidence.filter(({project}) => scope.matches(project)) : evidence;
+  const options = inScope.length ? inScope : evidence;
+  const {event, project} = options.find(item => item.project && item.event.branch) ?? options.find(item => item.project) ??
+    options.find(item => item.event.branch) ?? options[0];
+  const seed = {};
+  if (project) seed.project = project;
+  if (event.branch) seed.branch = event.branch;
+  else if (typeof event.data?.repository === 'string' && event.data.repository) seed.repository = event.data.repository;
+  else if (typeof event.data?.cwd === 'string' && event.data.cwd) seed['data.cwd'] = event.data.cwd;
+  else if (!project) Object.assign(seed, {source: event.source, type: event.type});
+  const taskScope = {exact: project ?? undefined, matches: value => (value ?? null) === (project ?? null)};
+  const tasks = tasksInScope(state.records.tasks, taskScope).filter(task => !task.archived);
+  const fromSession = {catalog, scope: taskScope, seed};
+  const createTask = () => taskEditor(edit, {catalog, project, name: event.branch, onSaved: task => {
+    const records = {...state.records, tasks: [...state.records.tasks, task]};
+    ruleEditor({...state, records}, edit, {...fromSession, taskId: task.id});
+  }});
+  if (tasks.length) ruleEditor(state, edit, {...fromSession, taskId: tasks.length === 1 ? tasks[0].id : undefined, onNewTask: createTask});
+  else createTask();
+}
+
+export function review(state, inspect, correct, edit, {visibility, scope, catalog, widenPeriod}) {
+  const staleIds = new Set(state.stale);
+  const visibleRefs = scope ? new Set(state.sessions.flatMap(session => session.evidence.map(event => JSON.stringify([event.source, event.id])))) : null;
+  const decisions = state.records.decisions.filter(decision => !visibleRefs || decision.refs.some(ref => visibleRefs.has(JSON.stringify(ref))))
+    .sort((a, b) => Number(staleIds.has(b.id)) - Number(staleIds.has(a.id)) || b.start.localeCompare(a.start));
+  const stale = new Set(decisions.filter(decision => staleIds.has(decision.id)).map(decision => decision.id));
   const queue = state.sessions.filter(unresolved);
   return [
     panel('Review queue', `${queue.filter(session => session.status === 'unassigned').length} unassigned · ${queue.filter(session => session.status === 'conflict').length} in conflict`,
-      queue.length ? sessionList(state, queue, inspect, {visibility, action: session => el('button', {class: 'small primary',
-        type: 'button', disabled: !session.evidence.length, onclick: () => correct(session)}, 'Resolve')}) : empty('No unresolved sessions in this report', 'Change the period or filters to review more activity.')),
-    panel('Decision history', `${decisions.length} saved · ${stale.size} stale · includes decisions outside the current report`, decisions.length ?
+      queue.length ? sessionList(state, queue, inspect, {visibility, action: session => [
+        el('button', {class: 'small', type: 'button', disabled: !session.evidence.length, onclick: () => correct(session)}, 'Resolve'),
+        el('button', {class: 'small primary', type: 'button', disabled: !session.evidence.length,
+          onclick: () => createSessionRule(state, edit, catalog, scope, session)}, 'Create rule'),
+      ]}) : el('div', {class: 'empty'}, el('strong', null, 'No unresolved sessions in this report'),
+        el('p', null, 'Change the period or filters to review more activity.'), !state.sessions.length && widenPeriod)),
+    panel('Decision history', `${decisions.length} saved · ${stale.size} stale · ${scope ? 'anchored to sessions in this report' : 'includes decisions outside the current report'}`, decisions.length ?
       paged(decisions, page => el('ul', {class: 'record-list'}, page.map(decision => el('li', {class: 'record-row'},
         el('div', {class: 'record-detail'}, el('span', {class: 'record-title'}, el('strong', null, actions[decision.action]),
           stale.has(decision.id) && el('span', {class: 'badge conflict'}, 'Stale')),
