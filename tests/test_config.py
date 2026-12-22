@@ -46,6 +46,12 @@ class ConfigTest(unittest.TestCase):
                 configure('gitlab', ['username=bob', invalid])
             self.assertEqual(self.file.read_bytes(), before)
 
+    def test_shown_titles_are_not_passed_to_the_importer(self):
+        configure('activitywatch', [r'window_title=\bGit'])
+        self.assertEqual(Config.load().options, {'activitywatch': {}})
+        with self.assertRaisesRegex(ValueError, 'activitywatch.window_id: '):
+            configure('activitywatch', ['window_id=['])
+
     def test_interval_validation_and_separation(self):
         for value, seconds in [('5s', 5), ('2m', 120), ('12h', 43200), ('1d', 86400)]:
             configure('github', ['username=alice', f'interval={value}'])

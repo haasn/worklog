@@ -33,7 +33,7 @@ SOURCES = {
 }
 _SECTIONS = ('source', 'importers')
 # Options which affect what reports show, not what is imported.
-SHOWN_TITLES = ('window_title', 'window_id')
+SHOWN_TITLES = ('window_title', 'window_id', 'title_regex')
 
 
 def xdg(name: str, default: str) -> Path:
@@ -72,6 +72,16 @@ def source_table(config: dict, name: str) -> tuple[str, str]:
     return next((section for section in _SECTIONS if name in config.get(section, {})), 'source'), name
 
 
+def _check_regexes(name: str, value: object) -> None:
+    for regex in value if isinstance(value, list) else [value]:
+        if not isinstance(regex, str) or not regex:
+            raise ValueError(f'{name} must be a regular expression, or a list of them')
+        try:
+            re.compile(regex)
+        except (re.error, OverflowError) as exc:
+            raise ValueError(f'{name}: {exc}') from None
+
+
 def check_source(name: str, options: dict) -> None:
     settings = dict(options)
     if not isinstance(settings.pop('enabled', True), bool):
@@ -80,7 +90,7 @@ def check_source(name: str, options: dict) -> None:
         _interval_seconds(name, settings.pop('interval'))
     if name == 'activitywatch':
         for key in SHOWN_TITLES:
-            settings.pop(key, None)
+            _check_regexes(f'{name}.{key}', settings.pop(key, []))
     try:
         SOURCES[name](**settings)
     except TypeError:
@@ -299,7 +309,7 @@ def configure(name: str, assignments: list[str]) -> None:
             value = [part.strip() for part in value.split(',')]
             if not all(value):
                 raise ValueError('expected identities=EMAIL[,EMAIL...]')
-        elif key not in ('username', 'title_regex', 'interval', *SHOWN_TITLES):
+        elif key not in ('username', 'interval', *SHOWN_TITLES):
             raise ValueError(f'unsupported setting for {name}; use worklog auth for API tokens')
         changes[key] = value
     _save(name, changes, create=True)
