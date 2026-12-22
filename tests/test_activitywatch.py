@@ -75,6 +75,23 @@ class ActivityWatchTest(unittest.TestCase):
                          ['media', 'media', 'game', None])
         self.assertNotRegex(json.dumps(focus), 'private|mpv|plplay|steam_app')
 
+    def test_title_allowlist(self):
+        self.config.enabled['activitywatch']['title_regex'] = r'(?i)\b(project|example\.org)\b|(?=private)'
+        self.windows = [row(1, 1, app='mpv', title='private Project (example.org) Project'),
+                        row(2, 2, app='steam_app_123', title='Project private'),
+                        row(3, 3, app='private', title='private exampleXorg')]
+        self.collect()
+        focus = [e for e in events(self.journal.directory.parent) if e['type'] == 'window.focus']
+        self.assertEqual(focus[0]['data'], {'category': 'media', 'title_matches': ['Project', 'example.org']})
+        self.assertEqual(focus[1]['data'], {'category': 'game'})
+        self.assertNotIn('data', focus[2])
+        for path in self.root.rglob('*'):
+            if path.is_file():
+                self.assertNotIn('private', path.read_text())
+        self.assertNotIn('Project', (self.root / 'state/activitywatch.json').read_text())
+        with self.assertRaisesRegex(ValueError, 'invalid ActivityWatch title_regex'):
+            aw.ActivityWatch(title_regex='[')
+
     def test_classification_is_frozen_on_replay(self):
         self.collect()
         (self.root / 'state/activitywatch.json').unlink()
