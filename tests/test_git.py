@@ -1,0 +1,57 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from worklog.importers.git import Git
+
+
+def entry(message, seconds=100):
+    return (b'a' * 40 + b' ' + b'b' * 40 + b' Private <private@example.org> '
+            + str(seconds).encode() + b' -0500\t' + message + b'\n')
+
+
+class GitTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.git = self.root / 'demo/.git'
+        self.log = self.git / 'logs/HEAD'
+        self.log.parent.mkdir(parents=True)
+        self.source = Git(str(self.root))
+
+    def test_linked_worktree_and_partial_tail(self):
+        linked = self.git / 'worktrees/topic'
+        other = linked / 'logs/HEAD'
+        other.parent.mkdir(parents=True)
+        (linked / 'commondir').write_text('../..\n')
+        checkout = self.root / 'topic'
+        checkout.mkdir()
+        (checkout / '.git').write_text('gitdir: ../demo/.git/worktrees/topic\n')
+        row = entry(b'commit (amend): private subject')
+        self.log.write_bytes(row)
+        other.write_bytes(row + entry(b'rebase (pick): private')[:-1])
+        first, = self.source.poll('desktop', None)
+        self.assertEqual(len({e['id'] for e in first.events}), 2)
+        for event in first.events:
+            self.assertEqual(event['project'], 'demo')
+            self.assertEqual(event['type'], 'git.amend')
+            self.assertEqual(event['ts'], '1970-01-01T00:01:40+00:00')
+        self.assertNotIn('private', repr(first).lower())
+        with other.open('ab') as stream:
+            stream.write(b'\n')
+        second, = Git(str(checkout)).poll('desktop', first.cursor)
+        self.assertEqual([e['type'] for e in second.events], ['git.rebase.step'])
+        self.assertEqual(list(self.source.poll('desktop', second.cursor)), [])
+
+    def test_expiry_ties_and_restart(self):
+        repeated = entry(b'reset: moving to HEAD') * 513
+        self.log.write_bytes(entry(b'clone: from private') + repeated)
+        first, second = self.source.poll('desktop', None)
+        self.assertEqual(list(self.source.poll('desktop', first.cursor)), [second])
+        ids = {e['id'] for e in first.events + second.events}
+        self.assertEqual(len(ids), 514)
+        self.log.write_bytes(repeated + entry(b'checkout: moving from main to topic', 90))
+        replay = [e for batch in self.source.poll('desktop', second.cursor) for e in batch.events]
+        self.assertEqual(len(ids & {e['id'] for e in replay}), 513)
+        self.assertEqual(replay[-1]['type'], 'git.checkout')
