@@ -132,15 +132,19 @@ class Rule:
     selectors: dict[str, str]
     start: datetime
     end: datetime
+    task_project: str | None
 
     def matches(self, obs: Observation) -> bool:
+        project = obs.project
+        if self.task_project is not None and self.task_project != project:
+            return False
         return all(any(fnmatchcase(value, pattern) for value in scalar_values(
-            selector_value(obs.event, selector_path(selector), obs.project)))
+            selector_value(obs.event, selector_path(selector), project)))
                    for selector, pattern in self.selectors.items())
 
 
 def rules(records: dict, zone: ZoneInfo) -> list[Rule]:
-    tasks = {task['id'] for task in records.get('tasks', ()) if not task.get('deleted')}
+    tasks = {task['id']: task.get('project') for task in records.get('tasks', ()) if not task.get('deleted')}
 
     def day(value: str) -> datetime:
         target = date.fromisoformat(value)
@@ -159,7 +163,8 @@ def rules(records: dict, zone: ZoneInfo) -> list[Rule]:
 
     return [Rule(rule['task_id'], rule['match'],
                  day(rule['after']) if rule.get('after') else datetime.min.replace(tzinfo=UTC),
-                 day(rule['before']) if rule.get('before') else datetime.max.replace(tzinfo=UTC))
+                 day(rule['before']) if rule.get('before') else datetime.max.replace(tzinfo=UTC),
+                 tasks[rule['task_id']])
             for rule in records.get('rules', ())
             if not rule.get('deleted') and rule['task_id'] in tasks]
 

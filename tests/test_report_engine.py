@@ -204,6 +204,22 @@ class ReportDecisionTests(unittest.TestCase):
         ]))
         self.assertEqual(spans(cropped), [('assigned', 'a', 120, 120, 900)])
 
+    def test_build_scopes_rule_matches_to_the_tasks_literal_project(self):
+        events = [event('anchor', -30, source='git', project='work[1]'),
+                  event('cwd', 0, duration=60, data={'cwd': '/home/user/dev/work[1]/src'}),
+                  event('similar', 15, duration=60, project='work1'),
+                  event('uppercase', 30, duration=60, project='Work[1]')]
+        task = {'id': 'a', 'project': 'work[1]'}
+        rule = {'task_id': 'a', 'match': {'source': 'pi'}}
+
+        def classifications(task, rule):
+            return [s['task_id'] for s in build(events, POLICY, records(tasks=[task], rules=[rule]))['sessions']
+                    if s['actual_seconds']]
+
+        self.assertEqual(classifications(task, rule), ['a', None, None])
+        self.assertEqual(classifications(dict(task, project=None), rule), ['a', 'a', 'a'])
+        self.assertEqual(classifications(task, dict(rule, match={'project': 'work[1]'})), [None] * 3)
+
     def test_build_keeps_rules_for_archived_tasks_until_expired_or_deleted(self):
         a = event('first', 0, project='a', duration=60)
         rule = {'id': 'rule', 'task_id': 'a', 'match': {'project': 'a'}}

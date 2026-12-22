@@ -13,7 +13,7 @@ from ..journal import sync_dir
 from .projects import SELECTORS
 
 _FIELDS = {
-    'tasks': {'name', 'color', 'archived'},
+    'tasks': {'name', 'color', 'archived', 'project'},
     'rules': {'task_id', 'match', 'after', 'before'},
     'decisions': {'start', 'end', 'refs', 'action', 'task_id', 'new_start', 'new_end'},
 }
@@ -40,6 +40,9 @@ def _timestamp(value: object) -> str:
 def _validate_task(record: dict) -> None:
     if not _text(record.get('name')):
         raise ValueError('expected a task name')
+    project = record.get('project')
+    if project is not None and not _text(project):
+        raise ValueError('task project must be a nonempty string or null')
     color = record.setdefault('color', None)
     if color is not None and (not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color)):
         raise ValueError('task color must be a #RRGGBB color or null')

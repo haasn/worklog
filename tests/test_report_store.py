@@ -21,7 +21,8 @@ class ReportStoreTest(unittest.TestCase):
     def test_round_trip_in_resolved_activity_sibling(self):
         self.assertEqual(load_records(self.root), {'tasks': [], 'rules': [], 'decisions': []})
         self.assertFalse(self.reporting.exists())
-        task = save_record(self.root, 'tasks', {'name': 'Maintenance', 'color': '#a0B1c2'})
+        task = save_record(self.root, 'tasks', {'name': 'Maintenance', 'color': '#a0B1c2', 'project': 'work[1]'})
+        self.assertEqual(task['project'], 'work[1]')
         rule = save_record(self.root, 'rules', {
             'task_id': task['id'], 'match': {'project': 'work*', 'data.labels.name': 'review'},
             'after': '2025-01-01', 'before': '2025-02-01',
@@ -57,7 +58,7 @@ class ReportStoreTest(unittest.TestCase):
         self.assertEqual(load_records(self.root)['tasks'], saved)
 
     def test_tombstone_retains_fields_and_can_be_undone(self):
-        task = save_record(self.root, 'tasks', {'name': 'Before', 'archived': True})
+        task = save_record(self.root, 'tasks', {'name': 'Before', 'archived': True, 'project': None})
         toggle = {'id': task['id'], 'revision': task['revision'], 'deleted': True}
         deleted = save_record(self.root, 'tasks', toggle)
         self.assertEqual(load_records(self.root)['tasks'], [])
@@ -69,6 +70,7 @@ class ReportStoreTest(unittest.TestCase):
         self.assertEqual(load_records(self.root)['tasks'], [restored])
         self.assertEqual(restored['id'], task['id'])
         self.assertTrue(restored['archived'])
+        self.assertIsNone(restored['project'])
 
     def test_conflicting_sync_copy_is_not_silently_ignored(self):
         task = save_record(self.root, 'tasks', {'name': 'First'})
@@ -87,6 +89,8 @@ class ReportStoreTest(unittest.TestCase):
             ('tasks', {'name': 'Task', 'archived': 'false'}),
             ('tasks', {'name': 'Task', 'id': '../activity'}),
             ('tasks', {'name': 'Task', 'color': 'red; invalid'}),
+            ('tasks', {'name': 'Task', 'project': 123}),
+            ('tasks', {'name': 'Task', 'project': ' '}),
             ('rules', dict(rule, match={'missing': '*'})),
             ('rules', dict(rule, after='2025-01-01', before='2025-01-01')),
             ('rules', dict(rule, after='2025-02-30')),
