@@ -25,7 +25,7 @@ function pending() {
   const sessions = state.report.sessions.filter(item => !isShort(item) && !['excluded', 'unclaimed'].includes(item.status));
   const conflicts = sessions.filter(item => item.status === 'conflict');
   const ambiguous = sessions.filter(item => item.ambiguous.length);
-  const unassigned = sessions.filter(item => item.status === 'unassigned' && !item.labelled);
+  const unassigned = sessions.filter(item => item.status === 'unassigned' && !item.parts.some(part => part.labelled));
   return {conflicts, ambiguous, unassigned, count: sessions.filter(item => item.needs_review).length};
 }
 
@@ -148,7 +148,7 @@ const toolbar = (...extra) => el('div', {class: 'toolbar'}, periodBar(), filterB
 function reviewPage() {
   const {conflicts, ambiguous, unassigned, count} = pending();
   const pairs = Map.groupBy(ambiguous.flatMap(item => item.ambiguous.map(ids => ({key: ids.join(), ids, item}))), ({key}) => key);
-  const owners = Map.groupBy(unassigned, item => item.projects[0]?.id);
+  const owners = Map.groupBy(unassigned, item => item.parts[0].project_id);
   const group = (key, title, sessions, action) => el('details', {class: 'card group', open: openGroups.has(key),
     ontoggle: event => { if (event.target.open) openGroups.add(key); else openGroups.delete(key); }},
   el('summary', null, title, el('span', {class: 'muted'}, `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}, ${hours(sessions.reduce((sum, item) => sum + item.rounded_seconds, 0))}`),

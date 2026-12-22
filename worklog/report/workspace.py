@@ -451,8 +451,8 @@ def _session(ledger: Ledger, identity: object) -> sessions.Session:
 
 def _session_revision(ledger: Ledger, session: sessions.Session, detail: dict) -> str:
     # Automatic IDs can stay the same as the session grows or rules change.
-    state = (session.start, session.end, session.task, sorted(session.candidates), session.record,
-             overview.status(session), ledger.policy, detail)
+    parts = [(part.project, sorted(part.tasks), part.elapsed) for part in session.parts]
+    state = session.start, session.end, session.excluded, parts, session.record, ledger.policy, detail
     return sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
@@ -562,7 +562,7 @@ def _merge(ledger: Ledger, selected: list[sessions.Session]) -> list[Change]:
     if first.start == last.end:
         raise ValueError('these sessions have no duration')
     record = _edit(first, end=stamp(last.end), cover_end=_edit(last).get('cover_end', stamp(last.end)), excluded=False)
-    tasks = {session.task for session in selected if session.task is not None}
+    tasks = {task for session in selected for part in session.parts if len(part.tasks) == 1 for task in part.tasks}
     record.pop('task_id', None)
     if len(tasks) == 1:
         record['task_id'], = tasks

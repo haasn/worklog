@@ -57,8 +57,6 @@ class Run:
     end: int
     key: Key
     projects: set[str]
-    # Time of tasks which did not get a run of their own.
-    absorbed: dict[str, int] = field(default_factory=lambda: defaultdict(int))
 
     @property
     def length(self) -> int:
@@ -70,15 +68,9 @@ class Session:
     start: int
     end: int
     key: Key = None
-    task: str | None = None
-    # Several candidates conflict. Without a conflict or task, they are suggestions.
-    candidates: frozenset[str] = frozenset()
-    conflict: bool = False
     excluded: bool = False
     # Outside every project and task, so not part of any total.
     unclaimed: bool = False
-    # Time per project, or SEVERAL. None is a task's time without a project.
-    projects: dict[str | None, int] = field(default_factory=dict)
     parts: list[Part] = field(default_factory=list)
     measured: int = 0
     items: list[Item] = field(default_factory=list)
@@ -223,8 +215,6 @@ def _merge_equal(runs: list[Run]) -> list[Run]:
                 previous.projects = previous.projects & run.projects or previous.projects | run.projects
             else:
                 previous.projects |= run.projects
-            for task, elapsed in run.absorbed.items():
-                previous.absorbed[task] += elapsed
         else:
             result.append(run)
     return result
@@ -252,8 +242,6 @@ def _runs(spans: list[Span], links: dict[str, set[str]]) -> list[Run]:
             break
         adjacent = runs[max(index - 1, 0):index] + runs[index + 1:index + 2]
         target = max(adjacent, key=lambda other: (other.key is not None, other.length))
-        for task in run.key or ():
-            run.absorbed[task] += run.length
         run.key, run.projects = target.key, set(target.projects)
         runs = _merge_equal(runs)
     return runs
@@ -263,20 +251,6 @@ def _measured(items: Iterable[Item], start: int, end: int) -> int:
     return sum(min(right, end) - max(left, start)
                for left, right in _union((item.start, item.end) for item in items if item.start < item.end)
                if left < end and right > start)
-
-
-def _shares(spans: Iterable[Span], start: int, end: int) -> dict[str | None, int]:
-    shares: dict[str | None, int] = defaultdict(int)
-    remaining = end - start
-    for span in spans:
-        elapsed = min(span.end, end) - max(span.start, start)
-        if elapsed > 0:
-            project = SEVERAL if len(span.projects) > 1 else next(iter(span.projects), None)
-            shares[project] += elapsed
-            remaining -= elapsed
-    if remaining:
-        shares[None] += remaining
-    return dict(shares)
 
 
 def _detect(items: list[Item], grace: int, links: dict[str, set[str]]) -> Iterator[Session]:
@@ -291,36 +265,18 @@ def _detect(items: list[Item], grace: int, links: dict[str, set[str]]) -> Iterat
                     break
                 parts[number].append(item)
         for run, part in zip(runs, parts):
-            tasks = run.key or frozenset()
-            tasks |= {task for task, elapsed in run.absorbed.items() if elapsed >= MIN_SWITCH}
             within = [span for span in spans if run.start <= span.start and span.end <= run.end]
-            yield Session(run.start, run.end, run.key, next(iter(tasks)) if len(tasks) == 1 else None,
-                          tasks or frozenset(run.absorbed), len(tasks) > 1,
-                          projects=_shares(within, run.start, run.end),
-                          measured=_measured(part, run.start, run.end), items=part, spans=within)
+            yield Session(run.start, run.end, run.key, measured=_measured(part, run.start, run.end),
+                          items=part, spans=within)
 
 
 def _edited(record: dict, cover: Window, items: list[Item], grace: int) -> Session:
     start, end = max(microseconds(record['start']), cover[0]), min(microseconds(record['end']), cover[1])
     spans = _spans(items, grace) if items else []
     session = Session(start, end, excluded=record['excluded'], record=record, items=items, spans=spans,
-                      projects=_shares(spans, start, end), measured=_measured(items, start, end),
-                      id=record['id'])
+                      measured=_measured(items, start, end), id=record['id'])
     if any(item.claimed for item in items):
         session.key = frozenset().union(*(item.owners.tasks for item in items))
-    if 'task_id' in record:
-        session.task = record['task_id']
-        return session
-    elapsed: dict[str, int] = defaultdict(int)
-    for span in spans:
-        for task in span.key or ():
-            elapsed[task] += max(min(span.end, end) - max(span.start, start), 0)
-    if elapsed:
-        longest = max(elapsed, key=lambda task: (elapsed[task], task))
-        session.candidates = frozenset(
-            task for task in elapsed if elapsed[task] >= MIN_SWITCH) or frozenset((longest,))
-        session.conflict = len(session.candidates) > 1
-        session.task = None if session.conflict else next(iter(session.candidates))
     return session
 
 
@@ -329,13 +285,14 @@ def _candidates(session: Session) -> set[str]:
 
 
 def _continues(edited: Session, detected: Session, links: dict[str, set[str]]) -> bool:
-    if edited.record.get('task_id') is None:
+    task = edited.record.get('task_id')
+    if task is None:
         return _same_work(edited.key, _candidates(edited), detected.key, _candidates(detected))
     if detected.key is None:
         return edited.key is None
     if not detected.key:
-        return _linked(frozenset((edited.task,)), detected.projects.keys() - {None}, links)
-    return detected.key == {edited.task}
+        return _linked(frozenset((task,)), _candidates(detected), links)
+    return detected.key == {task}
 
 
 def _extend(edited: Session, detected: Session) -> None:
@@ -343,7 +300,6 @@ def _extend(edited: Session, detected: Session) -> None:
     edited.items = sorted(edited.items + detected.items)
     edited.spans = sorted(edited.spans + detected.spans, key=lambda span: span[:2])
     edited.measured += detected.measured
-    edited.projects = _shares(edited.spans, edited.start, edited.end)
 
 
 def _covers(records: Iterable[dict]) -> list[tuple[Window, dict]]:
@@ -361,29 +317,15 @@ def _covers(records: Iterable[dict]) -> list[tuple[Window, dict]]:
     return result
 
 
-def _settle(session: Session, links: dict[str, set[str]]) -> None:
-    """Leave no time without a project in a session which has one."""
-    owned = {project: elapsed for project, elapsed in session.projects.items() if project is not None}
-    total = sum(owned.values())
-    length = session.end - session.start
-    if session.task is None and not session.conflict:
-        if session.record is None:
-            session.unclaimed = session.key is None
-        else:
-            session.unclaimed = total < MIN_SWITCH and total * 2 < length
-    if session.unclaimed:
-        session.projects = {None: length}
-    elif None in session.projects:
-        if session.task is not None and len(links[session.task]) == 1:
-            # Work on a task belongs to its project even without evidence for it.
-            project, = links[session.task]
-            owned[project] = owned.get(project, 0) + length - total
-        elif total:
-            owned = {project: elapsed * length // total for project, elapsed in owned.items()}
-            owned[max(owned, key=owned.__getitem__)] += length - sum(owned.values())
-        else:
-            return
-        session.projects = owned
+def _unclaimed(session: Session) -> bool:
+    """Whether a session is outside every project and task. An edited one can contain a little of them."""
+    if session.record is None:
+        return session.key is None
+    if session.record.get('task_id') is not None or 'task_id' not in session.record and session.key:
+        return False
+    owned = sum(max(min(span.end, session.end) - max(span.start, session.start), 0)
+                for span in session.spans if span.projects)
+    return owned < MIN_SWITCH and owned * 2 < session.end - session.start
 
 
 def _choice(record: dict, projects: set[str | None], links: dict[str, set[str]]) -> dict[str | None, frozenset[str]]:
@@ -463,7 +405,7 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
     A session ends when there is no activity for longer than the grace period,
     or when activity moves to another task for at least MIN_SWITCH, or to
     another project without a task. Several tasks which overlap or alternate
-    for that long conflict.
+    for that long stay in one session.
 
     An edited session keeps growing with matching activity, unless that edge
     was moved or the session was added by hand.
@@ -518,7 +460,7 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
                 result.pop()
         result.append(session)
     for session in result:
-        _settle(session, links)
+        session.unclaimed = _unclaimed(session)
         session.parts = _parts(session, links, block)
         if not session.id:
             first = min(session.items)

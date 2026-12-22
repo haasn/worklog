@@ -24,13 +24,20 @@ class OverviewTest(unittest.TestCase):
         return [(*row['group'].values(), row['actual_seconds'] / 60, row['rounded_seconds'] / 60)
                 for row in self.report(*args, **kwargs)['summary']['rows']]
 
-    def test_rounds_sessions_before_dividing_them(self):
-        work = [('01-31T23:40', 30, 'a', 'pi'), ('02-01T00:10', 10, 'b', 'pi')]
+    def test_rounds_parts_before_dividing_them_by_date(self):
+        work = [('01-31T23:40', 40, 'a', 'pi'), ('01-31T23:50', 20, 'b', 'git')]
         self.assertEqual(self.rows({'date': 'all', 'group_by': 'month,project'}, *work),
-                         [('2026-01', 'A', 15, 11.25), ('2026-01', 'B', 5, 3.75),
-                          ('2026-02', 'A', 15, 11.25), ('2026-02', 'B', 5, 3.75)])
-        self.assertEqual(self.rows({'date': '2026-02', 'group_by': 'day'}, *work), [('2026-02-01', 20, 15)])
-        self.assertEqual(self.rows({'date': 'all', 'project': 'B', 'group_by': 'project'}, *work), [('B', 10, 7.5)])
+                         [('2026-01', 'A', 20, 15), ('2026-01', 'B', 10, 15),
+                          ('2026-02', 'A', 20, 15), ('2026-02', 'B', 10, 15)])
+        self.assertEqual(self.rows({'date': '2026-02', 'group_by': 'day'}, *work), [('2026-02-01', 30, 30)])
+        self.assertEqual(self.rows({'date': 'all', 'project': 'B', 'group_by': 'project'}, *work), [('B', 20, 30)])
+
+    def test_a_session_counts_even_if_none_of_its_parts_would(self):
+        for minutes, expected in ((10, [30, 0]), (5, [0, 0])):
+            work = [('01-01T10:00', minutes, 'a', 'pi'), (f'01-01T10:{minutes:02}', minutes, 'b', 'git')]
+            with self.subTest(minutes=minutes):
+                rows = self.rows({'date': 'all', 'group_by': 'project'}, *work)
+                self.assertEqual([row[2] for row in rows], expected)
 
     def test_filters_select_whole_sessions_with_one_matching_entry(self):
         work = [('01-01T10:00', 50, 'a', 'pi'), ('01-01T10:50', 10, 'b', 'git')]
@@ -66,11 +73,11 @@ class OverviewTest(unittest.TestCase):
                                    projects=both), [('Several projects', 40, 30)])
 
     def test_time_per_project_ignores_filters(self):
-        work = [('01-31T23:40', 30, 'a', 'pi'), ('02-01T00:10', 10, 'b', 'pi'), ('02-02T10:00', 40, 'c', 'pi')]
+        work = [('01-31T23:40', 40, 'a', 'pi'), ('01-31T23:50', 20, 'b', 'git'), ('02-02T10:00', 40, 'c', 'pi')]
         for params in ({}, {'project': 'B'}, {'project': 'none'}, {'task': 'none'}, {'source': 'git'}):
             with self.subTest(params=params):
                 result = self.report({'date': '2026-02', **params}, *work)
-                self.assertEqual(result['project_seconds'], {'a': 675, 'b': 225, 'none': 2400})
+                self.assertEqual(result['project_seconds'], {'a': 900, 'b': 900, 'none': 2400})
 
     def test_time_per_task_ignores_filters(self):
         task = {'id': 't', 'name': 'T', 'projects': [], 'patterns': {'source': ['^git$']}}
