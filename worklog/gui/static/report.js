@@ -11,7 +11,9 @@ export function el(tag, attrs, ...children) {
     if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
     else if (value !== false && value != null) node.setAttribute(key, value === true ? '' : value);
   }
-  node.append(...children.flat().filter(child => child != null && child !== false));
+  for (const child of children.flat()) {
+    if (child != null && child !== false) node.append(child);
+  }
   return node;
 }
 
@@ -32,6 +34,34 @@ export function panel(title, subtitle, ...children) {
 
 export function empty(title, text) {
   return el('div', {class: 'empty'}, el('strong', null, title), text && el('p', null, text));
+}
+
+export function paged(items, render, {label, size = 50, initialIndex = 0} = {}) {
+  const pageCount = Math.ceil(items.length / size);
+  if (pageCount <= 1) return render(items);
+  let page = Math.floor(initialIndex / size);
+  const body = el('div');
+  const count = el('span', {class: 'page-count', role: 'status'});
+  const jump = () => go(Number(input.value) - 1);
+  const input = el('input', {type: 'number', min: 1, max: pageCount, step: 1, onchange: jump, onkeydown: event => {
+    if (event.key === 'Enter') { event.preventDefault(); jump(); }
+  }});
+  const previous = el('button', {class: 'small', type: 'button', onclick: () => go(page - 1)}, 'Previous');
+  const next = el('button', {class: 'small', type: 'button', onclick: () => go(page + 1)}, 'Next');
+  function go(index) {
+    if (Number.isInteger(index)) page = Math.min(Math.max(0, index), pageCount - 1);
+    input.value = page + 1;
+    if ((page === 0 && document.activeElement === previous) || (page === pageCount - 1 && document.activeElement === next)) input.focus();
+    previous.disabled = page === 0;
+    next.disabled = page === pageCount - 1;
+    const start = page * size;
+    const end = Math.min(start + size, items.length);
+    body.replaceChildren(render(items.slice(start, end)));
+    count.textContent = `${(start + 1).toLocaleString()}–${end.toLocaleString()} of ${items.length.toLocaleString()} ${label}`;
+  }
+  go(page);
+  return el('div', null, el('div', {class: 'pager', role: 'group', 'aria-label': `Pages of ${label}`}, count,
+    el('div', {class: 'page-actions'}, previous, el('label', {class: 'field inline'}, 'Page', input, `/ ${pageCount.toLocaleString()}`), next)), body);
 }
 
 export function duration(seconds) {
@@ -105,7 +135,7 @@ export async function api(path, options) {
 
 export function downloadSummary(summary) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(summary, null, 2) + '\n'], {type: 'application/json'}));
-  const link = el('a', {href: url, download: `worklog-${summary.period.start.slice(0, 10)}.json`});
+  const link = el('a', {href: url, download: `worklog-${summary.period.start?.slice(0, 10) ?? 'all'}.json`});
   document.body.append(link);
   link.click();
   link.remove();
@@ -148,19 +178,26 @@ export function metrics(summary) {
 export function overview(state, drill) {
   const {summary} = state;
   const {rows, group_by: groups, period} = summary;
-  const labels = `${period.start.slice(0, 10)} → ${period.end_exclusive.slice(0, 10)} (exclusive) · ${period.timezone}`;
+  const bounds = period.start || period.end_exclusive
+    ? `${period.start?.slice(0, 10) ?? 'Open start'} → ${period.end_exclusive ? `${period.end_exclusive.slice(0, 10)} (exclusive)` : 'Open end'}` : 'All time';
+  const labels = `${bounds} · ${period.timezone}`;
   if (!rows.length) return [metrics(summary), panel('Summary', labels, empty('No summary rows', 'Try another period or clear the report filters.'))];
-  const table = el('table', null,
+  const maximum = rows.reduce((max, row) => Math.max(max, row.actual_seconds, row.rounded_seconds), 0);
+  const amount = (seconds, kind) => {
+    const bar = el('span', {class: `amount-fill ${kind}`, 'aria-hidden': 'true'});
+    bar.style.width = `${maximum ? 100 * seconds / maximum : 0}%`;
+    return el('td', {class: 'numeric'}, duration(seconds), el('span', {class: 'amount-track'}, bar));
+  };
+  const table = page => el('div', {class: 'table-wrap', tabindex: '0', role: 'region', 'aria-label': 'Summary rows'}, el('table', null,
     el('thead', null, el('tr', null, [...groups.map(key => dimensions[key]), 'Actual', 'Rounded', 'Sessions'].map(label => el('th', {scope: 'col'}, label)))),
-    el('tbody', null, rows.map(row => el('tr', null,
+    el('tbody', null, page.map(row => el('tr', null,
       groups.map(key => el('td', null, key === 'task' && row.task_id ? taskLabel(state, row.task_id) : row.group[key] ?? '—')),
-      el('td', {class: 'numeric'}, duration(row.actual_seconds)), el('td', {class: 'numeric'}, duration(row.rounded_seconds)),
+      amount(row.actual_seconds, 'actual'), amount(row.rounded_seconds, 'rounded'),
       el('td', null, el('button', {class: 'small link-button', type: 'button', onclick: () => drill(row)}, `${row.session_count} ${row.session_count === 1 ? 'session' : 'sessions'} →`)),
     ))),
-  );
-  return [metrics(summary), panel('Summary', labels,
-    el('div', {class: 'table-wrap', tabindex: '0', role: 'region', 'aria-label': 'Summary rows'}, table),
-    el('p', {class: 'panel-note'}, 'A session can appear in more than one calendar row. Evidence and session counts are not additive.'))];
+  ));
+  return [metrics(summary), panel('Summary', labels, paged(rows, table, {label: 'summary rows'}),
+    el('p', {class: 'panel-note'}, 'Duration bars share one scale across all rows. Evidence and session counts are not additive.'))];
 }
 
 export function sessionTimes(session, timezone) {
@@ -174,28 +211,112 @@ export function sessionTimes(session, timezone) {
   return `${timeLabel(session.start, timezone)}${showOffsets ? ` ${startOffset}` : ''} – ${timeLabel(session.end, timezone, start !== end)}${showOffsets ? ` ${endOffset}` : ''}`;
 }
 
-export function sessionList(state, sessions, inspect, action) {
-  if (!sessions.length) return empty('No sessions to show', 'Try changing the period or filters.');
-  const days = new Map();
-  const timezone = state.policy.timezone;
-  for (const session of [...sessions].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))) {
-    const date = localDate(new Date(session.start), timezone);
-    if (!days.has(date)) days.set(date, []);
-    days.get(date).push(session);
+function sessionContext(evidence) {
+  const fields = [
+    ['Project', event => event.project], ['Branch', event => event.branch], ['Repo', event => event.data?.repository],
+    ['Source', event => event.source],
+  ];
+  const values = fields.map(() => new Set());
+  for (const event of evidence) {
+    fields.forEach(([, select], index) => {
+      const value = select(event);
+      if (typeof value === 'string' && value && values[index].size < 3) values[index].add(value);
+    });
+    if (values.every(items => items.size === 3)) break;
   }
-  return el('div', {class: 'days'}, [...days].map(([date, items]) => el('section', {class: 'day'},
-    el('h3', null, el('time', {datetime: date}, dayFormat.format(new Date(date)))),
-    el('ul', {class: 'session-list'}, items.map(session => {
-      const sources = [...new Set(session.evidence.map(event => event.source))];
-      return el('li', {class: 'session-row'},
-        el('div', {class: 'session-when'}, el('strong', null, sessionTimes(session, timezone)), el('small', null, `${session.evidence.length} observations`)),
-        el('div', {class: 'session-task'}, session.task_id ? taskLabel(state, session.task_id) : statusBadge(session.status),
-          el('small', null, sources.join(' · ') || 'No sources')),
-        el('div', {class: 'session-duration'}, el('strong', null, duration(session.actual_seconds)), el('small', null, `${duration(session.rounded_seconds)} rounded`)),
-        el('div', {class: 'session-actions'}, el('button', {class: 'small', type: 'button', onclick: () => inspect(session)}, 'Inspect'), action?.(session)),
+  return fields.flatMap(([label], index) => {
+    const names = [...values[index]];
+    if (!names.length) return [];
+    const text = `${names.slice(0, 2).join(', ')}${names.length > 2 ? ', …' : ''}`;
+    return el('span', {class: 'context-chip'}, el('b', null, `${label} `), text);
+  });
+}
+
+function dayStart(utcMidnight, timezone) {
+  const date = new Date(utcMidnight).toISOString().slice(0, 10);
+  const day = 86_400_000;
+  let left = utcMidnight - day;
+  let right = utcMidnight + day;
+  // Find the local date boundary rather than assuming every day lasts 24 hours.
+  while (right - left > 1) {
+    const middle = Math.floor((left + right) / 2);
+    if (localDate(middle, timezone) < date) left = middle;
+    else right = middle;
+  }
+  return right;
+}
+
+function dayScale(date, timezone) {
+  const midnight = Date.parse(date);
+  const start = dayStart(midnight, timezone);
+  const end = dayStart(midnight + 86_400_000, timezone);
+  const span = end - start;
+  const position = value => Math.min(100, Math.max(0, 100 * (value - start) / span));
+  const ticks = [[0, 'Start'], [100, 'End']];
+  for (const hours of [6, 12, 18]) {
+    const at = start + hours * 3_600_000;
+    // Leave space for the End label on days shortened by an offset change.
+    if (position(at) < 88) ticks.push([position(at), `+${hours}h`]);
+  }
+  const axis = el('div', {class: 'day-axis', 'aria-hidden': 'true'}, ticks.map(([at, label]) => {
+    const tick = el('span', null, label);
+    tick.style.left = `${at}%`;
+    return tick;
+  }));
+  function track(session) {
+    const left = position(Date.parse(session.start));
+    const right = position(Date.parse(session.end));
+    const marker = el('span', {class: `time-fill ${session.status}${session.actual_seconds === 0 ? ' point' : ''}`});
+    marker.style.left = `${left}%`;
+    marker.style.width = `${right - left}%`;
+    return el('div', {class: 'time-track', 'aria-hidden': 'true'}, marker);
+  }
+  return {axis, track};
+}
+
+export function sessionList(state, sessions, inspect, {action, visibility = {}, tracks = false} = {}) {
+  if (!sessions.length) return empty('No sessions to show', 'Try changing the period or filters.');
+  const timezone = state.policy.timezone;
+  const ordered = [...sessions].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  const pointCount = ordered.reduce((count, session) => count + (session.actual_seconds === 0), 0);
+  function renderDays(page) {
+    const days = new Map();
+    for (const session of page) {
+      const date = localDate(new Date(session.start), timezone);
+      if (!days.has(date)) days.set(date, []);
+      days.get(date).push(session);
+    }
+    return el('div', {class: 'days'}, [...days].map(([date, items]) => {
+      const scale = tracks ? dayScale(date, timezone) : null;
+      return el('section', {class: 'day'},
+        el('h3', null, el('time', {datetime: date}, dayFormat.format(new Date(date)))), scale?.axis,
+        el('ul', {class: 'session-list'}, items.map(session => {
+          const context = sessionContext(session.evidence);
+          const count = session.evidence.length;
+          return el('li', {class: 'session-row'},
+            el('div', {class: 'session-when'}, el('strong', null, sessionTimes(session, timezone)),
+              el('small', null, `${session.actual_seconds === 0 ? 'Point · ' : ''}${count.toLocaleString()} ${count === 1 ? 'observation' : 'observations'}`)),
+            el('div', {class: 'session-task'}, session.task_id ? taskLabel(state, session.task_id) : statusBadge(session.status),
+              el('div', {class: 'session-context'}, context)),
+            el('div', {class: 'session-duration'}, el('strong', null, duration(session.actual_seconds)), el('small', null, `${duration(session.rounded_seconds)} rounded`)),
+            el('div', {class: 'session-actions'}, el('button', {class: 'small', type: 'button', onclick: () => inspect(session)}, 'Inspect'), action?.(session)),
+            scale?.track(session),
+          );
+        })),
       );
-    })),
-  )));
+    }));
+  }
+  const body = el('div');
+  function refresh() {
+    const shown = visibility.hidePoints ? ordered.filter(session => session.actual_seconds !== 0) : ordered;
+    body.replaceChildren(shown.length ? paged(shown, renderDays, {label: 'sessions'}) :
+      empty('Only zero-duration points match', 'Uncheck Hide zero-duration points to see them.'));
+  }
+  refresh();
+  return el('div', null, pointCount > 0 && el('div', {class: 'list-controls point-controls'},
+    el('label', {class: 'check'}, el('input', {type: 'checkbox', checked: visibility.hidePoints,
+      onchange: event => { visibility.hidePoints = event.target.checked; refresh(); }}), 'Hide zero-duration points'),
+    el('span', {class: 'field-hint'}, `${pointCount.toLocaleString()} ${pointCount === 1 ? 'point' : 'points'}`)), body);
 }
 
 export function evidenceInspector(state, session, action) {
@@ -209,10 +330,11 @@ export function evidenceInspector(state, session, action) {
     session.candidates.length ? el('p', null, 'Candidate tasks: ', session.candidates.map(id => taskName(state, id)).join(', ')) : null,
     el('p', {class: 'exact-range'}, `UTC · ${session.start} → ${session.end}`),
   ));
-  const evidence = panel('Journal evidence', `${session.evidence.length} original observations · not additive`,
-    session.evidence.length ? el('div', {class: 'evidence-list'}, [...session.evidence].sort((a, b) => a.ts.localeCompare(b.ts)).map(event => el('details', null,
+  const events = [...session.evidence].sort((a, b) => a.ts.localeCompare(b.ts));
+  const evidence = panel('Journal evidence', `${events.length} original observations · not additive`, events.length ?
+    paged(events, page => el('div', {class: 'evidence-list'}, page.map(event => el('details', null,
       el('summary', null, el('strong', null, event.type), el('span', null, `${event.source} · ${event.machine}`), el('time', {datetime: event.ts}, timeLabel(event.ts, timezone, true))),
       el('pre', null, JSON.stringify(event, null, 2)),
-    ))) : empty('No observations attached'));
+    ))), {label: 'observations'}) : empty('No observations attached'));
   return [summary, explanation, evidence];
 }

@@ -24,7 +24,7 @@ export function taskEditor(edit, task) {
       el('div', {class: 'color-row'}, el('label', {class: 'check'}, el('input', {type: 'checkbox', name: 'use_color', checked: !task || !!task.color,
         onchange: event => { color.disabled = !event.target.checked; }}), 'Use a task color'), color),
       el('label', {class: 'check'}, el('input', {type: 'checkbox', name: 'archived', checked: task?.archived}), 'Archive this task'),
-      el('p', {class: 'field-hint'}, 'Archived tasks remain in the catalog, but their matching rules stop applying.'),
+      el('p', {class: 'field-hint'}, 'Archived tasks remain in the catalog. Existing rules still apply until their end date or removal.'),
     ],
     build(data) {
       const name = data.get('task_name').trim();

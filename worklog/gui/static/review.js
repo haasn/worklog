@@ -1,5 +1,5 @@
 import {field, recordKey} from './editor.js';
-import {duration, el, empty, localDate, option, panel, sessionList, sessionTimes, statuses, taskLabel, taskOptions, timeLabel} from './report.js';
+import {duration, el, empty, localDate, option, paged, panel, sessionList, sessionTimes, statuses, taskLabel, taskOptions, timeLabel} from './report.js';
 
 const actions = {assign: 'Assign to a task', exclude: 'Exclude work', split: 'Split session', adjust: 'Adjust boundaries', merge: 'Merge sessions'};
 const unresolved = session => session.status === 'conflict' || session.status === 'unassigned';
@@ -38,25 +38,33 @@ function mergeFields(state, seed) {
   const sessions = state.sessions.filter(session => session.evidence.length).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   const selected = new Set([seed]);
   function limits() {
-    const starts = [...selected].map(session => utcTimestamp(session.start)).sort();
-    const ends = [...selected].map(session => utcTimestamp(session.end)).sort();
-    return [starts[0], ends.at(-1)];
+    let from = utcTimestamp(seed.start);
+    let until = utcTimestamp(seed.end);
+    for (const session of selected) {
+      const start = utcTimestamp(session.start);
+      const end = utcTimestamp(session.end);
+      if (start < from) from = start;
+      if (end > until) until = end;
+    }
+    return [from, until];
   }
   const start = utcInput('merge_start', 'Merge start (UTC)', seed.start);
   const end = utcInput('merge_end', 'Merge end (UTC)', seed.end);
+  const count = el('p', {class: 'field-hint', role: 'status'}, '1 session selected');
+  const choices = page => el('div', {class: 'merge-options'}, page.map(session => el('label', {class: 'check merge-option'},
+    el('input', {type: 'checkbox', checked: selected.has(session), disabled: seed === session, onchange: event => {
+      if (event.target.checked) selected.add(session);
+      else selected.delete(session);
+      count.textContent = `${selected.size.toLocaleString()} ${selected.size === 1 ? 'session' : 'sessions'} selected`;
+      const [from, until] = limits();
+      start.querySelector('input').value = from;
+      end.querySelector('input').value = until;
+    }}),
+    el('span', null, el('strong', null, `${timeLabel(session.start, timezone, true)} · ${duration(session.actual_seconds)}`),
+      el('small', null, session.task_id ? taskLabel(state, session.task_id) : statuses[session.status])),
+  )));
   const candidates = el('fieldset', {class: 'merge-candidates'}, el('legend', null, 'Sessions to merge'),
-    el('div', {class: 'merge-options'}, sessions.map(session => el('label', {class: 'check merge-option'},
-      el('input', {type: 'checkbox', checked: seed === session, disabled: seed === session, onchange: event => {
-        if (event.target.checked) selected.add(session);
-        else selected.delete(session);
-        const [from, until] = limits();
-        start.querySelector('input').value = from;
-        end.querySelector('input').value = until;
-      }}),
-      el('span', null, el('strong', null, `${timeLabel(session.start, timezone, true)} · ${duration(session.actual_seconds)}`),
-        el('small', null, session.task_id ? taskLabel(state, session.task_id) : statuses[session.status])),
-    ))),
-  );
+    paged(sessions, choices, {label: 'sessions', initialIndex: sessions.indexOf(seed)}), count);
   return {
     fields: [candidates, start, end, el('p', {class: 'field-hint'}, 'Select at least two sessions. The requested range can fill time between them; preview the effect before saving.')],
     build(data) {
@@ -132,25 +140,25 @@ function undoDecision(edit, decision) {
   });
 }
 
-export function review(state, inspect, correct, edit) {
+export function review(state, inspect, correct, edit, visibility) {
   const stale = new Set(state.stale);
   const decisions = [...state.records.decisions].sort((a, b) => Number(stale.has(b.id)) - Number(stale.has(a.id)) || b.start.localeCompare(a.start));
   const queue = state.sessions.filter(unresolved);
   return [
     panel('Review queue', `${queue.filter(session => session.status === 'unassigned').length} unassigned · ${queue.filter(session => session.status === 'conflict').length} in conflict`,
-      queue.length ? sessionList(state, queue, inspect, session => el('button', {class: 'small primary', type: 'button',
-        disabled: !session.evidence.length, onclick: () => correct(session)}, 'Resolve')) : empty('No unresolved sessions in this report', 'Change the period or filters to review more activity.')),
+      queue.length ? sessionList(state, queue, inspect, {visibility, action: session => el('button', {class: 'small primary',
+        type: 'button', disabled: !session.evidence.length, onclick: () => correct(session)}, 'Resolve')}) : empty('No unresolved sessions in this report', 'Change the period or filters to review more activity.')),
     panel('Decision history', `${decisions.length} saved · ${stale.size} stale · includes decisions outside the current report`, decisions.length ?
-      el('ul', {class: 'record-list'}, decisions.map(decision => el('li', {class: 'record-row'},
+      paged(decisions, page => el('ul', {class: 'record-list'}, page.map(decision => el('li', {class: 'record-row'},
         el('div', {class: 'record-detail'}, el('span', {class: 'record-title'}, el('strong', null, actions[decision.action]),
           stale.has(decision.id) && el('span', {class: 'badge conflict'}, 'Stale')),
           el('details', {class: 'decision-anchors'}, el('summary', null, `${decision.refs.length} evidence anchors`),
             el('p', {class: 'exact-range'}, `UTC · ${decision.start} → ${decision.end}`),
             (decision.new_start || decision.new_end) && el('p', {class: 'exact-range'}, `Adjusted · ${decision.new_start ?? decision.start} → ${decision.new_end ?? decision.end}`),
-            el('ul', null, decision.refs.map(([source, id]) => el('li', null, `${source} · ${id}`))))),
+            paged(decision.refs, refs => el('ul', null, refs.map(([source, id]) => el('li', null, `${source} · ${id}`))), {label: 'anchors'}))),
         el('span', {class: 'record-meta'}, timeLabel(decision.start, state.policy.timezone, true), decision.task_id && el('br'), decision.task_id && taskLabel(state, decision.task_id)),
         el('div', {class: 'record-actions'}, el('button', {class: 'small', type: 'button', onclick: () => undoDecision(edit, decision)}, 'Undo')),
-      ))) : empty('No manual decisions', 'Decisions start from a session in the review queue or evidence inspector.'),
+      ))), {label: 'decisions'}) : empty('No manual decisions', 'Decisions start from a session in the review queue or evidence inspector.'),
       stale.size ? el('p', {class: 'panel-note'}, 'Stale decisions no longer match their evidence, range or task. Undo the stale decision and inspect the current evidence before making a replacement.') : null),
   ];
 }

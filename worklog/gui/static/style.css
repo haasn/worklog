@@ -229,3 +229,31 @@ dialog.inspector { margin: 0 0 0 auto; width: min(39rem, 100%); max-width: 100%;
   .policy-list > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .policy-list .record-meta { grid-column: span 2; }
 }
+
+.pager, .page-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .7rem; }
+.pager { justify-content: space-between; padding: .5rem 1rem; border-top: 1px solid var(--line); font-size: .79rem; }
+.page-count, .page-actions label { color: var(--muted); font-variant-numeric: tabular-nums; }
+.page-actions input[type="number"] { width: 4.7rem; min-height: 29px; padding-block: .2rem; }
+.merge-candidates .pager, .decision-anchors .pager { padding: .35rem 0; border-top: 0; }
+.merge-candidates > p { padding: .3rem .45rem 0; }
+.point-controls { justify-content: flex-start; }
+.session-context { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .3rem; }
+.context-chip { background: #f0f2f8; border-radius: 4px; padding: .1rem .3rem; color: #414b65; overflow-wrap: anywhere; max-width: 100%; font-size: .72rem; }
+.amount-track, .time-track { display: block; overflow: hidden; background: #e9ecf4; border-radius: 5px; }
+.amount-track { width: 5rem; height: .3rem; margin-top: .25rem; }
+.amount-fill, .time-fill { display: block; height: 100%; border-radius: inherit; background: #7354d6; }
+.amount-fill.actual, .time-fill.assigned { background: #1c876e; }
+.time-fill.unassigned { background: #a46812; }
+.time-fill.conflict { background: #b74965; }
+.time-fill.excluded { background: #69768e; }
+.day-axis { position: relative; margin-inline: 1rem; height: 1.15rem; color: #535e74; font-size: .67rem; font-variant-numeric: tabular-nums; }
+.day-axis span { position: absolute; transform: translateX(-50%); top: .22rem; white-space: nowrap; }
+.day-axis span:first-child { transform: none; }
+.day-axis span:nth-child(2) { transform: translateX(-100%); }
+.time-track { grid-column: 1 / -1; position: relative; height: .42rem; }
+.time-fill { position: absolute; min-width: 2px; }
+.time-fill.point { min-width: 4px; border-radius: 0; }
+
+@media (min-width: 850px) {
+  .session-row { grid-template-columns: minmax(0, .8fr) minmax(0, 1.7fr) minmax(0, .55fr) auto; }
+}
