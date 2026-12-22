@@ -39,6 +39,14 @@ class ReportStoreTest(unittest.TestCase):
             self.assertEqual(json.loads(path.read_bytes()), record)
             self.assertEqual(record['v'], 1)
 
+    def test_save_record_does_not_overwrite_a_supplied_creation_id(self):
+        identity = 'a' * 32
+        task = save_record(self.root, 'tasks', {'name': 'First'}, new_id=identity)
+        self.assertEqual(task['id'], identity)
+        with self.assertRaisesRegex(ValueError, 'already in use'):
+            save_record(self.root, 'tasks', {'name': 'Other'}, new_id=identity)
+        self.assertEqual(load_records(self.root)['tasks'], [task])
+
     def test_concurrent_edits_require_the_current_revision(self):
         task = save_record(self.root, 'tasks', {'name': 'Before'})
         start = Barrier(2)

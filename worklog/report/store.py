@@ -150,9 +150,11 @@ def load_records(root: Path, *, include_deleted: bool = False) -> dict[str, list
     return records
 
 
-def save_record(root: Path, kind: str, record: dict) -> dict:
+def save_record(root: Path, kind: str, record: dict, *, new_id: str | None = None) -> dict:
     record = validate_record(kind, record)
     editing = 'id' in record
+    if new_id is not None and (editing or not _id(new_id)):
+        raise ValueError('expected a new record ID on creation')
     if editing != ('revision' in record):
         raise ValueError('editing requires a record ID and its current revision')
     if not editing and record.get('deleted'):
@@ -181,10 +183,12 @@ def save_record(root: Path, kind: str, record: dict) -> dict:
                 record = previous | record
         else:
             while True:
-                record['id'] = uuid4().hex
+                record['id'] = new_id or uuid4().hex
                 path = directory / f'{record["id"]}.json'
                 if not path.exists():
                     break
+                if new_id is not None:
+                    raise ValueError('new reporting record ID is already in use')
         record['revision'] = uuid4().hex
         with tempfile.NamedTemporaryFile(dir=directory, delete=False) as tmp:
             try:

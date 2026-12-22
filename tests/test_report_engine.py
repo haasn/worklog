@@ -1,7 +1,7 @@
 import unittest
 from datetime import UTC, datetime, timedelta
 
-from worklog.report.engine import build
+from worklog.report.engine import build, reround
 
 DAY = datetime(2026, 12, 21, 9, tzinfo=UTC)
 POLICY = {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '15m'}
@@ -132,6 +132,18 @@ def decision(identity, action, start, end, *ids, **fields):
 
 
 class ReportDecisionTests(unittest.TestCase):
+    def test_reround_matches_a_build_with_fractional_sessions_exclusions_and_points(self):
+        work = event('first', 0, duration=60.000001)
+        point = event('point', 15)
+        excluded = decision('excluded', 'exclude', 0, 0.5, 'first')
+        catalog = records(decisions=[excluded, decision('stale', 'exclude', 0, 1, 'missing')])
+        initial = build([work, point], POLICY, catalog)
+        for increment in ('0m', '30s', '1d'):
+            with self.subTest(increment=increment):
+                self.assertEqual(reround(initial, increment),
+                                 build([work, point], dict(POLICY, rounding=increment), catalog))
+        self.assertEqual(initial, build([work, point], POLICY, catalog))
+
     def test_build_bounds_overrides_and_surfaces_contradictions_and_stale_anchors(self):
         a = event('first', 0, project='a', duration=600)
         tail = event('touching', 10, machine='laptop', project='a', duration=120)
