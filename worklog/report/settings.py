@@ -2,10 +2,21 @@
 
 import re
 import tomllib
+from datetime import timedelta
 from pathlib import Path
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
 from ..config import _edit_config, _read_config, _update_table, config_path
+
+
+def duration(value: str) -> timedelta:
+    match = re.fullmatch(r'([0-9]+)([smhd])', value)
+    if not match:
+        raise ValueError(f'invalid report duration: {value!r}')
+    try:
+        return timedelta(seconds=int(match[1]) * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[match[2]])
+    except OverflowError:
+        raise ValueError(f'report duration is too large: {value!r}') from None
 
 
 def _timezone(value: object) -> str:

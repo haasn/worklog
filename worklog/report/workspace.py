@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from ..config import xdg
 from ..journal import Index, load
 from ..model import Event
-from . import engine, matching, overview, sessions, settings, store
+from . import matching, overview, sessions, settings, store
 from .matching import SECOND, Entry, Matcher, Owners
 from .overview import Ledger, stamp
 from .projects import git_projects
@@ -108,7 +108,7 @@ class Workspace:
         if self._owners[0] != key:
             self._owners = key, matching.classify(entries, records)
         owners = self._owners[1]
-        grace = engine._duration(policy['inactivity_grace']) // timedelta(microseconds=1)
+        grace = settings.duration(policy['inactivity_grace']) // timedelta(microseconds=1)
         key = key, grace, records['sessions']
         if self._sessions[0] != key:
             self._sessions = key, sessions.build(entries, owners, records, grace)
@@ -208,8 +208,8 @@ class Workspace:
                 if body.keys() != {'policy', 'expected'}:
                     raise ValueError('expected policy and expected policy values')
                 policy = settings.validate_policy(body['policy'])
-                engine._duration(policy['inactivity_grace'])
-                engine._duration(policy['rounding'])
+                settings.duration(policy['inactivity_grace'])
+                settings.duration(policy['rounding'])
                 settings.save_policy(policy, body['expected'])
                 result = {'undo': {'action': 'settings', 'body': {'policy': body['expected'], 'expected': policy}}}
             else:

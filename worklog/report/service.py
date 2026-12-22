@@ -189,8 +189,8 @@ class ReportService:
         expected = settings.validate_policy(expected)
         if preview is None:
             # Check representable durations without loading or waiting for the journal.
-            engine._duration(policy['inactivity_grace'])
-            engine._duration(policy['rounding'])
+            settings.duration(policy['inactivity_grace'])
+            settings.duration(policy['rounding'])
             with self._write_lock:
                 return settings.save_policy(policy, expected)
         with self._lock:

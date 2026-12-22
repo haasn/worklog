@@ -1,7 +1,6 @@
 """Turn journal evidence into a non-overlapping accounting timeline."""
 
 import json
-import re
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Iterable
@@ -14,6 +13,7 @@ from ..model import Event
 from ._decisions import apply
 from ._evidence import Observation, claims, observations, rules
 from ._timeline import Status, Session, consolidate
+from .settings import duration
 
 
 class SessionResult(TypedDict):
@@ -34,16 +34,6 @@ class SessionResult(TypedDict):
 class Report(TypedDict):
     sessions: list[SessionResult]
     stale: list[str]
-
-
-def _duration(value: str) -> timedelta:
-    match = re.fullmatch(r'([0-9]+)([smhd])', value)
-    if not match:
-        raise ValueError(f'invalid report duration: {value!r}')
-    try:
-        return timedelta(seconds=int(match[1]) * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[match[2]])
-    except OverflowError:
-        raise ValueError(f'report duration is too large: {value!r}') from None
 
 
 def _stamp(value: datetime) -> str:
@@ -80,7 +70,7 @@ def _rounded_seconds(actual: timedelta, rounding: timedelta) -> float:
 
 def reround(report: Report, increment: str) -> Report:
     """Apply a new increment to whole sessions without revisiting evidence."""
-    rounding = _duration(increment)
+    rounding = duration(increment)
 
     def rounded(session: SessionResult) -> float:
         if session['status'] == 'excluded':
@@ -129,8 +119,8 @@ def build(events: Iterable[Event], policy: dict, records: dict) -> Report:
     elapsed and measured time but no rounded work. Ranges are half-open; an
     exact assignment or exclusion labels a review point, not elapsed time.
     """
-    grace = _duration(policy['inactivity_grace'])
-    rounding = _duration(policy['rounding'])
+    grace = duration(policy['inactivity_grace'])
+    rounding = duration(policy['rounding'])
     zone = ZoneInfo(policy['timezone'])
     evidence = observations(events)
     supported = list(claims(evidence, rules(records, zone), grace))
