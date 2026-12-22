@@ -48,10 +48,14 @@ def _attributes(event: Event, project: str | None) -> Iterator[Attribute]:
     yield from _data_values(event.get('data', {}))
 
 
-def entries(events: Iterable[Event]) -> list[Entry]:
-    """Resolve attributes independently of any projects, tasks or policy."""
-    events = list(events)
-    known = git_projects(events)
+def entries(events: Iterable[Event], known: set[str] | None = None) -> list[Entry]:
+    """Resolve attributes independently of any projects, tasks or policy.
+
+    Pass the Git projects of the whole journal when resolving only a part of it.
+    """
+    if known is None:
+        events = list(events)
+        known = git_projects(events)
     result = []
     for event in events:
         start = microseconds(event['ts'])
