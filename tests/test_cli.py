@@ -38,7 +38,9 @@ class CliTest(unittest.TestCase):
         self.assertFalse(self.root.exists())
         self.assertEqual(self.cli('import')[0]['new'], 1)
         self.cli('disable', 'claude')
-        self.cli('import', 'claude', status=1)
+        self.assertEqual(self.cli('import'), [])
+        self.assertEqual(self.cli('import', 'claude')[0]['new'], 0)
+        self.assertEqual(self.cli('import'), [])
         self.cli('enable', 'claude', str(self.history))
         self.env['CLAUDE_CONFIG_DIR'] = str(self.root)
         self.cli('disable', 'claude')
@@ -52,7 +54,6 @@ class CliTest(unittest.TestCase):
         history.parent.mkdir(parents=True)
         command = '- cmd: make test\n  when: 123\n'
         history.write_text('- cmd: ls\n  when: 100\n' + command)
-        self.cli('enable', 'fish')
         self.assertEqual(self.cli('import', 'fish')[0]['new'], 2)
         history.write_text(command + '- cmd: git status\n  when: 101\n')
         result = self.cli('import', 'fish')[0]

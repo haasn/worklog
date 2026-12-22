@@ -56,7 +56,7 @@ def matches(event, filters):
 def parse_args(argv):
     parser = argparse.ArgumentParser(prog='worklog', description='Local activity journal')
     commands = parser.add_subparsers(dest='command', required=True)
-    poll = commands.add_parser('import', help='poll one or all enabled sources')
+    poll = commands.add_parser('import', help='poll a named source or all automatic sources')
     poll.add_argument('source', nargs='?', choices=sorted(SOURCES))
     poll.add_argument('--dry-run', action='store_true', help='preview counts without writing')
     poll.add_argument('--rescan', action='store_true', help='replay retained history for the named source')
@@ -141,8 +141,11 @@ def execute(args, config):
             show_source(name, name in config.enabled)
         return 0
     if args.command == 'status':
-        for name in config.enabled:
-            state = read_state(config.root / 'state' / f'{name}.json')
+        for name in dict.fromkeys((*config.options, *SOURCES)):
+            path = config.root / 'state' / f'{name}.json'
+            if name not in config.options and not path.exists():
+                continue
+            state = read_state(path)
             state.pop('cursor', None)
             if 'checkpoint' in state:
                 age = datetime.now(UTC) - datetime.fromisoformat(state['checkpoint'])
@@ -151,14 +154,13 @@ def execute(args, config):
             output({'name': name, **state}, f'{name}: {summary or "never polled"}')
         return 0
 
-    if args.source and args.source not in config.enabled:
-        raise ValueError(f'{args.source} is not enabled')
-    if not config.enabled:
-        raise ValueError('no importers enabled; run worklog enable SOURCE first')
+    selected = [args.source] if args.source else list(config.enabled)
+    if not selected:
+        return 0
     failed = False
     journal = Journal(root, config.machine, args.dry_run)
     with nullcontext() if args.dry_run else locked(config.root):
-        for name in [args.source] if args.source else config.enabled:
+        for name in selected:
             try:
                 counts = run(config, name, journal, rescan=args.rescan)
             except Exception as exc:

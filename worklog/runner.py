@@ -55,7 +55,10 @@ def run(config: Config, name: str, journal: Journal, *, rescan: bool = False) ->
     state = read_state(path)
     counts = Counter()
     try:
-        importer = SOURCES[name](**config.enabled[name])
+        options = config.options.get(name, {})
+        if issubclass(SOURCES[name], PublicForge) and 'username' not in options:
+            raise ValueError(f'set username in [importers.{name}] first')
+        importer = SOURCES[name](**options)
         if isinstance(importer, PublicForge):
             importer.use_tokens(tokens_for(name))
         # An importer may mutate its cursor while preparing the next batch.
