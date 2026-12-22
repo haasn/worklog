@@ -1,7 +1,7 @@
-import {
-  api, dimensions, downloadSummary, el, empty, evidenceInspector, localDate,
-  negligible, option, overview, panel, queryFor, sessionList, statuses, taskOptions,
-} from './report.js';
+import {api, downloadSummary} from './api.js';
+import {el, empty, option} from './dom.js';
+import {dimensions, evidenceInspector, negligible, overview, panel, queryFor, sessionList, statuses, taskOptions} from './report.js';
+import {localDate} from './time.js';
 import {createEditor} from './editor.js';
 import {manage, taskEditor, tasksInScope} from './manage.js';
 import {correctSession, review} from './review.js';

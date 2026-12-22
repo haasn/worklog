@@ -1,4 +1,6 @@
-import {api, el, option, panel} from './report.js';
+import {api} from './api.js';
+import {el, option} from './dom.js';
+import {panel} from './report.js';
 
 const policyFields = [
   ['timezone', 'Report timezone', 'Controls calendar dates, period boundaries and date-bounded rules.'],

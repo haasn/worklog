@@ -1,4 +1,5 @@
-import {api, el} from './report.js';
+import {api} from './api.js';
+import {el} from './dom.js';
 
 export const selectorLabels = {
   project: 'Project', branch: 'Branch', repository: 'Repository', source: 'Source',

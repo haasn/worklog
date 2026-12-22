@@ -1,24 +1,12 @@
+import {el, empty, option} from './dom.js';
+import {dayStart, duration, localDate, sessionTimes, timeLabel} from './time.js';
+
 export const dimensions = {
   year: 'Year', month: 'Month', day: 'Day', task: 'Task', project: 'Project',
   branch: 'Branch', repository: 'Repository', source: 'Source', machine: 'Machine',
 };
+const dayFormat = new Intl.DateTimeFormat(undefined, {dateStyle: 'full', timeZone: 'UTC'});
 export const statuses = {assigned: 'Assigned', unassigned: 'Unassigned', conflict: 'Conflict', excluded: 'Excluded'};
-
-export function el(tag, attrs, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(attrs ?? {})) {
-    if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else if (value !== false && value != null) node.setAttribute(key, value === true ? '' : value);
-  }
-  for (const child of children.flat()) {
-    if (child != null && child !== false) node.append(child);
-  }
-  return node;
-}
-
-export function option(value, label, selected = false) {
-  return el('option', {value, selected}, label);
-}
 
 export function taskOptions(tasks, selected = '', placeholder = 'Choose a task') {
   return [option('', placeholder, !selected), ...tasks.map(task => option(task.id,
@@ -29,10 +17,6 @@ export function taskOptions(tasks, selected = '', placeholder = 'Choose a task')
 export function panel(title, subtitle, ...children) {
   return el('section', {class: 'panel'}, el('header', {class: 'panel-header'},
     el('div', null, el('h2', null, title), subtitle && el('p', null, subtitle))), ...children);
-}
-
-export function empty(title, text) {
-  return el('div', {class: 'empty'}, el('strong', null, title), text && el('p', null, text));
 }
 
 export function paged(items, render, {label, size = 50, initialIndex = 0} = {}) {
@@ -63,38 +47,6 @@ export function paged(items, render, {label, size = 50, initialIndex = 0} = {}) 
     el('div', {class: 'page-actions'}, previous, el('label', {class: 'field inline'}, 'Page', input, `/ ${pageCount.toLocaleString()}`), next)), body);
 }
 
-export function duration(seconds) {
-  if (!Number.isFinite(seconds)) return '—';
-  if (seconds === 0) return '0m';
-  if (seconds < 1) return '<1s';
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor(seconds / 60) % 60;
-  const rest = Math.floor(seconds) % 60;
-  return [hours && `${hours}h`, minutes && `${minutes}m`, rest && `${rest}s`].filter(Boolean).join(' ');
-}
-
-const clocks = new Map();
-const dayFormat = new Intl.DateTimeFormat(undefined, {dateStyle: 'full', timeZone: 'UTC'});
-
-function clock(timezone) {
-  if (!clocks.has(timezone)) clocks.set(timezone, {
-    date: new Intl.DateTimeFormat('en-CA', {timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit'}),
-    dayTime: new Intl.DateTimeFormat(undefined, {timeZone: timezone, dateStyle: 'medium', timeStyle: 'short'}),
-    time: new Intl.DateTimeFormat(undefined, {timeZone: timezone, hour: 'numeric', minute: '2-digit'}),
-    offset: new Intl.DateTimeFormat(undefined, {timeZone: timezone, timeZoneName: 'shortOffset'}),
-  });
-  return clocks.get(timezone);
-}
-
-export function localDate(value, timezone) {
-  return clock(timezone).date.format(value);
-}
-
-export function timeLabel(value, timezone, includeDay = false) {
-  const {dayTime, time} = clock(timezone);
-  return (includeDay ? dayTime : time).format(new Date(value));
-}
-
 export function queryFor(period, data) {
   const query = new URLSearchParams();
   if (period === 'range') {
@@ -115,28 +67,6 @@ export function queryFor(period, data) {
   if (!groups.length) throw new Error('Choose at least one grouping dimension.');
   query.set('group_by', groups.join(','));
   return query;
-}
-
-export async function api(path, options) {
-  const response = await fetch(path, options);
-  let body;
-  try {
-    body = await response.json();
-  } catch (error) {
-    if (error.name === 'AbortError') throw error;
-    throw new Error(`The server did not return JSON (${response.status}).`);
-  }
-  if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`);
-  return body;
-}
-
-export function downloadSummary(summary) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(summary, null, 2) + '\n'], {type: 'application/json'}));
-  const link = el('a', {href: url, download: `worklog-${summary.period.start?.slice(0, 10) ?? 'all'}.json`});
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function statusBadge(status) {
@@ -209,17 +139,6 @@ export function overview(state, drill, widenPeriod) {
 // Excluded sessions never have rounded time, whatever their length.
 export const negligible = session => session.rounded_seconds === 0 && session.status !== 'excluded';
 
-export function sessionTimes(session, timezone) {
-  const start = localDate(new Date(session.start), timezone);
-  const end = localDate(new Date(session.end), timezone);
-  const formatter = clock(timezone).offset;
-  const offset = value => formatter.formatToParts(new Date(value)).find(part => part.type === 'timeZoneName').value;
-  const startOffset = offset(session.start);
-  const endOffset = offset(session.end);
-  const showOffsets = startOffset !== endOffset;
-  return `${timeLabel(session.start, timezone)}${showOffsets ? ` ${startOffset}` : ''} – ${timeLabel(session.end, timezone, start !== end)}${showOffsets ? ` ${endOffset}` : ''}`;
-}
-
 export const evidenceProject = (session, index) => session.evidence_projects?.[index] ?? session.evidence[index].project;
 
 function sessionContext(session) {
@@ -241,20 +160,6 @@ function sessionContext(session) {
     const text = `${names.slice(0, 2).join(', ')}${names.length > 2 ? ', …' : ''}`;
     return el('span', {class: 'context-chip'}, el('b', null, `${label} `), text);
   });
-}
-
-function dayStart(utcMidnight, timezone) {
-  const date = new Date(utcMidnight).toISOString().slice(0, 10);
-  const day = 86_400_000;
-  let left = utcMidnight - day;
-  let right = utcMidnight + day;
-  // Find the local date boundary rather than assuming every day lasts 24 hours.
-  while (right - left > 1) {
-    const middle = Math.floor((left + right) / 2);
-    if (localDate(middle, timezone) < date) left = middle;
-    else right = middle;
-  }
-  return right;
 }
 
 function dayScale(date, timezone) {

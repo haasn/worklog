@@ -1,5 +1,6 @@
 import {field, recordKey} from './editor.js';
-import {el, empty, panel, taskLabel, taskOptions} from './report.js';
+import {el, empty} from './dom.js';
+import {panel, taskLabel, taskOptions} from './report.js';
 import {globMatcher, isDataKey, observedInput, selectorLabels} from './selectors.js';
 
 export const tasksInScope = (tasks, scope) => scope ? tasks.filter(task => scope.matches(task.project)) : tasks;

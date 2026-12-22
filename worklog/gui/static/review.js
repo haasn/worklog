@@ -1,6 +1,8 @@
 import {field, recordKey} from './editor.js';
 import {ruleEditor, taskEditor, tasksInScope} from './manage.js';
-import {duration, el, empty, evidenceProject, localDate, negligible, option, paged, panel, sessionList, sessionTimes, statuses, taskLabel, taskOptions, timeLabel} from './report.js';
+import {el, empty, option} from './dom.js';
+import {evidenceProject, negligible, paged, panel, sessionList, statuses, taskLabel, taskOptions} from './report.js';
+import {duration, localDate, sessionTimes, timeLabel} from './time.js';
 
 const actions = {assign: 'Assign to a task', exclude: 'Exclude work', split: 'Split session', adjust: 'Adjust boundaries', merge: 'Merge sessions'};
 const unresolved = session => session.status === 'conflict' || session.status === 'unassigned';

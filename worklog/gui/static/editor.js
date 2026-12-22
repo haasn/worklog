@@ -1,4 +1,7 @@
-import {api, duration, el, empty, sessionTimes, statuses, taskName} from './report.js';
+import {api} from './api.js';
+import {el, empty} from './dom.js';
+import {statuses, taskName} from './report.js';
+import {duration, sessionTimes} from './time.js';
 
 export function field(label, control, hint) {
   return el('label', {class: 'field'}, el('span', null, label), control,
