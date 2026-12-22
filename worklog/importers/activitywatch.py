@@ -1,4 +1,4 @@
-"""Read local ActivityWatch heartbeats without exporting window identities."""
+"""Read local ActivityWatch heartbeats."""
 
 import json
 import re
@@ -14,7 +14,6 @@ from . import Batch, Cursor
 
 PAGE_SIZE = 512
 
-# Only category labels are exported from application IDs.
 _CATEGORIES = {
     'konsole': 'terminal', 'org.kde.konsole': 'terminal', 'kitty': 'terminal',
     'Alacritty': 'terminal', 'foot': 'terminal',
@@ -34,8 +33,7 @@ def _timestamp(value: str) -> str:
     return f'{stamp.isoformat()}.{(match[2] or ""):0<9}Z'
 
 
-def _observation(machine: str, bucket: str, kind: str, row: dict,
-                 pattern: re.Pattern | None) -> Event:
+def _observation(machine: str, bucket: str, kind: str, row: dict) -> Event:
     stamp = _timestamp(row['timestamp'])
     number = row['id']
     if type(number) is not int or number < 0:
@@ -51,23 +49,20 @@ def _observation(machine: str, bucket: str, kind: str, row: dict,
         category = 'game' if re.fullmatch(r'steam_app_[0-9]+', app, re.I) else _CATEGORIES.get(app)
         if category:
             event['data'] = {'category': category}
-        if pattern and category != 'game':
-            matches = dict.fromkeys(m[0] for m in pattern.finditer(data.get('title') or '') if m[0])
-            if matches:
-                event.setdefault('data', {})['title_matches'] = list(matches)
+        # Omit unusual IDs, which can embed paths or titles.
+        if not app.lower().startswith('steam_app_') and re.fullmatch(r'\w[\w.+ -]{0,99}', app):
+            event.setdefault('data', {})['app'] = app
+        # Reports only show the parts of a title which are configured.
+        if title := data.get('title'):
+            event.setdefault('data', {})['title'] = str(title)
     return event
 
 
 @dataclass
 class ActivityWatch:
-    port: int = 5600
-    title_regex: str | None = None
+    revision = 2
 
-    def __post_init__(self):
-        try:
-            self._pattern = re.compile(self.title_regex) if self.title_regex is not None else None
-        except (re.error, TypeError, OverflowError):
-            raise ValueError('invalid ActivityWatch title_regex') from None
+    port: int = 5600
 
     def _get(self, path: str, **params):
         # Connect directly: no environment proxies, redirects or response logging.
@@ -99,7 +94,7 @@ class ActivityWatch:
                 raise ValueError('invalid ActivityWatch page')
             if not rows:
                 return
-            page = [_observation(machine, key, kind, row, self._pattern) for row in rows]
+            page = [_observation(machine, key, kind, row) for row in rows]
             stamps = [event['ts'] for event in page]
             if stamps != sorted(stamps, reverse=True) or (end and stamps[0] > end):
                 raise ValueError('unexpected ActivityWatch event order')

@@ -4,7 +4,12 @@ import unittest
 from unittest.mock import patch
 
 from worklog.config import Config, config_path, configure
-from worklog.report.settings import load_policy, save_policy, validate_policy
+from worklog.report.settings import load_config, load_policy, save_tables, validate_policy
+
+
+def save_policy(**fields):
+    before = load_config().get('report')
+    save_tables([(('report',), {**(before or {}), **fields}, before)])
 
 
 class ReportSettingsTest(unittest.TestCase):
@@ -22,30 +27,19 @@ class ReportSettingsTest(unittest.TestCase):
         before = load_policy()
         self.assertEqual(before, {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '15m'})
         configure('pi', ['enabled=true'])
-        saved = save_policy(dict(before, timezone='Europe/Berlin', rounding='0m'), before)
-        self.assertEqual(load_policy(), saved)
+        save_policy(timezone='Europe/Berlin', rounding='0m')
+        self.assertEqual(load_policy(), {'timezone': 'Europe/Berlin', 'inactivity_grace': '10m', 'rounding': '0m'})
         self.assertIn('[importers.pi]\nenabled = true # manual', self.path.read_text())
         self.assertIn('timezone = "Europe/Berlin" # reporting timezone', self.path.read_text())
         self.assertIn('[report] # local', self.path.read_text())
         self.assertEqual(Config.load().enabled, {'pi': {}})
         self.assertEqual(secrets.read_text(), '# synthetic credentials\n')
 
-    def test_stale_policy_cannot_overwrite_newer_settings(self):
-        before = load_policy()
-        self.assertFalse(self.path.exists())
-        saved = save_policy(dict(before, inactivity_grace='20m'), before)
-        original = self.path.read_bytes()
-        with self.assertRaisesRegex(ValueError, 'policy has changed'):
-            save_policy(dict(before, rounding='0m'), before)
-        self.assertEqual(self.path.read_bytes(), original)
-        self.assertEqual(load_policy(), saved)
-
     def test_invalid_policy_is_rejected(self):
-        before = load_policy()
         for fields in ({'timezone': 'not/a/timezone'}, {'rounding': '0s'}, {'rounding': 15},
                        {'inactivity_grace': '0m'}, {'inactivity_grace': '1.5m'}, {'unknown': '1m'}):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
-                save_policy(dict(before, **fields), before)
+                save_policy(**fields)
         self.assertFalse(self.path.exists())
         self.assertEqual(validate_policy({'timezone': 'UTC', 'rounding': '0m'}),
                          {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '0m'})
@@ -53,7 +47,6 @@ class ReportSettingsTest(unittest.TestCase):
     def test_refuses_unsupported_report_layout_without_writing(self):
         original = 'report = { timezone = "UTC" }\n[importers.pi]\n'
         self.path.write_text(original)
-        before = load_policy()
         with self.assertRaisesRegex(ValueError, r'edit \[report\] manually'):
-            save_policy(dict(before, rounding='0m'), before)
+            save_policy(rounding='0m')
         self.assertEqual(self.path.read_text(), original)

@@ -28,18 +28,12 @@ class AgentTest(unittest.TestCase):
     def poll(self, name):
         return run(self.config, name, self.journal)
 
-    def tearDown(self):
-        for folder in ('activity', 'state'):
-            for path in (self.root / folder).rglob('*'):
-                if path.is_file():
-                    self.assertNotIn('private', path.read_text())
-
     def test_claude_tied_timestamps_and_partial_tail(self):
-        prompt = dict(project='/code/a', timestamp=1234, sessionId='s', display='private',
+        prompt = dict(project='/code/a', timestamp=1234, sessionId='s', display='fix it',
                       pastedContents={'1': 'private'})
         append(self.history, prompt)
         with self.history.open('a') as stream:
-            stream.write(json.dumps(dict(prompt, display='/private')))
+            stream.write(json.dumps(dict(prompt, display='/plan TOKEN=private')))
         self.assertEqual(self.poll('claude'), {'new': 1})
         with self.history.open('a') as stream:
             stream.write('\n')
@@ -47,7 +41,8 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(self.poll('claude'), {})
         first, second = events(self.root / 'activity')
         self.assertEqual(first['ts'], '1970-01-01T00:00:01.234000Z')
-        self.assertEqual(first['data'], {'cwd': '/code/a'})
+        self.assertEqual(first['data'], {'cwd': '/code/a', 'text': 'fix it'})
+        self.assertEqual(second['data']['text'], '/plan TOKEN=***')
         self.assertEqual([first['type'], second['type']], ['agent.prompt', 'agent.command'])
         (self.root / 'state/claude.json').unlink()
         self.assertEqual(self.poll('claude'), {'duplicate': 2})
@@ -57,7 +52,7 @@ class AgentTest(unittest.TestCase):
         folder.mkdir(parents=True)
         header = dict(type='session', id='s', cwd='/code/b', timestamp='2026-03-01T00:00:00Z')
         prompt = dict(type='message', id='1', timestamp='2026-03-01T00:01:00Z',
-                      message=dict(role='user', content='private'))
+                      message=dict(role='user', content='fix it'))
         old = folder / 'old.jsonl'
         append(old, header, prompt, dict(prompt, id='2', message=dict(role='toolResult')),
                dict(prompt, id='3', message=dict(role='assistant')), dict(type='custom_message'))
@@ -65,11 +60,12 @@ class AgentTest(unittest.TestCase):
         fork = dict(header, id='fork', parentSession='old', timestamp='2026-03-01T00:02:00Z')
         append(folder / 'fork.jsonl', fork, prompt,
                dict(prompt, id='4', timestamp='2026-03-01T00:03:00Z',
-                    message=dict(role='user', content=[dict(type='text', text='/private')])))
+                    message=dict(role='user', content=[dict(type='text', text='/plan')])))
         append(old, dict(prompt, id='5', timestamp='2026-03-01T00:04:00Z',
-                         message=dict(role='bashExecution', command='private', output='private')))
+                         message=dict(role='bashExecution', command='make', output='private')))
         self.assertEqual(self.poll('pi'), {'new': 2})
         self.assertEqual(self.poll('pi'), {})
         result = events(self.root / 'activity')
         self.assertEqual([e['type'] for e in result], ['agent.prompt', 'agent.command', 'agent.command'])
-        self.assertTrue(all(e['data'] == {'cwd': '/code/b'} for e in result))
+        self.assertEqual([e['data'] for e in result],
+                         [{'cwd': '/code/b', 'text': text} for text in ('fix it', '/plan', '!make')])

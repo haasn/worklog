@@ -10,6 +10,12 @@ from pathlib import Path
 from .model import Event, normalize
 
 Index = dict[tuple[str, str], Event]
+_FORGE_DETAILS = ('repository', 'item_kind', 'item_number', 'item_title')
+# Metadata a replay may add to an observation that was recorded without it, besides the branch.
+_ENRICHABLE = {'github': _FORGE_DETAILS, 'gitlab': _FORGE_DETAILS, 'forgejo': _FORGE_DETAILS,
+               'activitywatch': ('app', 'title'), 'fish': ('program', 'args'),
+               'claude': ('text',), 'pi': ('text',), 'zed': ('command',),
+               'git': ('worktree', 'subject', 'component', 'files', 'sponsored-by', 'fixes', 'closes', 'see-also')}
 
 
 def sync_dir(path: Path) -> None:
@@ -28,13 +34,26 @@ def signature(path: Path) -> tuple[int, int] | None:
     return info.st_size, info.st_mtime_ns
 
 
-def _forge_details(event):
+def _split_details(event, fields):
     body = dict(event)
     data = dict(body.pop('data', {}))
-    details = {key: data.pop(key) for key in ('repository', 'item_kind', 'item_number') if key in data}
+    details = {key: data.pop(key) for key in fields if key in data}
     if data:
         body['data'] = data
+    # A branch is not part of `data`, but its key cannot clash with these fields.
+    if 'branch' in body:
+        details['branch'] = body.pop('branch')
     return body, details
+
+
+def _join_details(body, details):
+    details = dict(details)
+    event = dict(body)
+    if 'branch' in details:
+        event['branch'] = details.pop('branch')
+    if details:
+        event['data'] = body.get('data', {}) | details
+    return event
 
 
 def merge(index: Index, event: Event) -> str:
@@ -48,17 +67,18 @@ def merge(index: Index, event: Event) -> str:
         comparable['duration'] = event['duration']
     candidate = event
     enriched = False
-    if event['source'] in ('github', 'gitlab', 'forgejo'):
-        comparable, old = _forge_details(comparable)
-        candidate, new = _forge_details(event)
+    if fields := _ENRICHABLE.get(event['source']):
+        comparable, old = _split_details(comparable, fields)
+        candidate, new = _split_details(event, fields)
         for field in ('item_kind', 'item_number'):
             if field in old and field in new and old[field] != new[field]:
                 raise ValueError(f'conflicting observation {key!r}')
-        # The repository name is a snapshot; a replay may see a rename.
+        # Keep the first known value: a repository can be renamed.
         details = new | old
         enriched = details != old
-        if details:
-            event = dict(candidate, data=candidate.get('data', {}) | details)
+        event = _join_details(candidate, details)
+        if 'duration' in previous and 'duration' in event:
+            event = dict(event, duration=max(previous['duration'], event['duration']))
     if comparable != candidate:
         raise ValueError(f'conflicting observation {key!r}')
     if not enriched and ('duration' not in event or event['duration'] <= previous['duration']):
@@ -128,12 +148,18 @@ class Journal:
             for event in group:
                 if event['source'] == 'activitywatch' and event['type'] == 'window.focus':
                     # Classification rules can change while a heartbeat is open.
-                    # Freeze its original metadata, including the absence of labels.
+                    # Freeze its original metadata, but add an app ID or title if it has none.
                     previous = index.get((event['source'], event['id']))
                     if previous is not None:
-                        event.pop('data', None)
-                        if 'data' in previous:
-                            event['data'] = previous['data']
+                        current = event.pop('data', {})
+                        app = current.get('app')
+                        data = dict(previous.get('data', {}))
+                        if 'title' in current:
+                            data.setdefault('title', current['title'])
+                        if app and data.get('category') != 'game':
+                            data.setdefault('app', app)
+                        if data:
+                            event['data'] = data
                 result = merge(index, event)
                 counts[result] += 1
                 if result != 'duplicate':

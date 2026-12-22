@@ -1,0 +1,92 @@
+import unittest
+
+from worklog.report.matching import classify, entries
+from worklog.report.overview import Ledger, parse, report
+from worklog.report.sessions import build
+
+POLICY = {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '30m'}
+
+
+class OverviewTest(unittest.TestCase):
+    def report(self, params, *activity, policy=POLICY, **records):
+        projects = [{'id': name, 'name': name.upper(), 'over': [], 'patterns': {'project': [f'^{name}$']}}
+                    for name in 'ab']
+        records = {'projects': projects, 'tasks': [], 'entries': [], 'sessions': []} | records
+        events = [{'v': 1, 'source': source, 'machine': source, 'id': f'{start}:{project}', 'type': 'work',
+                   'ts': f'2026-{start}:00Z', 'duration': minutes * 60, 'project': project}
+                  for start, minutes, project, source in activity]
+        items = entries(events)
+        owners = classify(items, records)
+        ledger = Ledger(items, owners, build(items, owners, records, 600 * 10**6), records, policy)
+        return report(ledger, parse(params, records, policy))
+
+    def rows(self, *args, **kwargs):
+        return [(*row['group'].values(), row['actual_seconds'] / 60, row['rounded_seconds'] / 60)
+                for row in self.report(*args, **kwargs)['summary']['rows']]
+
+    def test_rounds_sessions_before_dividing_them(self):
+        work = [('01-31T23:40', 30, 'a', 'pi'), ('02-01T00:10', 10, 'b', 'pi')]
+        self.assertEqual(self.rows({'date': 'all', 'group_by': 'month,project'}, *work),
+                         [('2026-01', 'A', 15, 11.25), ('2026-01', 'B', 5, 3.75),
+                          ('2026-02', 'A', 15, 11.25), ('2026-02', 'B', 5, 3.75)])
+        self.assertEqual(self.rows({'date': '2026-02', 'group_by': 'day'}, *work), [('2026-02-01', 20, 15)])
+        self.assertEqual(self.rows({'date': 'all', 'project': 'B', 'group_by': 'project'}, *work), [('B', 10, 7.5)])
+
+    def test_filters_select_whole_sessions_with_one_matching_entry(self):
+        work = [('01-01T10:00', 30, 'a', 'pi'), ('01-01T10:30', 30, 'b', 'git')]
+        for params, expected in (({'source': 'git'}, 60), ({'source': 'g*'}, 60), ({'source': 'g'}, None),
+                                 ({'source': 'git', 'machine': 'pi'}, None), ({'task': 'none'}, 60),
+                                 ({'project': 'none'}, None)):
+            with self.subTest(params=params):
+                rows = self.rows({'date': 'all', 'group_by': 'task'} | params, *work)
+                self.assertEqual([row[1] for row in rows], [] if expected is None else [expected])
+
+    def test_totals_keep_unresolved_time_and_leave_out_excluded_time(self):
+        cover = {'start': '2026-01-01T10:00:00Z', 'end': '2026-01-01T11:00:00Z',
+                 'cover_start': '2026-01-01T10:00:00Z', 'cover_end': '2026-01-01T11:00:00Z'}
+        work = [('01-01T10:00', 60, 'a', 'pi'), ('01-01T12:00', 60, 'a', 'pi')]
+        result = self.report({'date': 'all'}, *work, sessions=[dict(cover, id='x', excluded=True)])
+        self.assertEqual(result['summary']['totals'], {
+            'actual_seconds': 3600, 'rounded_seconds': 3600, 'unassigned_seconds': 3600,
+            'conflict_seconds': 0, 'excluded_seconds': 3600, 'unclaimed_seconds': 0})
+        self.assertEqual([s['status'] for s in result['sessions']], ['excluded', 'unassigned'])
+
+    def test_unclaimed_sessions_only_count_when_selected(self):
+        work = [('01-01T10:00', 40, 'x', 'pi'), ('01-01T12:00', 20, 'a', 'pi'), ('01-01T12:20', 10, 'x', 'pi')]
+        for params, rows, unclaimed in (({}, [('A', 30, 30)], 2400), ({'project': 'none'}, [(None, 40, 30)], 2400),
+                                        ({'project': 'A'}, [('A', 30, 30)], 0)):
+            with self.subTest(params=params):
+                params = {'date': 'all', 'group_by': 'project'} | params
+                self.assertEqual(self.rows(params, *work), rows)
+                self.assertEqual(self.report(params, *work)['summary']['totals']['unclaimed_seconds'], unclaimed)
+
+    def test_time_matching_several_projects_counts(self):
+        both = [{'id': name, 'name': name, 'over': [], 'patterns': {'project': ['^x$']}} for name in 'ab']
+        self.assertEqual(self.rows({'date': 'all', 'group_by': 'project'}, ('01-01T10:00', 40, 'x', 'pi'),
+                                   projects=both), [('Several projects', 40, 30)])
+
+    def test_time_per_project_ignores_the_project_filter(self):
+        work = [('01-31T23:40', 30, 'a', 'pi'), ('02-01T00:10', 10, 'b', 'pi'), ('02-02T10:00', 40, 'c', 'pi')]
+        for project in ({}, {'project': 'B'}, {'project': 'none'}):
+            with self.subTest(project=project):
+                result = self.report({'date': '2026-02', **project}, *work)
+                self.assertEqual(result['project_seconds'], {'a': 675, 'b': 225, 'none': 2400})
+
+    def test_chart_adds_up_to_the_total(self):
+        work = [('01-31T23:40', 30, 'a', 'pi'), ('02-01T00:10', 10, 'b', 'pi'), ('02-02T10:00', 40, 'c', 'pi')]
+        for params, unit, count in (({'date': '2026-02'}, 'day', 28), ({'date': '2026'}, 'month', 12),
+                                    ({'date': 'all'}, 'day', 3), ({'after': '2020-02-03'}, 'year', 7),
+                                    ({'date': '2026-02', 'project': 'B'}, 'day', 28),
+                                    ({'date': '2026-02', 'project': 'none'}, 'day', 28)):
+            with self.subTest(params=params):
+                result = self.report(params, *work)
+                chart = result['chart']
+                self.assertEqual((chart['unit'], len(chart['columns'])), (unit, count))
+                self.assertAlmostEqual(sum(sum(column['projects'].values()) for column in chart['columns']),
+                                       result['summary']['totals']['rounded_seconds'], places=3)
+
+    def test_invalid_queries_are_rejected(self):
+        for params in ({'date': '202603'}, {'after': '2026-03-01', 'before': '2026-03-01'},
+                       {'group_by': 'task,task'}, {'group_by': 'type'}, {'unknown': 'x'}, {'project': 'missing'}):
+            with self.subTest(params=params), self.assertRaises(ValueError):
+                self.report(params)

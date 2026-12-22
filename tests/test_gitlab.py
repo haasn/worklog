@@ -13,10 +13,12 @@ class GitLabTests(unittest.TestCase):
         previous = (now.date() - timedelta(days=4)).isoformat()
         cursor = {'checked': {key: previous, 'other.example.org/alice': previous}}
         row = {'id': 33, 'project_id': 42, 'created_at': now.isoformat(), 'action_name': 'accepted',
-               'target_type': 'MergeRequest', 'target_iid': 8, 'target_title': 'not journaled'}
-        note = dict(row, id=34, action_name='commented on', target_type='Note', target_iid=70,
+               'target_type': 'MergeRequest', 'target_iid': 8, 'target_title': 'Fix it',
+               'author_username': 'Alice'}
+        note = dict(row, id=34, action_name='commented on', target_type='DiffNote', target_iid=70,
                     note={'noteable_type': 'MergeRequest', 'noteable_iid': 8, 'body': 'not journaled'})
-        first_page = [row, note], {'X-Next-Page': '2'}
+        foreign = dict(row, id=35, author_username='bob')
+        first_page = [row, note, foreign], {'X-Next-Page': '2'}
         api = 'https://gitlab.example.org/api/v4'
         project = {'path_with_namespace': 'org/repo'}
         with (patch.object(importer, 'request', return_value=(project, {})) as lookup,
@@ -24,10 +26,12 @@ class GitLabTests(unittest.TestCase):
             batches = importer.poll('desk', cursor)
             batch = next(batches)
             self.assertEqual(batch.cursor, cursor)
+            self.assertEqual(len(batch.events), 2)
             self.assertEqual(batch.events[0], {'v': 1, 'source': 'gitlab', 'machine': 'desk',
                                                'id': 'gitlab.example.org:event:33', 'ts': now.isoformat(),
                                                'type': 'pull_request.merged', 'data': {'repository_id': 42,
-                                               'repository': 'org/repo', 'item_kind': 'pull_request', 'item_number': 8}})
+                                               'repository': 'org/repo', 'item_kind': 'pull_request', 'item_number': 8,
+                                               'item_title': 'Fix it'}})
             self.assertEqual(batch.events[1]['data'], batch.events[0]['data'])
             lookup.assert_called_once_with(api, 'projects/42', None)
             with self.assertRaisesRegex(RuntimeError, 'unavailable'):
@@ -52,5 +56,5 @@ class GitLabTests(unittest.TestCase):
               patch.object(importer, 'request', side_effect=[({'username': 'alice'}, {}), ([], {})]) as request):
             checkpoint, = importer.poll('desk', cursor)
         request.assert_called_with(api, 'events', auth, after=(today - timedelta(days=9)).isoformat(),
-                                   sort='desc', per_page=100, page=1, scope='all')
+                                   sort='desc', per_page=100, page=1)
         self.assertIn('gitlab.example.org/alice:private', checkpoint.cursor['checked'])

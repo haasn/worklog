@@ -1,8 +1,10 @@
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from worklog.importers.git import Git
+from worklog.importers.git import Git, branches
 
 
 def entry(message, seconds=100):
@@ -17,13 +19,36 @@ class GitTest(unittest.TestCase):
         self.root = Path(tmp.name)
         self.git = self.root / 'demo/.git'
         self.log = self.git / 'logs/HEAD'
-        self.log.parent.mkdir(parents=True)
+        self.git.parent.mkdir()
+        self.run_git('init', '-q', '-b', 'main')
+        self.log.parent.mkdir(exist_ok=True)
         self.source = Git(str(self.root))
+
+    def run_git(self, *args):
+        subprocess.run(['git', '-c', 'user.name=Private', '-c', 'user.email=private@example.org',
+                        '-c', 'commit.gpgsign=false', '-C', str(self.git.parent), *args], check=True,
+                       env={key: value for key, value in os.environ.items() if not key.startswith('GIT_')})
+
+    def test_commit_details(self):
+        for name in ('a.c', 'b c.h'):
+            (self.git.parent / name).touch()
+        self.run_git('add', '.')
+        self.run_git('commit', '-q', '-m', 'fixup! lib/a, tests: fix: it', '-m', 'Body: text',
+                     '-m', 'Sponsored-by: One\nSigned-off-by: Private\nsponsored-by: Two')
+        self.run_git('commit', '-q', '--allow-empty', '-m', 'Plain subject')
+        batch, = self.source.poll('desktop', None)
+        first, second = batch.events
+        self.assertEqual(first['branch'], 'main')
+        self.assertEqual(first['data'], {
+            'subject': 'fixup! lib/a, tests: fix: it', 'component': ['lib/a', 'tests'],
+            'sponsored-by': ['One', 'Two'], 'files': ['a.c', 'b c.h']})
+        self.assertEqual(second['data'], {'subject': 'Plain subject'})
 
     def test_linked_worktree_and_partial_tail(self):
         linked = self.git / 'worktrees/topic'
         other = linked / 'logs/HEAD'
         other.parent.mkdir(parents=True)
+        (linked / 'HEAD').write_text('b' * 40 + '\n')
         (linked / 'commondir').write_text('../..\n')
         checkout = self.root / 'topic'
         checkout.mkdir()
@@ -63,3 +88,14 @@ class GitTest(unittest.TestCase):
             batch, = Git(str(self.root), identities).poll('desktop', None)
             self.assertEqual(len(batch.events), kept)
             self.assertEqual(list(Git(str(self.root), identities).poll('desktop', batch.cursor)), [])
+
+    def test_branches(self):
+        commit = b'a' * 40
+        history = [(b'commit: x', 'main'),
+                   (b'checkout: moving from main to v1.0', None), (b'commit: x', None),
+                   (b'checkout: moving from ' + commit + b' to topic', 'topic'),
+                   (b'rebase (start): checkout main', 'topic'), (b'checkout: moving from ' + commit + b' to x', 'topic'),
+                   (b'rebase (pick): x', 'topic'), (b'rebase (finish): returning to refs/heads/topic', 'topic'),
+                   (b'checkout: moving from topic to new', 'new'), (b'rebase (start): checkout main', 'new')]
+        messages = [message for message, _ in history]
+        self.assertEqual(branches(messages, b'new', True), [branch for _, branch in history])

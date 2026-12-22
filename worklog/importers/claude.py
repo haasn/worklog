@@ -11,6 +11,8 @@ from .agents import observation, records, timestamp
 
 @dataclass
 class Claude:
+    revision = 2
+
     path: str | None = None
 
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
@@ -29,7 +31,7 @@ class Claude:
                 cursor = dict(position, last=key, count=count)
                 command = row['display'].lstrip().startswith(('/', '!'))
                 events.append(observation(machine, 'claude', f'{key}:{count}', timestamp(ms),
-                                          row.get('project'), command))
+                                          row.get('project'), command, row['display']))
                 if len(events) == 512:
                     yield Batch(events, cursor)
                     events = []

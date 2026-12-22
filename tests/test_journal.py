@@ -44,6 +44,15 @@ class JournalTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'conflicting'):
             self.writer.append([dict(named, data=dict(named['data'], item_number=12))])
 
+    def test_replay_adds_missing_details_only(self):
+        event = dict(self.event, source='git')
+        self.writer.append([event])
+        detailed = dict(event, branch='topic', data={'subject': 'a: b'})
+        self.assertEqual(self.writer.append([detailed]), {'updated': 1})
+        self.assertEqual(self.writer.append([event, dict(event, branch='renamed')]), {'duplicate': 2})
+        result, = events(self.root)
+        self.assertEqual((result['branch'], result['data']), ('topic', {'subject': 'a: b'}))
+
     def test_partial_tail_and_corruption(self):
         self.writer.append([self.event])
         with self.path.open('ab') as stream:

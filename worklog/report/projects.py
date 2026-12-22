@@ -1,21 +1,12 @@
 """Report-only project identities and shared selector values."""
 
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
 from pathlib import PurePosixPath
 from posixpath import normpath
 
 from ..model import Event
 
 SELECTORS = ('project', 'branch', 'repository', 'machine', 'source', 'type')
-_MAX_DATA_VALUES = 100
-_MAX_DATA_VALUE_LENGTH = 256
-
-
-@dataclass(frozen=True)
-class Project:
-    name: str
-    shared_stream: bool = False
 
 
 def git_projects(events: Iterable[Event]) -> set[str]:
@@ -32,23 +23,22 @@ def _project_parts(directory: str) -> tuple[str, ...]:
     return parts
 
 
-def resolve_project(event: Event, known: set[str]) -> Project | None:
+def resolve_project(event: Event, known: set[str]) -> str | None:
     if name := event.get('project'):
-        return Project(name, shared_stream=True)
+        return name
     data = event.get('data', {})
     directory = data.get('cwd') or data.get('directory')
     if isinstance(directory, str) and directory.strip():
         parts = _project_parts(directory)
         for part in reversed(parts):
             if part in known:
-                return Project(part, shared_stream=True)
+                return part
         if (event['source'] in ('pi', 'claude') and parts
                 and parts[-1] not in ('..', 'tmp', 'var', 'home', 'Users')):
-            # A basename is displayable but not proof that two directories match.
-            return Project(parts[-1])
+            return parts[-1]
     repo = data.get('repository')
     if isinstance(repo, str) and (name := repo.rstrip('/').rsplit('/', 1)[-1]):
-        return Project(name)
+        return name
     return None
 
 
@@ -81,25 +71,3 @@ def _data_values(data: dict[str, object], prefix: str = 'data') -> Iterator[tupl
         else:
             for entry in scalar_values(value):
                 yield selector, entry
-
-
-def discover_selectors(events: list[Event], project: str | None = None) -> dict[str, list[str]]:
-    """List journal-wide projects and, optionally, values for one literal project."""
-    known = git_projects(events)
-    values: dict[str, set[str]] = {key: set() for key in SELECTORS}
-    paths = {key: selector_path(key) for key in SELECTORS if key != 'project'}
-    for event in events:
-        resolved = resolve_project(event, known)
-        name = resolved.name if resolved is not None else None
-        if name is not None:
-            values['project'].add(name)
-        if project is not None and name != project:
-            continue
-        for key, path in paths.items():
-            values[key].update(scalar_values(selector_value(event, path, name)))
-        for selector, value in _data_values(event.get('data', {})):
-            seen = values.setdefault(selector, set())
-            # Keep only the first distinct values encountered in journal order.
-            if len(seen) < _MAX_DATA_VALUES and len(value) <= _MAX_DATA_VALUE_LENGTH and value.strip():
-                seen.add(value)
-    return {key: sorted(items) for key, items in values.items()}

@@ -6,12 +6,14 @@ from itertools import count
 from .forge import ForgeHTTPError, PublicForge, has_next, reference
 
 
+_NOTES = ('Note', 'DiffNote', 'DiscussionNote')
 _ACTIONS = {
     'Issue': {'opened': 'issue.opened', 'closed': 'issue.closed', 'reopened': 'issue.reopened'},
+    'WorkItem': {'opened': 'issue.opened', 'closed': 'issue.closed', 'reopened': 'issue.reopened'},
     'MergeRequest': {'opened': 'pull_request.opened', 'closed': 'pull_request.closed',
                      'reopened': 'pull_request.reopened', 'accepted': 'pull_request.merged',
                      'merged': 'pull_request.merged', 'approved': 'review.submitted'},
-    'Note': {'commented on': 'comment.created'},
+    **dict.fromkeys(_NOTES, {'commented on': 'comment.created'}),
 }
 
 
@@ -31,16 +33,18 @@ class GitLab(PublicForge):
         # GitLab's exclusive date filter uses the instance's time zone, not UTC.
         after = (since - timedelta(days=2)).isoformat()
         resource = 'events' if auth else f'users/{self.username}/events'
-        query = {'scope': 'all'} if auth else {}
         for page in count(1):
             rows, headers = self.page(url, resource, auth=auth, after=after, sort='desc',
-                                      per_page=100, page=page, **query)
+                                      per_page=100, page=page)
             if rows:
                 yield rows
             if not has_next(headers) and not headers.get('X-Next-Page'):
                 break
 
     def classify(self, row, *, private):
+        author = row.get('author_username')
+        if not isinstance(author, str) or author.lower() != self.username.lower():
+            return None, None
         action = row.get('action_name')
         target = row.get('target_type')
         if action in ('pushed', 'pushed new', 'pushed to'):
@@ -67,13 +71,17 @@ class GitLab(PublicForge):
             self._repositories[key] = name
         return self._repositories[key]
 
+    def pushed_ref(self, row):
+        push = row.get('push_data') or {}
+        return f"refs/heads/{push.get('ref') or ''}" if push.get('ref_type') == 'branch' else None
+
     def details(self, row, kind, repository_id, url, auth):
         repository = self.repository(repository_id, url, auth)
         target = row.get('target_type')
         number = row.get('target_iid')
-        if target == 'Note':
+        if target in _NOTES:
             note = row.get('note') or {}
             target = note.get('noteable_type')
             number = note.get('noteable_iid')
-        item = {'Issue': 'issue', 'MergeRequest': 'pull_request'}.get(target)
-        return reference(repository, item, number)
+        item = {'Issue': 'issue', 'WorkItem': 'issue', 'MergeRequest': 'pull_request'}.get(target)
+        return reference(repository, item, number, row.get('target_title'))

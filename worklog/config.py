@@ -31,6 +31,9 @@ SOURCES = {
     'pi': Pi,
     'zed': Zed,
 }
+_SECTIONS = ('source', 'importers')
+# Options which affect what reports show, not what is imported.
+SHOWN_TITLES = ('window_title', 'window_id', 'title_regex')
 
 
 def xdg(name: str, default: str) -> Path:
@@ -49,75 +52,231 @@ def _interval_seconds(name: str, value: object) -> int:
     return amount * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[match[2]]
 
 
+def sources(config: dict) -> dict[str, dict]:
+    """Return the options of each source from [source.NAME], or formerly [importers.NAME]."""
+    result: dict[str, dict] = {}
+    for section in _SECTIONS:
+        tables = config.get(section, {})
+        if not isinstance(tables, dict):
+            raise ValueError(f'expected [{section}.NAME] sections')
+        for name, options in tables.items():
+            if name not in SOURCES or not isinstance(options, dict):
+                raise ValueError(f'invalid source: {name}')
+            if name in result:
+                raise ValueError(f'{name} is in both [source.{name}] and [importers.{name}]')
+            result[name] = options
+    return result
+
+
+def source_table(config: dict, name: str) -> tuple[str, str]:
+    return next((section for section in _SECTIONS if name in config.get(section, {})), 'source'), name
+
+
+def _check_regexes(name: str, value: object) -> None:
+    for regex in value if isinstance(value, list) else [value]:
+        if not isinstance(regex, str) or not regex:
+            raise ValueError(f'{name} must be a regular expression, or a list of them')
+        try:
+            re.compile(regex)
+        except (re.error, OverflowError) as exc:
+            raise ValueError(f'{name}: {exc}') from None
+
+
+def check_source(name: str, options: dict) -> None:
+    settings = dict(options)
+    if not isinstance(settings.pop('enabled', True), bool):
+        raise ValueError(f'{name}.enabled must be boolean')
+    if 'interval' in settings:
+        _interval_seconds(name, settings.pop('interval'))
+    if name == 'activitywatch':
+        for key in SHOWN_TITLES:
+            _check_regexes(f'{name}.{key}', settings.pop(key, []))
+    try:
+        SOURCES[name](**settings)
+    except TypeError:
+        raise ValueError(f'invalid settings for {name}') from None
+
+
 def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
-    expected = tomllib.loads(text)
-    sources = expected.setdefault('importers', {})
-    if name not in sources:
+    config = tomllib.loads(text)
+    table = source_table(config, name)
+    options = sources(config).get(name)
+    if options is None:
         if not create:
             raise ValueError(f'no profile for {name}; create one with worklog config {name} KEY=VALUE')
-        text += ('\n\n' if text else '') + f'[importers.{name}]\n'
-        sources[name] = {}
+        text = _add_table(text, table)
+        options = {}
         changes = {'enabled': False, **changes}
-    options = sources[name]
     if create:
         settings = options | changes
-        settings.pop('enabled', None)
-        if 'interval' in settings:
-            _interval_seconds(name, settings.pop('interval'))
         if issubclass(SOURCES[name], PublicForge):
             if 'username' not in settings:
                 raise ValueError(f'{name} requires username=NAME')
             if 'instance' in changes and 'instances' in options:
                 settings.pop('instances')
                 changes = {**changes, 'instances': None}
-        try:
-            SOURCES[name](**settings)
-        except TypeError:
-            raise ValueError(f'invalid settings for {name}') from None
+        check_source(name, settings)
 
-    return _update_table(text, ('importers', name), expected, options, changes)
+    return _update_table(text, table, changes)
 
 
-def _update_table(text: str, table: tuple[str, ...], expected: dict, options: dict, changes: dict) -> str:
+def _add_table(text: str, table: tuple[str, ...]) -> str:
+    return text + ('' if not text or text.endswith('\n') else '\n') + ('\n' if text.strip() else '') + f'[{".".join(table)}]\n'
+
+
+def _header(*table: str, nested: bool = False) -> re.Pattern[str]:
+    path = r'\s*\.\s*'.join(map(re.escape, table))
+    return re.compile(rf'\s*\[\s*{path}\s*{"[].]" if nested else "]"}')
+
+
+def _literal(value: object) -> str:
+    if isinstance(value, list):
+        return f'[{", ".join(map(_literal, value))}]'
+    if isinstance(value, str) and '\\' in value and value.isprintable() and "'" not in value:
+        return f"'{value}'"  # Regular expressions are easier to read without escapes.
+    return json.dumps(value, ensure_ascii=False).replace('\x7f', '\\u007f')
+
+
+def flatten(table: dict, prefix: str = '') -> dict[str, object]:
+    """Join the keys of nested tables with dots, as in `git.branch`."""
+    result = {}
+    for key, value in table.items():
+        if isinstance(value, dict):
+            result |= flatten(value, f'{prefix}{key}.')
+        else:
+            result[prefix + key] = value
+    return result
+
+
+def _assignment(lines: list[str], start: int, key: str) -> tuple[int, int, str, str, str] | None:
+    """Find a key below a table header: its lines, and the text before, of and after its value."""
+    path = r'\s*\.\s*'.join(rf'(?:{re.escape(part)}|"{re.escape(part)}"|\'{re.escape(part)}\')'
+                            for part in key.split('.'))
+    prefix = re.compile(rf'\s*{path}\s*=\s*')
+    string = r'''(?:"(?:[^"\\]|\\.)*"|'[^']*')'''
+    scalar = re.compile(rf'({string}|\[(?:\s*(?:{string}|\d+)\s*,?)*\s*\]|\d+|true|false)(\s*(?:#.*)?)$', re.DOTALL)
+    for first in range(start, len(lines)):
+        if lines[first].lstrip().startswith('['):
+            break
+        if match := prefix.match(lines[first]):
+            value = lines[first][match.end():]
+            for last in range(first, len(lines)):
+                if last > first:
+                    value += lines[last]
+                if found := scalar.fullmatch(value):
+                    return first, last + 1, match[0], *found.groups()
+                if '#' in lines[last]:
+                    break  # Do not drop comments inside a list.
+            break
+    return None
+
+
+def _update_table(text: str, table: tuple[str, ...], changes: dict) -> str:
+    """Set keys of an existing table, or remove those set to None. Keys can be dotted."""
     # Edit only simple table assignments. Reparse before saving so unusual TOML
     # layouts cannot accidentally change another option or importer.
+    expected = tomllib.loads(text)
+    options = expected
+    for part in table:
+        options = options[part]
+    current = flatten(options)
     lines = text.splitlines(keepends=True)
-    problem = f'edit [{".".join(table)}] manually in config.toml'
-    path = r'\s*\.\s*'.join(map(re.escape, table))
-    header = re.compile(rf'\s*\[\s*{path}\s*\]')
+    problem = ValueError(f'edit [{".".join(table)}] manually in config.toml')
+    header = _header(*table)
     start = next((i + 1 for i, line in enumerate(lines) if header.match(line)), None)
     if start is None:
-        raise ValueError(problem)
+        raise problem
+    if not lines[start - 1].endswith('\n'):
+        lines[start - 1] += '\n'
     for key, value in reversed(changes.items()):
-        if key in options and options[key] == value and type(options[key]) is type(value):
+        if value is None and key not in current or key in current and (
+                current[key] == value and type(current[key]) is type(value)):
             continue
-        literal = json.dumps(value, ensure_ascii=False)
-        if key not in options:
-            if not lines[start - 1].endswith('\n'):
-                lines[start - 1] += '\n'
-            lines.insert(start, f'{key} = {literal}\n')
+        if key not in current:
+            lines.insert(start, f'{key} = {_literal(value)}\n')
         else:
-            scalar = r'''"(?:[^"\\]|\\.)*"|'[^']*'|\[.*?\]|\d+|true|false'''
-            assignment = re.compile(rf'(\s*)({re.escape(key)}\s*=\s*)({scalar})(?=\s*(?:#|$))')
-            for i in range(start, len(lines)):
-                if lines[i].lstrip().startswith('['):
-                    break
-                match = assignment.match(lines[i])
-                if match:
-                    suffix = lines[i][match.end():]
-                    if value is None:
-                        lines[i] = match[1] + suffix.lstrip() if '#' in suffix else ''
-                    else:
-                        lines[i] = match[1] + match[2] + literal + suffix
-                    break
+            found = _assignment(lines, start, key)
+            if found is None:
+                raise problem
+            first, last, prefix, _, suffix = found
+            lines[first:last] = [suffix.lstrip() if value is None else prefix + _literal(value) + suffix]
+        *parents, name = key.split('.')
+        target = options
+        for parent in parents:
+            target = target.setdefault(parent, {})
         if value is None:
-            del options[key]
+            del target[name]
         else:
-            options[key] = value
+            target[name] = value
     result = ''.join(lines)
-    if tomllib.loads(result) != expected:
-        raise ValueError(problem)
+    if _prune(tomllib.loads(result)) != _prune(expected):
+        raise problem
     return result
+
+
+def _prune(config: dict, depth: int = 2) -> dict:
+    """Drop the empty tables left by removing their last dotted key."""
+    tables = {key: _prune(value, depth - 1) if isinstance(value, dict) else value for key, value in config.items()}
+    return {key: value for key, value in tables.items() if value != {} or depth > 0}
+
+
+def _remove_table(text: str, table: tuple[str, ...]) -> str:
+    expected = tomllib.loads(text)
+    parent = expected
+    for part in table[:-1]:
+        parent = parent[part]
+    del parent[table[-1]]
+    own = _header(*table, nested=True)
+    kept: list[str] = []
+    pending: list[str] = []
+    removing = False
+    for line in text.splitlines(keepends=True):
+        if line.lstrip().startswith('['):
+            removing = own.match(line) is not None
+            # A comment above the next table describes that one.
+            if not removing:
+                kept += pending
+            pending = []
+        if not removing:
+            kept.append(line)
+        elif line.lstrip().startswith('#'):
+            pending.append(line)
+        elif line.strip():
+            pending = []
+    result = ''.join(kept)
+    if removing:
+        result = result.rstrip('\n') + '\n' * bool(result.strip())
+    remaining = tomllib.loads(result)
+    if len(table) > 1 and not parent:
+        remaining.setdefault(table[0], {})
+    if remaining != expected:
+        raise ValueError(f'edit [{".".join(table)}] manually in config.toml')
+    return result
+
+
+Table = tuple[str, ...]
+
+
+def edit_tables(changes: list[tuple[Table, dict | None, dict | None]], validate: Callable[[dict], object]) -> None:
+    """Replace whole tables at once, given their new and current content, or None for no table."""
+    def update(text: str) -> str:
+        for table, value, previous in changes:
+            current: object = tomllib.loads(text)
+            for part in table:
+                current = current.get(part) if isinstance(current, dict) else None
+            if current != previous:
+                raise ValueError(f'[{".".join(table)}] has changed; reload before saving')
+            if value is None:
+                text = _remove_table(text, table) if current is not None else text
+                continue
+            if current is None:
+                text = _add_table(text, table)
+            keys = flatten(value)
+            text = _update_table(text, table, dict.fromkeys(flatten(current or {}).keys() - keys.keys()) | keys)
+        validate(tomllib.loads(text))
+        return text
+
+    _edit_config(update)
 
 
 def set_enabled(name: str, active: bool) -> None:
@@ -150,7 +309,7 @@ def configure(name: str, assignments: list[str]) -> None:
             value = [part.strip() for part in value.split(',')]
             if not all(value):
                 raise ValueError('expected identities=EMAIL[,EMAIL...]')
-        elif key not in ('username', 'title_regex', 'interval'):
+        elif key not in ('username', 'interval', *SHOWN_TITLES):
             raise ValueError(f'unsupported setting for {name}; use worklog auth for API tokens')
         changes[key] = value
     _save(name, changes, create=True)
@@ -194,13 +353,9 @@ def _edit_config(update: Callable[[str], str]) -> None:
 
 def load_profiles() -> dict[str, dict]:
     config = tomllib.loads(_read_config(config_path()))
-    sources = config.get('importers', {})
-    if not isinstance(sources, dict) or config.keys() - {'importers', 'report'}:
-        raise ValueError('expected [importers.NAME] or [report] sections')
-    for name, options in sources.items():
-        if name not in SOURCES or not isinstance(options, dict):
-            raise ValueError(f'invalid importer: {name}')
-    return sources
+    if config.keys() - {*_SECTIONS, 'project', 'report'}:
+        raise ValueError('expected [source.NAME], [project.NAME] or [report] sections')
+    return sources(config)
 
 
 @dataclass
@@ -217,10 +372,10 @@ class Config:
 
     @classmethod
     def load(cls):
-        sources = load_profiles()
+        profiles = load_profiles()
         disabled = set()
         intervals = {}
-        for name, options in sources.items():
+        for name, options in profiles.items():
             active = options.pop('enabled', True)
             if not isinstance(active, bool):
                 raise ValueError(f'{name}.enabled must be boolean')
@@ -228,4 +383,7 @@ class Config:
                 disabled.add(name)
             if 'interval' in options:
                 intervals[name] = _interval_seconds(name, options.pop('interval'))
-        return cls(xdg('XDG_DATA_HOME', '.local/share'), socket.gethostname(), sources, disabled, intervals)
+            if name == 'activitywatch':
+                for key in SHOWN_TITLES:
+                    options.pop(key, None)
+        return cls(xdg('XDG_DATA_HOME', '.local/share'), socket.gethostname(), profiles, disabled, intervals)

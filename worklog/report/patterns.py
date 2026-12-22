@@ -1,0 +1,169 @@
+"""Match entries with the regular expressions of projects and tasks."""
+
+import re
+from collections import defaultdict
+from collections.abc import Iterable, Iterator
+from typing import NamedTuple
+
+from ..config import SOURCES, flatten, sources
+from .projects import SELECTORS
+
+TITLE = 'title'
+# Text which can mention anything, so another attribute says more about an entry.
+FREE_TEXT = {TITLE, 'data.title_matches', 'data.args', 'data.text', 'data.subject', 'data.item_title',
+             'data.command'}
+# Too generic to match without asking for them, or repeating another attribute.
+_EXPLICIT = {'source', 'type', 'machine', 'data.repository', 'data.repository_id', 'data.category',
+             'data.item_kind', 'data.item_number'}
+_NAMES = {'title': TITLE, 'window_title': TITLE, 'window_id': 'data.app', 'title_regex': TITLE}
+_PROJECT = {'name': str, 'color': str, 'archived': bool, 'over': list}
+_SLUG = re.compile(r'[A-Za-z0-9_-]+')
+_RESERVED = ('none', 'several')
+
+
+class Pattern(NamedTuple):
+    source: str | None
+    field: str | None  # None matches any attribute which is not in _EXPLICIT.
+    regex: re.Pattern[str]
+
+
+def _regexes(value: object) -> list[str]:
+    values = value if isinstance(value, list) else [value]
+    if not values or not all(isinstance(item, str) and item for item in values):
+        raise ValueError('expected a regular expression, or a list of them')
+    return values
+
+
+def validate_patterns(patterns: object) -> dict[str, list[str]]:
+    """Normalize a map of attributes, such as `branch` or `git.branch`, to regular expressions."""
+    if not isinstance(patterns, dict):
+        raise ValueError('expected regular expressions by attribute')
+    result = {}
+    for key, value in flatten(patterns).items():
+        try:
+            if not all(part.strip() for part in key.split('.')) or '.' in key and key.partition('.')[0] not in SOURCES:
+                raise ValueError('expected an attribute, or the name of a source and its attribute')
+            result[key] = _regexes(value)
+            for regex in result[key]:
+                re.compile(regex)
+        except (ValueError, re.error, OverflowError) as exc:
+            raise ValueError(f'{key}: {exc}') from None
+    return result
+
+
+def compile_patterns(patterns: dict[str, list[str]]) -> Iterator[Pattern]:
+    for key, regexes in patterns.items():
+        source, dot, name = key.partition('.')
+        if not dot:
+            source, name = '', key
+        field = None if key == 'match' else _NAMES.get(name) or (name if name in SELECTORS else f'data.{name}')
+        for regex in regexes:
+            yield Pattern(source or None, field, re.compile(regex, re.IGNORECASE))
+
+
+class Matches(NamedTuple):
+    """Which records match an entry, apart from those which only match free text."""
+    strong: frozenset[str]
+    weak: frozenset[str]
+
+    @property
+    def best(self) -> frozenset[str]:
+        return self.strong or self.weak
+
+
+class Patterns:
+    """Find which records match any attribute of an entry."""
+
+    def __init__(self, records: Iterable[dict]):
+        self._generic: list[tuple[Pattern, str]] = []
+        self._fields: dict[str, list[tuple[Pattern, str]]] = defaultdict(list)
+        self._cache: dict[tuple[str, str, str], frozenset[str]] = {}
+        for record in records:
+            for pattern in compile_patterns(record['patterns']):
+                target = self._generic if pattern.field is None else self._fields[pattern.field]
+                target.append((pattern, record['id']))
+
+    def _applicable(self, source: str, field: str) -> Iterator[tuple[Pattern, str]]:
+        for item in self._fields.get(field, ()):
+            if item[0].source in (None, source):
+                yield item
+        if field not in _EXPLICIT:
+            yield from self._generic
+
+    def __call__(self, source: str, attributes: Iterable[tuple[str, str]]) -> Matches:
+        strong: set[str] = set()
+        weak: set[str] = set()
+        for field, value in attributes:
+            key = source, field, value
+            if (found := self._cache.get(key)) is None:
+                found = self._cache[key] = frozenset(
+                    owner for pattern, owner in self._applicable(source, field) if pattern.regex.search(value))
+            (weak if field in FREE_TEXT else strong).update(found)
+        return Matches(frozenset(strong), frozenset(weak))
+
+    def fragments(self, source: str, field: str, value: str) -> Iterator[str]:
+        """Find the parts of a value which match."""
+        for pattern, _ in self._applicable(source, field):
+            yield from (match[0] for match in pattern.regex.finditer(value) if match[0])
+
+
+class Titles:
+    """Find the parts of window titles which may be shown."""
+
+    def __init__(self, config: dict, records: Iterable[dict]):
+        options = sources(config).get('activitywatch', {})
+        try:
+            shown = validate_patterns({key: options[key] for key in ('window_title', 'title_regex') if key in options})
+            apps = validate_patterns({key: options[key] for key in ('window_id',) if key in options})
+            self._apps = [pattern.regex for pattern in compile_patterns(apps)]
+        except ValueError as exc:
+            raise ValueError(f'[source.activitywatch]: {exc}') from None
+        self._patterns = Patterns([*records, {'id': '', 'patterns': shown}])
+        self._cache: dict[tuple[str, str], tuple[str, ...]] = {}
+
+    def __call__(self, app: str, title: str) -> tuple[str, ...]:
+        if (found := self._cache.get((app, title))) is None:
+            if any(regex.search(app) for regex in self._apps):
+                found = (title,)
+            else:
+                found = tuple(dict.fromkeys(self._patterns.fragments('activitywatch', TITLE, title)))
+            self._cache[app, title] = found
+        return found
+
+
+def parse_projects(config: dict) -> list[dict]:
+    tables = config.get('project', {})
+    if not isinstance(tables, dict):
+        raise ValueError('expected [project.NAME] sections')
+    result = []
+    names = set()
+    for slug, table in tables.items():
+        try:
+            if not _SLUG.fullmatch(slug) or slug in _RESERVED:
+                raise ValueError('expected letters, digits, dashes and underscores as the ID of a project')
+            result.append(_parse_project(slug, table))
+        except ValueError as exc:
+            raise ValueError(f'[project.{slug}]: {exc}') from None
+        name = result[-1]['name'].casefold()
+        if name in names:
+            raise ValueError(f'[project.{slug}]: another project has the same name')
+        names.add(name)
+    return result
+
+
+def _parse_project(slug: str, table: object) -> dict:
+    if not isinstance(table, dict):
+        raise ValueError('expected a table')
+    for key, expected in _PROJECT.items():
+        if key in table and type(table[key]) is not expected:
+            raise ValueError(f'invalid {key}')
+    name, color, over = table.get('name', slug).strip(), table.get('color'), table.get('over', [])
+    if not name or name in _RESERVED:
+        raise ValueError('invalid name')
+    if color is not None and not re.fullmatch(r'#[0-9a-fA-F]{6}', color):
+        raise ValueError('color must be a #RRGGBB color')
+    if not all(isinstance(other, str) for other in over):
+        raise ValueError('over must be a list of projects')
+    patterns = validate_patterns({key: value for key, value in table.items() if key not in _PROJECT})
+    return {'id': slug, 'name': name, 'color': color, 'archived': table.get('archived', False), 'over': over,
+            'patterns': patterns, 'config': table}

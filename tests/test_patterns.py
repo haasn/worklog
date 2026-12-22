@@ -1,0 +1,37 @@
+import tomllib
+import unittest
+
+from worklog.report.matching import entries
+from worklog.report.patterns import Patterns, parse_projects
+
+
+def match(config, source, project=None, **data):
+    event = {'v': 1, 'source': source, 'machine': 'git', 'id': '1', 'type': 'git', 'ts': '2026-01-01T10:00:00Z',
+             'data': data} | ({'project': project} if project else {})
+    entry, = entries([event])
+    return set(Patterns(parse_projects(tomllib.loads(config)))(source, entry.attributes + entry.hidden).best)
+
+
+class PatternsTest(unittest.TestCase):
+    def test_attributes(self):
+        for patterns, matches in (
+                ("match = 'ffmpeg'", True), ("match = '^dev'", False), ("match = ['x', '~/dev/ff']", True),
+                ("match = 'git|fish'", False), ("machine = 'git'", True), ("cwd = 'ffmpeg$'", True),
+                ("pi.cwd = 'ffmpeg'", True), ("fish.cwd = 'ffmpeg'", False), ("cwd = '(?-i:ffmpeg)'", False)):
+            with self.subTest(patterns=patterns):
+                self.assertEqual(match(f'[project.a]\n{patterns}', 'pi', cwd='/home/me/dev/FFmpeg'),
+                                 {'a'} if matches else set())
+        self.assertEqual(match("[project.a]\nfish.command = '^make .*ffmpeg'", 'fish', program='make', args='ffmpeg'), {'a'})
+        self.assertEqual(match("[project.a]\nactivitywatch.window_title = 'ffmpeg'", 'activitywatch', title='FFmpeg'), {'a'})
+
+    def test_free_text_only_matters_without_another_match(self):
+        config = "[project.a]\nmatch = 'ffmpeg'\n[project.b]\nmatch = 'worklog'"
+        self.assertEqual(match(config, 'pi', cwd='~/dev/worklog', text='like in ffmpeg'), {'b'})
+        self.assertEqual(match(config, 'pi', cwd='~', text='worklog: like in ffmpeg'), {'a', 'b'})
+
+    def test_invalid_projects(self):
+        for table, problem in (("branch = '['", r'\[project.a\]: branch: '), ("foo.bar = 'x'", 'name of a source'),
+                               ("over = 'b'", 'over'), ("match = 5", 'match'), ("color = 'red'", 'color'),
+                               ("name = 'none'", 'name')):
+            with self.subTest(table=table), self.assertRaisesRegex(ValueError, problem):
+                parse_projects(tomllib.loads(f'[project.a]\n{table}'))

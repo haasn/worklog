@@ -123,11 +123,11 @@ class CliTest(unittest.TestCase):
         with db:
             db.execute('CREATE TABLE command_invocations (id INTEGER PRIMARY KEY, '
                        'command_name TEXT, user_query TEXT, last_invoked INTEGER)')
-            db.execute("INSERT INTO command_invocations VALUES (1, 'private action', 'private input', 100)")
+            db.execute("INSERT INTO command_invocations VALUES (1, ':write', 'private input', 100)")
         self.assertEqual(self.cli('import', 'zed')[0]['new'], 1)
         self.assertEqual(self.cli('import', 'zed')[0]['new'], 0)
         with db:
-            db.execute("INSERT INTO command_invocations VALUES (2, 'private action', 'private input', 99)")
+            db.execute("INSERT INTO command_invocations VALUES (2, ':write', 'private input', 99)")
         self.assertEqual(self.cli('import', 'zed')[0]['new'], 1)
         (self.root / 'state/zed.json').unlink()
         self.assertEqual(self.cli('import', 'zed')[0]['duplicate'], 2)
@@ -135,7 +135,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual([(e['type'], e['ts']) for e in stored],
                          [('editor.command', '1970-01-01T00:01:39.000000Z'),
                           ('editor.command', '1970-01-01T00:01:40.000000Z')])
-        self.assertNotIn('private', json.dumps(stored))
+        self.assertEqual([e['data'] for e in stored], [{'command': ':write'}] * 2)
 
     def test_enable_activitywatch(self):
         self.cli('config', 'activitywatch', 'path=unexpected-path', status=1)
@@ -146,10 +146,10 @@ class CliTest(unittest.TestCase):
         self.env['HOME'] = str(self.base)
         log = self.base / 'dev/project/.git/logs/HEAD'
         log.parent.mkdir(parents=True)
-        log.write_text(f'{"0" * 40} {"1" * 40} A <a@example.org> 100 +0000\tcommit: example\n')
+        log.write_text(f'{"0" * 40} {"1" * 40} A <a@example.org> 100 +0000\tcheckout: moving from main to example\n')
         self.assertEqual(self.cli('import', 'git')[0]['new'], 1)
         event, = self.cli('events', '--source', 'git')
-        self.assertEqual((event['project'], event['type']), ('project', 'git.commit'))
+        self.assertEqual((event['project'], event['type']), ('project', 'git.checkout'))
 
     def test_event_selectors(self):
         path = self.root / 'activity/desktop/2026-03-01'

@@ -2,8 +2,9 @@
 
 import os
 import re
+import subprocess
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -57,6 +58,93 @@ def action(message: bytes) -> str:
     return match[1].decode() if match else 'update'
 
 
+FROM = re.compile(rb'checkout: moving from (\S+) to ')
+RETURNING = re.compile(rb'\((?:finish|abort)\): returning to refs/heads/(\S+)$')
+DETACHED = re.compile(rb'[0-9a-f]{40}|[0-9a-f]{64}')
+
+
+def current_branch(git: Path) -> tuple[bytes | None, bool]:
+    """Return the branch of a worktree and whether it is being rebased."""
+    prefix = b'refs/heads/'
+    for name in ('rebase-merge/head-name', 'rebase-apply/head-name'):
+        try:
+            head = (git / name).read_bytes().strip()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        return head.removeprefix(prefix) if head.startswith(prefix) else None, True
+    try:
+        head = (git / 'HEAD').read_bytes().strip()
+    except FileNotFoundError:
+        return None, False
+    prefix = b'ref: ' + prefix
+    return head.removeprefix(prefix) if head.startswith(prefix) else None, False
+
+
+def branches(messages: list[bytes], branch: bytes | None, rebasing: bool) -> list[str | None]:
+    """Find the branch of each reflog entry from the current one.
+
+    A checkout only reliably names the branch it left; its target can also be
+    a tag or commit. So go backwards. A rebase detaches HEAD but belongs to the
+    branch it returns to.
+    """
+    result = []
+    for message in reversed(messages):
+        if match := RETURNING.search(message):
+            branch, rebasing = match[1], True
+        result.append(branch.decode('utf-8', 'replace') if branch else None)
+        if b'(start): ' in message:
+            rebasing = False
+        elif not rebasing and (match := FROM.match(message)):
+            branch = None if DETACHED.fullmatch(match[1]) else match[1]
+    return result[::-1]
+
+
+# These create a commit, rather than move to one.
+COMMITS = {'git.commit', 'git.amend', 'git.cherry-pick', 'git.revert', 'git.am', 'git.merge', 'git.rebase.step'}
+COMPONENT = re.compile(r'(?:(?:fixup|squash|amend)! )*([^:]{1,60}): ')
+TRAILERS = {'sponsored-by', 'fixes', 'closes', 'see-also'}
+MAX_FILES = 64
+FORMAT = '%x01%H%x02%s%x02%(trailers:only,unfold)'
+
+
+def run_git(git: Path, *args: str, stdin: Iterable[str]) -> str:
+    # Ignore any repository chosen by the caller, as in a hook.
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    # Do not download objects missing from a partial clone.
+    result = subprocess.run(['git', f'--git-dir={git}', *args], input='\n'.join([*stdin, '']).encode(),
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            env=env | {'GIT_NO_LAZY_FETCH': '1'})
+    if result.returncode:
+        raise ValueError(f'git {args[0]} failed in {git}')
+    return result.stdout.decode('utf-8', 'replace')
+
+
+def describe(git: Path, commits: Iterable[str]) -> dict[str, dict[str, object]]:
+    """Read the subject, trailers and changed files of commits which still exist."""
+    checked = run_git(git, 'cat-file', '--batch-check', stdin=dict.fromkeys(commits))
+    present = [line.split()[0] for line in checked.splitlines() if line.split()[1] == 'commit']
+    if not present:
+        return {}
+    log = run_git(git, 'log', '--no-walk=unsorted', '--stdin', '-z', '--name-only', '--no-renames', '--diff-merges=off',
+                  '--no-show-signature', '--no-notes', '--no-color', '--encoding=UTF-8', f'--format={FORMAT}',
+                  stdin=present)
+    result = {}
+    for record in re.split(r'\x01(?=[0-9a-f]{40,64}\x02)', log)[1:]:
+        commit, subject, rest = record.split('\x02', 2)
+        trailers, _, files = rest.partition('\0')
+        details: dict[str, object] = {'subject': subject} if subject else {}
+        if match := COMPONENT.match(subject):
+            details['component'] = [part.strip() for part in match[1].split(',') if part.strip()]
+        for line in trailers.splitlines():
+            key, _, value = line.partition(':')
+            if key.lower() in TRAILERS and value.strip():
+                details.setdefault(key.lower(), []).append(value.strip())
+        if names := [name for name in files.removeprefix('\n').split('\0') if name]:
+            details['files'] = names[:MAX_FILES]
+        result[commit] = details
+    return result
+
+
 def mine(author: bytes, identities: frozenset[str] | None) -> bool:
     if identities is None:
         return True
@@ -77,10 +165,13 @@ def changes(path: Path, machine: str, project: str, key: str, position: dict | N
     if offset == len(snapshot):
         return
 
+    git = path.parent.parent
+    messages = [line.rstrip(b'\n').partition(b'\t')[2] for line in BytesIO(snapshot)]
+    labels = branches(messages, *current_branch(git))
     # Rebuild occurrence numbers for identical transitions in the same second.
     counts = Counter()
     stream = BytesIO(snapshot)
-    for line in stream:
+    for line, branch in zip(stream, labels):
         if not line.endswith(b'\n'):
             break
         header, _, message = line[:-1].partition(b'\t')
@@ -97,17 +188,22 @@ def changes(path: Path, machine: str, project: str, key: str, position: dict | N
         position = {'offset': stream.tell(), 'digest': digest.hexdigest()}
         # Converted or copied repositories can carry other people's history.
         if not mine(author, identities):
-            yield None, position
+            yield None, position, None
             continue
         ts = datetime.fromtimestamp(int(seconds), UTC)
         event = Event(v=1, machine=machine, source='git', type=f'git.{kind}',
                       id=f'{machine}:{key}:{identity}:{counts[identity]}',
                       ts=ts.isoformat(), project=project)
-        yield event, position
+        if branch:
+            event['branch'] = branch
+        if git.parent.name == 'worktrees':
+            event['data'] = {'worktree': git.name}
+        yield event, position, new.decode() if event['type'] in COMMITS else None
 
 
 @dataclass
 class Git:
+    revision = 3
     path: str | None = None
     # Reflog identities to keep, as `Name <email>` or a bare email; None keeps all.
     identities: list[str] | None = None
@@ -126,7 +222,12 @@ class Git:
         pending = False
         for project, path in reflogs(root):
             key = sha256(os.fsencode(path)).hexdigest()
-            for event, position in changes(path, machine, project, key, positions.get(key), identities):
+            found = list(changes(path, machine, project, key, positions.get(key), identities))
+            commits = [commit for _, _, commit in found if commit is not None]
+            details = describe(path.parent.parent, commits) if commits else {}
+            for event, position, commit in found:
+                if commit in details:
+                    event['data'] = event.get('data', {}) | details[commit]
                 if event is not None:
                     events.append(event)
                 positions[key] = position

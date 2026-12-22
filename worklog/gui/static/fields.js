@@ -1,0 +1,54 @@
+import {api} from './api.js';
+import {palette} from './colors.js';
+import {openPicker} from './picker.js';
+
+const names = {
+  match: 'Anything', project: 'Detected project', source: 'Source', machine: 'Machine', type: 'Event type', branch: 'Branch',
+  repository: 'Repository', 'data.cwd': 'Directory', 'data.directory': 'Directory (other)', 'data.app': 'App',
+  'data.program': 'Program', 'data.args': 'Arguments', 'data.command': 'Command', 'data.file': 'File', 'data.files': 'Changed file',
+  'data.text': 'Prompt', 'data.subject': 'Commit subject', 'data.component': 'Component', 'data.sponsored-by': 'Sponsor', 'data.fixes': 'Fixes',
+  'data.closes': 'Closes', 'data.see-also': 'See also', 'data.worktree': 'Worktree', 'data.item_title': 'Issue or pull request title',
+  'data.title_matches': 'Window title', 'data.category': 'App category',
+  'data.item_kind': 'Issue or pull request', 'data.item_number': 'Issue or pull request number',
+};
+// The same as `repository`, and its ID.
+export const hidden = ['data.repository', 'data.repository_id'];
+const order = Object.keys(names);
+export const rank = field => order.includes(field) ? order.indexOf(field) : order.length;
+
+export const fieldName = field => names[field] ?? (field === 'data.repository' ? names.repository : field);
+
+const sources = {activitywatch: 'ActivityWatch', claude: 'Claude', fish: 'Fish', forgejo: 'Forgejo', git: 'Git', github: 'GitHub', gitlab: 'GitLab', pi: 'Pi', zed: 'Zed'};
+export const sourceName = name => sources[name] ?? name;
+
+/** Name the attribute of a pattern, which can be limited to a source and leaves out `data.`. */
+export function patternName(key) {
+  const [attribute, source] = key.split(/\.(.*)/s, 2).reverse();
+  const aliases = {window_title: 'data.title_matches', window_id: 'data.app', title: 'data.title_matches'};
+  const field = aliases[attribute] ?? attribute;
+  const name = names[field] ?? names[`data.${field}`] ?? attribute;
+  return source ? `${sourceName(source)} ${name.toLowerCase()}` : name;
+}
+
+export function nextColor(records) {
+  const used = color => records.filter(row => row.color === color).length;
+  return palette.reduce((best, color) => used(color) < used(best) ? color : best);
+}
+
+/** Choose an attribute, then one of its values. */
+export function pickAttribute(anchor, {extra = [], exclude = [], projects = '', custom = false, placeholder = 'Attribute…', onpick}) {
+  const loading = api('/api/fields');
+  const pickValue = ({field}) => openPicker(anchor, {
+    label: fieldName(field), placeholder: `${fieldName(field)}…`,
+    items: async search => (await api(`/api/values?${new URLSearchParams({field, search, projects})}`)).values
+      .map(({value, count}) => ({label: value, detail: count.toLocaleString(), pick: () => onpick(field, value)})),
+    create: text => custom || text.includes('*') ? {label: `Use “${text}”`, pick: () => onpick(field, text)} : null,
+  });
+  openPicker(anchor, {
+    label: 'Attribute', placeholder,
+    items: async search => [...extra, ...(await loading).fields.filter(({field}) => !hidden.includes(field) && !exclude.includes(field))
+      .sort((a, b) => rank(a.field) - rank(b.field))
+      .map(item => ({label: fieldName(item.field), detail: `${item.distinct.toLocaleString()} values`, pick: () => pickValue(item)}))]
+      .filter(item => item.label.toLowerCase().includes(search.toLowerCase())),
+  });
+}

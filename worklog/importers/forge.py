@@ -32,13 +32,15 @@ class ForgeHTTPError(RuntimeError):
         self.status = status
 
 
-def reference(repository, kind=None, number=None):
+def reference(repository, kind=None, number=None, title=None):
     data = {}
     if isinstance(repository, str) and re.fullmatch(r'[\w.-]+(?:/[\w.-]+)+', repository):
         data['repository'] = repository
     if kind and type(number) is int and number > 0:
         data['item_kind'] = kind
         data['item_number'] = number
+        if isinstance(title, str) and title.strip():
+            data['item_title'] = title.strip()
     return data
 
 
@@ -60,6 +62,7 @@ def timestamp(row, field):
 
 
 class PublicForge:
+    revision = 2
     source: str
     domain: str
     api_path: str
@@ -185,6 +188,10 @@ class PublicForge:
             event['data'] = {'repository_id': repository_id}
         return event
 
+    def pushed_ref(self, row):
+        """Return the full name of the ref changed by a push."""
+        return None
+
     def details(self, row, kind, repository_id, url, auth):
         return {}
 
@@ -226,6 +233,9 @@ class PublicForge:
                     details = self.details(row, kind, repository_id, url, auth)
                     if details:
                         event.setdefault('data', {}).update(details)
+                    ref = self.pushed_ref(row) if kind == 'git.push' else None
+                    if isinstance(ref, str) and ref.startswith('refs/heads/') and ref != 'refs/heads/':
+                        event['branch'] = ref.removeprefix('refs/heads/')
                     events.append(event)
             if events:
                 # Offset pages can shift as new events arrive. Retry from the old boundary.

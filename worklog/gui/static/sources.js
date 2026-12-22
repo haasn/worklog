@@ -1,0 +1,81 @@
+import {el} from './dom.js';
+import {sourceName} from './fields.js';
+import {edit, state} from './state.js';
+
+const path = {key: 'path', label: 'Path', placeholder: 'Default location'};
+const account = [{key: 'username', label: 'Username'}, {key: 'instance', label: 'Instance', placeholder: 'Default instance'}];
+const backfill = {key: 'backfill_days', label: 'First import, in days', type: 'number', min: 1, max: 36500, placeholder: '30'};
+const options = {
+  activitywatch: [
+    {key: 'port', label: 'Port', type: 'number', min: 1, max: 65535, placeholder: '5600'},
+    {key: 'window_title', label: 'Show these parts of window titles', lines: true, regex: true, hint: 'Regular expressions, one per line. Parts matched by a project are shown too.'},
+    {key: 'window_id', label: 'Show full titles of these apps', lines: true, regex: true, hint: 'Regular expressions, one per line.'},
+  ],
+  claude: [path], fish: [path], pi: [path], zed: [path],
+  git: [{...path, placeholder: '~/dev'}, {key: 'identities', label: 'Only updates by', lines: true, hint: 'Your email addresses, one per line. Leave empty for everyone.'}],
+  github: account, gitlab: [...account, backfill], forgejo: [...account, backfill],
+};
+const interval = {key: 'interval', label: 'At most every', placeholder: 'Every import, or for example 12h'};
+const list = value => value === undefined ? [] : [value].flat();
+
+function read({key, type, lines, regex}, text) {
+  if (lines) {
+    const values = text.split('\n').map(line => line.trim()).filter(Boolean);
+    return !values.length ? undefined : regex && values.length === 1 ? values[0] : values;
+  }
+  if (!text.trim()) return undefined;
+  return type === 'number' ? Number(text) : text.trim();
+}
+
+const summary = ({value, token}) => [value ? value.enabled === false ? 'Manual' : 'Automatic' : 'Not set up',
+  value?.username, value?.interval && `every ${value.interval}`, value && token && 'with token'].filter(Boolean).join(' · ');
+
+function editSource(source) {
+  const {name, table, value, token} = source;
+  const old = {...value};
+  if (name === 'activitywatch' && 'title_regex' in old) {
+    // The former name of the same option.
+    old.window_title = [...list(old.window_title), old.title_regex];
+    delete old.title_regex;
+  }
+  const enabled = el('input', {type: 'checkbox', checked: value ? value.enabled !== false : true});
+  const fields = [...options[name], interval].map(option => {
+    const text = list(old[option.key]).join('\n');
+    const input = option.lines ? el('textarea', {rows: Math.min(Math.max(list(old[option.key]).length, 2), 6), spellcheck: 'false'}, text)
+      : el('input', {type: option.type ?? 'text', min: option.min, max: option.max, placeholder: option.placeholder, value: text, spellcheck: 'false', autocomplete: 'off'});
+    return {option, input, node: el('label', {class: 'field'}, el('span', null, option.label), input, option.hint && el('small', null, option.hint))};
+  });
+  const problem = el('p', {class: 'problem', role: 'alert', hidden: true});
+  const submit = el('button', {class: 'primary'}, 'Save');
+  const form = el('form', {class: 'editor', onsubmit: async event => {
+    event.preventDefault();
+    const result = {...old, enabled: enabled.checked};
+    for (const {option, input} of fields) {
+      const entered = read(option, input.value);
+      if (entered === undefined) delete result[option.key];
+      else result[option.key] = entered;
+    }
+    submit.disabled = true;
+    try {
+      await edit(`Saved ${sourceName(name)}`, ['config', {changes: [{table, value: result, expected: value}]}]);
+      dialog.close();
+    } catch (error) {
+      problem.textContent = error.message;
+      problem.hidden = false;
+    } finally {
+      submit.disabled = false;
+    }
+  }},
+  el('label', {class: 'check'}, enabled, 'Import automatically'), fields.map(({node}) => node),
+  token !== undefined && el('p', {class: 'hint'}, token === null ? 'The file with your tokens is invalid.' : token ? 'An API token is saved. ' : 'Without an API token, only public activity is imported. ',
+    token !== null && ['Set one with ', el('code', null, `worklog auth ${name}`), '.']),
+  problem, el('div', {class: 'editor-actions'}, el('span', {class: 'spacer'}), el('button', {type: 'button', onclick: () => dialog.close()}, 'Cancel'), submit));
+  const dialog = el('dialog', {'aria-label': sourceName(name), onclose: () => dialog.remove()}, el('h2', null, sourceName(name)), form);
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+export const sourceList = () => el('ul', {class: 'card label-list'}, state.report.config.sources.map(source =>
+  el('li', {class: !source.value && 'archived', onclick: event => { if (!event.target.closest('button')) editSource(source); }},
+    el('button', {type: 'button', class: 'label-name', 'data-focus': `source-${source.name}`, onclick: () => editSource(source)}, sourceName(source.name)),
+    el('span', {class: 'muted'}, summary(source)))));

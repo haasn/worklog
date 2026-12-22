@@ -5,18 +5,17 @@ import json
 import os
 import re
 import tempfile
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import uuid4
 
 from ..journal import sync_dir
-from .projects import SELECTORS
+from .patterns import validate_patterns
 
 _FIELDS = {
-    'projects': {'name'},
-    'tasks': {'name', 'color', 'archived', 'project'},
-    'rules': {'task_id', 'match', 'after', 'before'},
-    'decisions': {'start', 'end', 'refs', 'action', 'task_id', 'new_start', 'new_end'},
+    'tasks': {'name', 'color', 'archived', 'projects', 'patterns'},
+    'sessions': {'start', 'end', 'cover_start', 'cover_end', 'task_id', 'excluded'},
+    'entries': {'ref', 'project_id'},
 }
 _METADATA = {'v', 'id', 'revision', 'deleted'}
 _ID = re.compile(r'[0-9a-f]{32}')
@@ -38,82 +37,55 @@ def _timestamp(value: object) -> str:
     return datetime.fromisoformat(value).isoformat(timespec='microseconds').removesuffix('+00:00') + 'Z'
 
 
-def _project_id(name: str) -> str:
-    # The same exact name on different machines must sync to the same file.
-    return uuid5(NAMESPACE_URL, f'worklog:reporting:project:{name}').hex
+def _validate_display(record: dict) -> None:
+    color = record.setdefault('color', None)
+    if color is not None and (not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color)):
+        raise ValueError('color must be a #RRGGBB color or null')
+    if type(record.setdefault('archived', False)) is not bool:
+        raise ValueError('archived must be boolean')
 
 
-def _validate_project(record: dict) -> None:
-    name = record.get('name')
-    if not _text(name):
-        raise ValueError('expected a project name')
-    if 'id' in record and record['id'] != _project_id(name):
-        raise ValueError('project name cannot change')
+def _validate_ids(record: dict, key: str) -> None:
+    ids = record.setdefault(key, [])
+    if not isinstance(ids, list) or not all(map(_text, ids)):
+        raise ValueError(f'{key} must be a list of project IDs')
+    record[key] = list(dict.fromkeys(ids))
 
 
 def _validate_task(record: dict) -> None:
     if not _text(record.get('name')):
         raise ValueError('expected a task name')
-    project = record.get('project')
-    if project is not None and not _text(project):
-        raise ValueError('task project must be a nonempty string or null')
-    color = record.setdefault('color', None)
-    if color is not None and (not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color)):
-        raise ValueError('task color must be a #RRGGBB color or null')
-    if type(record.setdefault('archived', False)) is not bool:
-        raise ValueError('archived must be boolean')
+    _validate_display(record)
+    record['patterns'] = validate_patterns(record.get('patterns', {}))
+    _validate_ids(record, 'projects')
 
 
-def _selector(key: object) -> bool:
-    if not isinstance(key, str):
-        return False
-    return key in SELECTORS or (key.startswith('data.') and all(map(_text, key.split('.')[1:])))
+def _validate_session(record: dict) -> None:
+    for key in ('start', 'end'):
+        record[key] = _timestamp(record.get(key))
+        if f'cover_{key}' in record:
+            record[f'cover_{key}'] = _timestamp(record[f'cover_{key}'])
+    if (not record['start'] < record['end']
+            or record.get('cover_start', record['start']) > record.get('cover_end', record['end'])):
+        raise ValueError('session end must follow its start')
+    if record.get('task_id') is not None and not _id(record['task_id']):
+        raise ValueError('expected a task ID or null for the session')
+    if type(record.setdefault('excluded', False)) is not bool:
+        raise ValueError('excluded must be boolean')
 
 
-def _validate_rule(record: dict) -> None:
-    if not _id(record.get('task_id')):
-        raise ValueError('expected a task ID for the rule')
-    match = record.get('match')
-    if (not isinstance(match, dict) or not match
-            or not all(_selector(key) and _text(value) for key, value in match.items())):
-        raise ValueError('expected nonempty selector globs in rule match')
-    for key in ('after', 'before'):
-        if key in record:
-            value = record[key]
-            if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
-                raise ValueError(f'{key} must be a local date in YYYY-MM-DD format')
-    if 'after' in record and 'before' in record and record['after'] >= record['before']:
-        raise ValueError('rule before date must follow after date')
-    record['match'] = dict(match)
-
-
-def _validate_decision(record: dict) -> None:
-    action = record.get('action')
-    if action not in ('assign', 'exclude', 'split', 'adjust', 'merge'):
-        raise ValueError('invalid decision action')
-    refs = record.get('refs')
-    if (not isinstance(refs, list) or not refs or not all(
-            isinstance(ref, list) and len(ref) == 2 and all(map(_text, ref)) for ref in refs)):
-        raise ValueError('expected nonempty [source, id] references')
-    if (action == 'assign' or 'task_id' in record) and not _id(record.get('task_id')):
-        raise ValueError('expected a task ID for the decision')
-    if action == 'exclude' and 'task_id' in record:
-        raise ValueError('exclude cannot specify a task ID')
-    if (action == 'adjust') != bool({'new_start', 'new_end'} & record.keys()):
-        raise ValueError('new_start and new_end are only for adjust; supply at least one for adjust')
-    for key in ('start', 'end', 'new_start', 'new_end'):
-        if key in ('start', 'end') or key in record:
-            record[key] = _timestamp(record.get(key))
-    if (record['end'] < record['start']
-            or record.get('new_end', record['end']) < record.get('new_start', record['start'])):
-        raise ValueError('decision end cannot precede start')
-    record['refs'] = [list(ref) for ref in refs]
+def _validate_entry(record: dict) -> None:
+    ref = record.get('ref')
+    if not isinstance(ref, list) or len(ref) != 2 or not all(map(_text, ref)):
+        raise ValueError('expected a [source, id] reference')
+    if 'project_id' not in record or record['project_id'] is not None and not _text(record['project_id']):
+        raise ValueError('expected a project ID or null for the entry')
 
 
 def validate_record(kind: str, record: dict) -> dict:
     """Validate and normalize a record without reading or writing storage."""
     if not isinstance(kind, str) or kind not in _FIELDS:
-        raise ValueError('expected projects, tasks, rules or decisions')
+        raise ValueError('expected tasks, sessions or entries')
     if not isinstance(record, dict) or record.keys() - (_FIELDS[kind] | _METADATA):
         raise ValueError(f'invalid fields for {kind} record')
     result = {'v': 1, **record}
@@ -127,8 +99,7 @@ def validate_record(kind: str, record: dict) -> dict:
         raise ValueError('deleted must be boolean')
     if {'id', 'revision', 'deleted'} <= result.keys() <= _METADATA:
         return result  # A delete or restore can keep the currently stored fields.
-    validators = {'projects': _validate_project, 'tasks': _validate_task,
-                  'rules': _validate_rule, 'decisions': _validate_decision}
+    validators = {'tasks': _validate_task, 'sessions': _validate_session, 'entries': _validate_entry}
     validators[kind](result)
     return result
 
@@ -169,7 +140,7 @@ def load_records(root: Path, *, include_deleted: bool = False) -> dict[str, list
 def save_record(root: Path, kind: str, record: dict, *, new_id: str | None = None) -> dict:
     record = validate_record(kind, record)
     editing = 'id' in record
-    if new_id is not None and (editing or kind == 'projects' or not _id(new_id)):
+    if new_id is not None and (editing or not _id(new_id)):
         raise ValueError('expected a new record ID on creation')
     if editing != ('revision' in record):
         raise ValueError('editing requires a record ID and its current revision')
@@ -197,11 +168,6 @@ def save_record(root: Path, kind: str, record: dict, *, new_id: str | None = Non
                 raise ValueError('reporting record has changed; reload before saving')
             if record.keys() <= _METADATA:
                 record = previous | record
-        elif kind == 'projects':
-            record['id'] = _project_id(record['name'])
-            path = directory / f'{record["id"]}.json'
-            if path.exists() and not _read_record(path, kind).get('deleted'):
-                raise ValueError('project is already in the sidebar')
         else:
             while True:
                 record['id'] = new_id or uuid4().hex

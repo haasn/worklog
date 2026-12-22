@@ -2,10 +2,23 @@
 
 import re
 import tomllib
+from datetime import timedelta
 from pathlib import Path
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
-from ..config import _edit_config, _read_config, _update_table, config_path
+from ..config import SOURCES, Table, _read_config, check_source, config_path, edit_tables, source_table, sources
+from ..credentials import AUTH_SOURCES, tokens_for
+from .patterns import parse_projects
+
+
+def duration(value: str) -> timedelta:
+    match = re.fullmatch(r'([0-9]+)([smhd])', value)
+    if not match:
+        raise ValueError(f'invalid report duration: {value!r}')
+    try:
+        return timedelta(seconds=int(match[1]) * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[match[2]])
+    except OverflowError:
+        raise ValueError(f'report duration is too large: {value!r}') from None
 
 
 def _timezone(value: object) -> str:
@@ -48,21 +61,48 @@ def validate_policy(policy: dict) -> dict:
     return result
 
 
+def load_config() -> dict:
+    return tomllib.loads(_read_config(config_path()))
+
+
 def load_policy() -> dict:
-    return validate_policy(tomllib.loads(_read_config(config_path())).get('report', {}))
+    return validate_policy(load_config().get('report', {}))
 
 
-def save_policy(policy: dict, expected: dict) -> dict:
-    policy = validate_policy(policy)
-    expected = validate_policy(expected)
+def describe(config: dict) -> dict:
+    """Return the raw tables of the config, along with where to save them."""
+    profiles = sources(config)
+    rows = []
+    for name in sorted(SOURCES):
+        row = {'name': name, 'table': source_table(config, name), 'value': profiles.get(name)}
+        if name in AUTH_SOURCES:
+            try:
+                row['token'] = bool(tokens_for(name)) or 'token_files' in profiles.get(name, {})
+            except ValueError:
+                row['token'] = None
+        rows.append(row)
+    return {'report': config.get('report'), 'sources': rows}
 
-    def update(text: str) -> str:
-        config = tomllib.loads(text)
-        if validate_policy(config.get('report', {})) != expected:
-            raise ValueError('report policy has changed; reload settings before saving')
-        if 'report' not in config:
-            text += ('\n\n' if text else '') + '[report]\n'
-        return _update_table(text, ('report',), config, config.setdefault('report', {}), policy)
 
-    _edit_config(update)
-    return policy
+def check_table(config: dict, table: Table) -> None:
+    """Validate one table of an edited config."""
+    if table == ('report',):
+        policy = validate_policy(config.get('report', {}))
+        duration(policy['inactivity_grace'])
+        duration(policy['rounding'])
+    elif len(table) == 2 and table[0] in ('source', 'importers'):
+        if table[1] in (profiles := sources(config)):
+            check_source(table[1], profiles[table[1]])
+    elif len(table) == 2 and table[0] == 'project':
+        parse_projects(config)
+    else:
+        raise ValueError('expected the report, a source or a project')
+
+
+def save_tables(changes: list[tuple[Table, dict | None, dict | None]]) -> None:
+    """Replace tables, given their new and current content, or None for no table."""
+    def validate(config: dict) -> None:
+        for table, _, _ in changes:
+            check_table(config, table)
+
+    edit_tables(changes, validate)

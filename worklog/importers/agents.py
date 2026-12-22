@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import BinaryIO
 
 from ..model import Event
+from .text import redact
 
 
 def timestamp(ms: int) -> str:
@@ -14,11 +15,11 @@ def timestamp(ms: int) -> str:
 
 
 def observation(machine: str, source: str, key: str, ts: str, cwd: str | None,
-                command: bool) -> Event:
+                command: bool, text: str = '') -> Event:
     event = Event(v=1, machine=machine, source=source, id=f'{machine}:{key}', ts=ts,
                   type='agent.command' if command else 'agent.prompt')
-    if cwd:
-        event['data'] = {'cwd': cwd}
+    if data := {key: value for key, value in (('cwd', cwd), ('text', redact(text.strip()))) if value}:
+        event['data'] = data
     return event
 
 
