@@ -1,19 +1,17 @@
 """Summarize already consolidated sessions, without changing their accounting."""
 
-import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from fnmatch import fnmatchcase
 from fractions import Fraction
 from zoneinfo import ZoneInfo
 
 from ..model import Event
+from .periods import _CALENDAR, _calendar_slices, _midnight, _next_date, _parse_date
 from .projects import SELECTORS, scalar_values, selector_path, selector_value
 
-_CALENDAR = {'year': 4, 'month': 7, 'day': 10}
 _RAW = set(SELECTORS) - {'type'}
-_DAY = timedelta(days=1)
 _TICK = timedelta(microseconds=1)
 
 
@@ -25,20 +23,6 @@ class _Query:
     groups: tuple[str, ...]
     task_id: str | None
     filters: tuple[tuple[tuple[str, ...], str], ...]
-
-
-def _next_date(day: date, dimension: str) -> date:
-    if dimension == 'year':
-        return date(day.year + 1, 1, 1)
-    if dimension == 'month':
-        return date(day.year + (day.month == 12), day.month % 12 + 1, 1)
-    return day + _DAY
-
-
-def _parse_date(value: str, prefix: bool = False) -> date:
-    if not re.fullmatch(r'[0-9]{4}(?:-[0-9]{2}){0,2}', value) or (not prefix and len(value) != 10):
-        raise ValueError(f'invalid report date: {value!r}')
-    return date.fromisoformat(value + '-01' * (2 - value.count('-')))
 
 
 def _parse_query(query: Mapping[str, str], policy: dict) -> _Query:
@@ -65,22 +49,6 @@ def _parse_query(query: Mapping[str, str], policy: dict) -> _Query:
         else:
             raise ValueError(f'unknown report filter: {key!r}')
     return _Query(ZoneInfo(policy['timezone']), start, end, groups, query.get('task'), tuple(filters))
-
-
-def _midnight(day: date, zone: ZoneInfo) -> datetime:
-    local = datetime.combine(day, time.min, zone)
-    first = local.astimezone(UTC)
-    other = local.replace(fold=1).astimezone(UTC)
-    if first <= other:
-        return first
-    # A missing midnight brackets the forward transition, which can straddle midnight.
-    while first - other > _TICK:
-        middle = other + (first - other) // 2
-        if middle.astimezone(zone).date() < day:
-            other = middle
-        else:
-            first = middle
-    return first
 
 
 def _evidence(session: dict) -> Iterator[tuple[Event, str | None]]:
@@ -119,21 +87,6 @@ def filtered_sessions(result: dict, policy: dict, query: Mapping[str, str]) -> l
     Keep result order, all statuses and in-period zero-length points.
     """
     return [session for session, _, _, _ in _matching_sessions(result, _parse_query(query, policy))]
-
-
-def _calendar_slices(start: datetime, end: datetime, zone: ZoneInfo,
-                     dimension: str | None) -> Iterator[tuple[str, timedelta]]:
-    if dimension is None:
-        yield '', end - start
-        return
-    day = start.astimezone(zone).date()
-    while start < end:
-        following = _next_date(day, dimension)
-        boundary = min(end, _midnight(following, zone))
-        if boundary > start:
-            yield day.isoformat(), boundary - start
-            start = boundary
-        day = following
 
 
 def _raw_label(session: dict, path: tuple[str, ...]) -> str | None:
