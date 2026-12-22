@@ -97,8 +97,8 @@ class CliTest(unittest.TestCase):
         self.assertEqual(len(self.cli('events')), 2)
 
     def test_failure_isolation(self):
-        self.config.write_text('[importers.activitywatch]\n' + self.config.read_text())
+        self.config.write_text(f'[importers.fish]\npath = "{self.base}/missing"\n' + self.config.read_text())
         self.assertEqual({s['name'] for s in self.cli('sources') if s['enabled']},
-                         {'activitywatch', 'claude'})
+                         {'fish', 'claude'})
         self.assertEqual(self.cli('import', status=1)[0]['new'], 1)
-        self.assertEqual(self.cli('status')[0]['error'], 'NotImplementedError')
+        self.assertEqual(self.cli('status')[0]['error'], 'FileNotFoundError')
