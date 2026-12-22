@@ -19,6 +19,7 @@
   --several: #8b959e;
   --unclaimed: #cfdade;
   --stripe: #b9c8cd;
+  --grid: #e1ecee;
   /* Shades of the colors offered for projects and tasks. */
   --shade-1: #257de0;
   --shade-2: #f47230;
@@ -53,6 +54,7 @@
     --several: #6f7f89;
     --unclaimed: #2b3f4b;
     --stripe: #35505f;
+    --grid: #15242d;
     --shade-1: #3987e5;
     --shade-2: #d95926;
     --shade-3: #199e70;
@@ -161,6 +163,21 @@ td, th { padding: .4rem .75rem; }
 .number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bar-cell { width: 34%; }
 .bar { display: block; height: 10px; min-width: 2px; border-radius: 0 4px 4px 0; }
+
+.chart { margin: 0; padding: 14px 16px 6px; }
+.chart figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--text-2); }
+.swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; }
+.plot-area { position: relative; margin-top: 8px; }
+.plot { min-height: 240px; overflow: hidden; }
+.plot svg { display: block; }
+.plot .grid { stroke: var(--grid); }
+.plot .axis { stroke: var(--border-strong); }
+.axis-label { fill: var(--text-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.hit { fill: transparent; cursor: pointer; }
+.hit:hover, .hit:focus-visible { fill: color-mix(in srgb, var(--primary) 9%, transparent); }
+.tip { position: absolute; top: 20px; z-index: 1; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); box-shadow: var(--shadow); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.tip-total { margin-top: 4px; padding: 4px 0 0 16px; border-top: 1px solid var(--border); }
 
 .day { overflow: clip; }
 .day-header { display: flex; align-items: center; gap: .5rem; padding: .5rem 1rem 0; }

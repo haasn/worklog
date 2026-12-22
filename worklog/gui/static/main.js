@@ -1,4 +1,5 @@
 import {downloadSummary} from './api.js';
+import {chart} from './chart.js';
 import {shade} from './colors.js';
 import {el} from './dom.js';
 import {fieldName, pickAttribute} from './fields.js';
@@ -123,7 +124,7 @@ function reportPage() {
   const outside = query().get('project') === 'none';
   const visible = outside || sessions.some(item => item.status !== 'unclaimed');
   return [toolbar(el('button', {type: 'button', class: 'quiet', onclick: () => downloadSummary(summary)}, 'Download JSON')), totals(),
-    outside && suggestionPanel(), visible && summary.rows.length > 0 && breakdown(),
+    outside && suggestionPanel(), visible && chart(), visible && summary.rows.length > 0 && breakdown(),
     visible ? sessionDays() : el('p', {class: 'card empty'}, 'Nothing here. Try another period or remove a filter.')];
 }
 
