@@ -58,6 +58,7 @@ def parse_args(argv):
     poll = commands.add_parser('import', help='poll one or all enabled sources')
     poll.add_argument('source', nargs='?', choices=sorted(SOURCES))
     poll.add_argument('--dry-run', action='store_true', help='preview counts without writing')
+    poll.add_argument('--rescan', action='store_true', help='replay retained history for the named source')
     show = commands.add_parser('events', help='list observations across machines')
     show.add_argument('--date', type=date_prefix, help='UTC start date: YYYY, YYYY-MM or YYYY-MM-DD')
     show.add_argument('--after', type=boundary, help='start at or after ISO date/time (default UTC)')
@@ -81,6 +82,8 @@ def parse_args(argv):
     for sub in (poll, show, status, sources, enable, disable):
         sub.add_argument('--json', action='store_true', help='emit JSON Lines')
     args = parser.parse_args(argv)
+    if args.command == 'import' and args.rescan and args.source is None:
+        poll.error('--rescan requires a source')
     if args.command == 'events' and args.after and args.before and args.after >= args.before:
         show.error('--after must be earlier than --before')
     return args
@@ -137,7 +140,7 @@ def execute(args, config):
     with nullcontext() if args.dry_run else locked(config.root):
         for name in [args.source] if args.source else config.enabled:
             try:
-                counts = run(config, name, journal)
+                counts = run(config, name, journal, rescan=args.rescan)
             except Exception as exc:
                 print(f'{name}: {exc}', file=sys.stderr)
                 failed = True

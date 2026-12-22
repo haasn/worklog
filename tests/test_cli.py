@@ -58,6 +58,24 @@ class CliTest(unittest.TestCase):
         self.assertEqual((result['new'], result['duplicate']), (1, 1))
         self.assertEqual(len(self.cli('events', '--source', 'fish')), 3)
 
+    def test_rescan(self):
+        history = self.base / 'fish_history'
+        self.cli('enable', 'fish', str(history))
+        history.write_text('- cmd: make test\n  when: 100\n')
+        self.cli('import', 'fish')
+        state = self.root / 'state/fish.json'
+        before = state.read_bytes()
+        history.write_text(history.read_text() + '- cmd: zed .\n  when: 101\n')
+        self.cli('import', '--rescan', status=2)
+        preview, = self.cli('import', 'fish', '--rescan', '--dry-run')
+        self.assertEqual((preview['new'], preview['duplicate']), (1, 1))
+        self.assertEqual(state.read_bytes(), before)
+        self.assertEqual(len(self.cli('events', '--source', 'fish')), 1)
+        result, = self.cli('import', 'fish', '--rescan')
+        self.assertEqual((result['new'], result['duplicate']), (1, 1))
+        resumed, = self.cli('import', 'fish')
+        self.assertEqual((resumed['new'], resumed['duplicate']), (0, 0))
+
     def test_enable_activitywatch(self):
         self.cli('enable', 'activitywatch', 'unexpected-path', status=1)
         self.assertEqual(self.cli('enable', 'activitywatch'),

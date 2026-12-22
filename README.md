@@ -52,6 +52,8 @@ These commands edit `[importers.NAME]` sections in `~/.config/worklog/config.tom
 
 Every command supports `--json` for JSON Lines on stdout. Errors go to stderr. Import exits nonzero if any importer failed, after trying the others. Run it manually or from a scheduler. A missed run delays collection only while the upstream history is retained.
 
+Use `worklog import fish --rescan --dry-run` to preview replaying a named source from the start of its retained history. Omit `--dry-run` to import. A rescan ignores the saved checkpoint for that run without deleting old observations. Unchanged event IDs are deduplicated; if IDs changed, both versions can remain (for example, Fish commands newly labeled `zed`).
+
 ## Filtering events
 
 ```sh
