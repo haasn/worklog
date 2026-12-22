@@ -97,7 +97,7 @@ The export is one versioned JSON object, not JSON Lines. See [Reporting details]
 
 Requires a running [ActivityWatch](https://docs.activitywatch.net/en/latest/api/rest.html) server and watchers. Worklog reads local `currentwindow` and `afkstatus` buckets from `127.0.0.1:5600` (override `port` under `[importers.activitywatch]`). The first poll reads all available history. Later polls revisit the latest heartbeat in each bucket and append duration increases.
 
-**Title matching is off by default.** The importer maps [recognized app IDs](worklog/importers/activitywatch.py) to `terminal`, `editor`, `browser` or `media` in `data.category`. Steam IDs of the form `steam_app_123` map to `game`. Other windows have no category. App IDs and raw bucket names are not exported. Focus changes and `desktop.active` / `desktop.idle` intervals still reveal usage patterns. None of these intervals alone establishes working time.
+**Title matching is off by default.** The importer maps [recognized app IDs](worklog/importers/activitywatch.py) to `terminal`, `editor`, `browser` or `media` in `data.category`. Steam IDs of the form `steam_app_123` map to `game`. Other windows have no category. Window app IDs are recorded in `data.app`, except Steam games and IDs with unusual characters; other games are recorded like any app. Run `worklog import activitywatch --rescan` to add app IDs to older entries. Raw bucket names are not exported. Focus changes and `desktop.active` / `desktop.idle` intervals still reveal usage patterns. None of these intervals alone establishes working time.
 
 To allow selected title fragments, add a Python regex to the existing section in `config.toml`. Use TOML single quotes to preserve backslashes:
 

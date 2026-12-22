@@ -30,7 +30,7 @@ class ActivityWatchTest(unittest.TestCase):
             'browser': dict(type='web.tab.current', hostname='desktop'),
         }
         self.windows = [row(1, 1, title='private title', app='konsole'),
-                        row(2, 2, app='konsole-private-game', url='private URL')]
+                        row(2, 2, app='private/game', url='private URL')]
         self.idle = [row(1, 1, status='not-afk')]
         self.enterContext(patch.object(aw.ActivityWatch, '_get', side_effect=self.get))
         self.enterContext(patch.object(aw, 'PAGE_SIZE', 3))
@@ -60,11 +60,11 @@ class ActivityWatchTest(unittest.TestCase):
         self.assertEqual((counts['updated'], counts['new']), (2, 1))
         stored = events(self.journal.directory.parent)
         self.assertEqual({e['type'] for e in stored}, {'window.focus', 'desktop.active', 'desktop.idle'})
-        self.assertEqual([e['data'] for e in stored if 'data' in e], [{'category': 'terminal'}])
+        self.assertEqual([e['data'] for e in stored if 'data' in e], [{'category': 'terminal', 'app': 'konsole'}])
         self.assertEqual(stored[-2]['duration'], 1.5)
         for path in self.root.rglob('*'):
             if path.is_file():
-                self.assertNotRegex(path.read_text(), 'private|konsole|title|URL')
+                self.assertNotRegex(path.read_text(), 'private|title|URL')
 
     def test_app_categories(self):
         apps = ['mpv', 'plplay', 'steam_app_123456', 'steam_app_123456-private', 'dev.zed.Zed']
@@ -73,16 +73,18 @@ class ActivityWatchTest(unittest.TestCase):
         focus = [e for e in events(self.journal.directory.parent) if e['type'] == 'window.focus']
         self.assertEqual([e.get('data', {}).get('category') for e in focus],
                          ['media', 'media', 'game', None, 'editor'])
-        self.assertNotRegex(json.dumps(focus), r'private|mpv|plplay|steam_app|dev\.zed\.Zed')
+        self.assertEqual([e.get('data', {}).get('app') for e in focus],
+                         ['mpv', 'plplay', None, None, 'dev.zed.Zed'])
+        self.assertNotRegex(json.dumps(focus), 'private|steam_app')
 
     def test_title_allowlist(self):
         self.config.enabled['activitywatch']['title_regex'] = r'(?i)\b(project|example\.org)\b|(?=private)'
         self.windows = [row(1, 1, app='mpv', title='private Project (example.org) Project'),
                         row(2, 2, app='steam_app_123', title='Project private'),
-                        row(3, 3, app='private', title='private exampleXorg')]
+                        row(3, 3, app='private/app', title='private exampleXorg')]
         self.collect()
         focus = [e for e in events(self.journal.directory.parent) if e['type'] == 'window.focus']
-        self.assertEqual(focus[0]['data'], {'category': 'media', 'title_matches': ['Project', 'example.org']})
+        self.assertEqual(focus[0]['data'], {'category': 'media', 'app': 'mpv', 'title_matches': ['Project', 'example.org']})
         self.assertEqual(focus[1]['data'], {'category': 'game'})
         self.assertNotIn('data', focus[2])
         for path in self.root.rglob('*'):
@@ -93,13 +95,21 @@ class ActivityWatchTest(unittest.TestCase):
             aw.ActivityWatch(title_regex='[')
 
     def test_classification_is_frozen_on_replay(self):
-        self.collect()
+        observe = aw._observation
+
+        def without_app(*args):
+            event = observe(*args)
+            event.get('data', {}).pop('app', None)
+            return event
+
+        with patch.object(aw, '_observation', without_app):
+            self.collect()
         (self.root / 'state/activitywatch.json').unlink()
-        with patch.dict(aw._CATEGORIES, {'konsole-private-game': 'game'}, clear=True):
+        with patch.dict(aw._CATEGORIES, {'private/game': 'game'}, clear=True):
             self.windows[-1]['duration'] = 1.5
-            self.assertEqual(self.collect()['updated'], 1)
+            self.assertEqual(self.collect()['updated'], 2)
         focus = [e for e in events(self.journal.directory.parent) if e['type'] == 'window.focus']
-        self.assertEqual(focus[0]['data'], {'category': 'terminal'})
+        self.assertEqual(focus[0]['data'], {'category': 'terminal', 'app': 'konsole'})
         self.assertNotIn('data', focus[1])
         self.assertEqual(focus[1]['duration'], 1.5)
 

@@ -134,12 +134,15 @@ class Journal:
             for event in group:
                 if event['source'] == 'activitywatch' and event['type'] == 'window.focus':
                     # Classification rules can change while a heartbeat is open.
-                    # Freeze its original metadata, including the absence of labels.
+                    # Freeze its original metadata, but add an app ID if it has none.
                     previous = index.get((event['source'], event['id']))
                     if previous is not None:
-                        event.pop('data', None)
-                        if 'data' in previous:
-                            event['data'] = previous['data']
+                        app = event.pop('data', {}).get('app')
+                        data = dict(previous.get('data', {}))
+                        if app and data.get('category') != 'game':
+                            data.setdefault('app', app)
+                        if data:
+                            event['data'] = data
                 result = merge(index, event)
                 counts[result] += 1
                 if result != 'duplicate':

@@ -1,4 +1,4 @@
-"""Read local ActivityWatch heartbeats without exporting window identities."""
+"""Read local ActivityWatch heartbeats without exporting window titles."""
 
 import json
 import re
@@ -14,7 +14,6 @@ from . import Batch, Cursor
 
 PAGE_SIZE = 512
 
-# Only category labels are exported from application IDs.
 _CATEGORIES = {
     'konsole': 'terminal', 'org.kde.konsole': 'terminal', 'kitty': 'terminal',
     'Alacritty': 'terminal', 'foot': 'terminal',
@@ -51,6 +50,9 @@ def _observation(machine: str, bucket: str, kind: str, row: dict,
         category = 'game' if re.fullmatch(r'steam_app_[0-9]+', app, re.I) else _CATEGORIES.get(app)
         if category:
             event['data'] = {'category': category}
+        # Omit unusual IDs, which can embed paths or titles.
+        if not app.lower().startswith('steam_app_') and re.fullmatch(r'\w[\w.+ -]{0,99}', app):
+            event.setdefault('data', {})['app'] = app
         if pattern and category != 'game':
             matches = dict.fromkeys(m[0] for m in pattern.finditer(data.get('title') or '') if m[0])
             if matches:
