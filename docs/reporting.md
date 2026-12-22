@@ -12,7 +12,9 @@ See the [dashboard quick start](../README.md#reporting-dashboard) for the contro
 
 ## Projects and selectors
 
-The **Projects** sidebar lists projects observed across the whole journal, not just the applied period. Selecting a project applies an exact scope to the report and shows only tasks in that project and their rules in **Tasks & rules**. **All projects** clears the project scope without resetting the other filters. In **Filters**, a typed project name resolves to a known name when possible; otherwise use a case-sensitive substring or glob to search project names.
+The **Projects** sidebar shows only the projects you add. Click **+ New** to search detected names from the whole journal, not just the applied period. Selecting a name adds it to the synced sidebar and applies an exact scope to the report and **Tasks & rules**. Removing a shortcut leaves evidence, tasks and rules intact and returns to **All projects** if that shortcut was active. **All projects** includes unlisted projects and clears the project scope without resetting the other filters.
+
+In **Filters**, a typed project name resolves to a known name when possible; otherwise use a case-sensitive substring or glob to search project names. Filter and rule suggestions do not depend on the sidebar list.
 
 A report uses an observation's recorded project first. Otherwise, it looks for the deepest path component in `data.cwd` or `data.directory` that matches a project seen by the Git importer. For Pi and Claude it can fall back to the directory basename; it can also use the final component of `data.repository`. Those fallback names do not by themselves establish a shared identity for bridging gaps. Inferred projects are used in reports and rules without changing the original observations.
 
@@ -40,6 +42,6 @@ The export is a summary, not an evidence dump or an invoice. In version 1:
 
 ## Storage and sync
 
-Worklog stores tasks, rules and decisions as versioned JSON files under `reporting/`, a sibling of the **resolved** `activity/` directory. If `activity/` is a symlink into a synced directory, look for `reporting/` next to its target. Sync both directories to share evidence and classification, including deletion records. Do not edit the same record on different machines before changes sync: saves use atomic writes and revision checks, but they do not merge concurrent sync edits. If a sync tool leaves a renamed JSON conflict copy, resolve it before reloading the report.
+Worklog stores the curated project list, tasks, rules and decisions as versioned JSON files under `reporting/`, a sibling of the **resolved** `activity/` directory. If `activity/` is a symlink into a synced directory, look for `reporting/` next to its target. Sync both directories to share evidence and reporting records, including deletion records. Do not edit the same record on different machines before changes sync: saves use atomic writes and revision checks, but they do not merge concurrent sync edits. If a sync tool leaves a renamed JSON conflict copy, resolve it before reloading the report.
 
 The policy is local in `[report]` in `~/.config/worklog/config.toml` (or under `$XDG_CONFIG_HOME`). Use the same policy on all machines to produce matching reports from the same synchronized inputs. The reporting cache is in memory and rebuilds from the journal, records and policy; there is no derived data to sync.

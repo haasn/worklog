@@ -77,7 +77,7 @@ Use `--source`, `--type`, `--machine`, `--project`, `--branch`, `--device`, `--c
 
 Run `worklog gui` to open the dashboard. It prints a loopback URL and opens it in your browser. Use `--no-browser` to open the URL yourself, `--port PORT` to choose a port, and Ctrl+C to stop the server. Reports read existing journal data; they do not run importers or rewrite observations.
 
-- **Projects:** Select an observed project in the sidebar to scope the report and **Tasks & rules**, or select **All projects** to clear just that scope.
+- **Projects:** The sidebar starts with **All projects**. Click **+ New**, search detected project names and select one to save it to the sidebar and scope the report and **Tasks & rules**. Click **×** beside a project to remove the shortcut without deleting activity, tasks or rules. **All projects** clears just the project scope.
 - **Overview:** Choose a local period, grouping and filters, then click **Apply**. Pick observed filter values for exact matches, type case-sensitive patterns, or add a filter for a `data.*` key. Click a row's session count to drill down into **Timeline**, where **Inspect** explains how a session was formed.
 - **Tasks & rules:** Create tasks with or without a project, then add matching rules. A project task's rules only match evidence from that project. Archiving hides a task from new assignments and rules without disabling its existing rules or assignments.
 - **Review:** On unmatched or conflicting sessions, use **Create rule** to start a reusable rule from the session's evidence, or **Resolve** to correct just the session. Use **Decision history** to inspect and undo manual decisions.
@@ -210,12 +210,12 @@ Each recorded submission produces one `agent.prompt` or `agent.command` point. C
 ```text
 ~/.local/share/worklog/
 ├── activity/<hostname>/<YYYY-MM-DD>   UTC start date, one JSON object per line
-├── reporting/{tasks,rules,decisions}/  reporting records (beside the resolved activity directory)
+├── reporting/{projects,tasks,rules,decisions}/  reporting records (beside the resolved activity directory)
 ├── state/<importer>.json               private checkpoint and poll status
 └── import.lock                         local writer lock
 ```
 
-`XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the respective base directories. Sync `activity/` and, if sharing tasks, rules and decisions, its `reporting/` sibling. Keep checkpoints, locks and credentials local. Each journal writer needs a unique hostname. `events` reads all machines, collapses duplicate observations and duration updates, and sorts by timestamp. `--source` selects the observation's producer, not necessarily its importer.
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the respective base directories. Sync `activity/` and, if sharing the curated project list, tasks, rules and decisions, its `reporting/` sibling. Keep checkpoints, locks and credentials local. Each journal writer needs a unique hostname. `events` reads all machines, collapses duplicate observations and duration updates, and sorts by timestamp. `--source` selects the observation's producer, not necessarily its importer.
 
 ## Development
 
