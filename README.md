@@ -99,6 +99,21 @@ Each saved command produces one `shell.command` point with second precision. Onl
 
 Fish can merge or prune history. Worklog checks the previously consumed bytes and replays changed history without deleting earlier observations. Entries with the same second and recorded program are counted by occurrence, so replacing one with another in that group is indistinguishable from replay. Commands fish never saved or pruned before polling cannot be recovered.
 
+## Forgejo public activity
+
+Add to `~/.config/worklog/config.toml`:
+
+```toml
+[importers.forgejo]
+username = "alice"
+instances = ["codeberg.org", "https://forgejo.example.org/api/v1"]
+backfill_days = 30
+```
+
+Omit `instances` to use Codeberg only. Each instance uses the same username. Preview with `worklog import forgejo --dry-run`. No token is used.
+
+Worklog reads the public user activity feed (`/users/USERNAME/activities/feeds`), retaining selected pushes, issues, pull requests, comments, reviews and releases by the configured user. It stores the numeric repository ID when present, not actor details, names or content. The first poll looks back 30 UTC days by default. Later polls catch up from the last successful poll for each instance, overlapping by two UTC days. Activities missing from the public feed, including expired and private activity, cannot be recovered.
+
 ## Coding agent histories
 
 The first poll covers all available history. Subsequent polls resume at complete lines, including in older Pi sessions that have been reopened. The default paths respect `CLAUDE_CONFIG_DIR` and `PI_CODING_AGENT_DIR`.

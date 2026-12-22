@@ -12,6 +12,7 @@ from .importers.activitywatch import ActivityWatch
 from .importers.claude import Claude
 from .importers.fish import Fish
 from .importers.forge import PublicForge
+from .importers.forgejo import Forgejo
 from .importers.git import Git
 from .importers.pi import Pi
 
@@ -19,6 +20,7 @@ SOURCES = {
     'activitywatch': ActivityWatch,
     'claude': Claude,
     'fish': Fish,
+    'forgejo': Forgejo,
     'git': Git,
     'pi': Pi,
 }
