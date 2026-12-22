@@ -1,4 +1,4 @@
-"""Import public actions performed by a Forgejo account."""
+"""Import actions performed by a Forgejo account."""
 
 from itertools import count
 
@@ -31,6 +31,7 @@ class Forgejo(PublicForge):
     time_field = 'created'
     windowed = True
     ordered = True
+    auth_scheme = 'token'
 
     def pages(self, url, since, auth):
         resource = f'users/{self.username}/activities/feeds'
@@ -42,7 +43,8 @@ class Forgejo(PublicForge):
             yield rows
 
     def classify(self, row, *, private):
-        if (row.get('is_private') is True or (row.get('repo') or {}).get('private') is True
-                or row.get('act_user_id') != row.get('user_id')):
+        if row.get('act_user_id') != row.get('user_id'):
+            return None, None
+        if not private and (row.get('is_private') is True or (row.get('repo') or {}).get('private') is True):
             return None, None
         return _ACTIONS.get(row.get('op_type')), row.get('repo_id')

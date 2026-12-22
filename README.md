@@ -161,6 +161,15 @@ Omit `instances` to use Codeberg only. Each instance uses the same username. Pre
 
 Worklog reads the public user activity feed (`/users/USERNAME/activities/feeds`), retaining selected pushes, issues, pull requests, comments, reviews and releases by the configured user. It stores the numeric repository ID when present, not actor details, names or content. The first poll looks back 30 UTC days by default. Later polls catch up from the last successful poll for each instance, overlapping by two UTC days. Activities missing from the public feed, including expired and private activity, cannot be recovered.
 
+For private Forgejo activity, open **Settings → Applications → Generate New Token**. Select **All (public, private, and limited)** and grant only **`read:user`**. Save it as one line in a regular file owned by you with mode `0600` and add a table such as:
+
+```toml
+[importers.forgejo.token_files]
+"codeberg.org" = "~/.config/worklog/tokens/forgejo"
+```
+
+The key must match a configured HTTPS instance. Worklog checks the account and continues to limit the feed to actions performed by that account. Keep tokens out of TOML and use an unsynced journal for private activity metadata.
+
 ## Coding agent histories
 
 The first poll covers all available history. Subsequent polls resume at complete lines, including in older Pi sessions that have been reopened. The default paths respect `CLAUDE_CONFIG_DIR` and `PI_CODING_AGENT_DIR`.

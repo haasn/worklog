@@ -22,3 +22,5 @@ class ForgejoTests(unittest.TestCase):
                                          'id': 'example.org/forge:event:9', 'ts': now.isoformat(),
                                          'type': 'review.submitted', 'data': {'repository_id': 42}}])
         self.assertEqual(checkpoint.cursor, {'checked': {'example.org/forge/alice': now.date().isoformat()}})
+        self.assertEqual(importer.classify(rows[2], private=True), ('review.submitted', 42))
+        self.assertEqual(importer.classify(rows[1], private=True), (None, None))
