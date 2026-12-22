@@ -125,7 +125,7 @@ class WorkspaceTest(unittest.TestCase):
                               'ts': '2026-03-04T10:00:00Z', 'data': {'cwd': f'/home/me/src/{name}'}}
                              for name in ('one', 'two')])
         values = self.workspace.values('data.cwd', 'src')['values']
-        self.assertEqual(values[0], {'value': '/home/me/src', 'count': 2})
+        self.assertEqual(values[0], {'value': '~/src', 'count': 2})
         self.assertEqual(self.workspace.values('project', projects=self.project['id'])['values'],
                          [{'value': 'work', 'count': 12}])
         draft = self.workspace.match({'match': [{'field': 'data.cwd', 'value': '/home/me/src'},

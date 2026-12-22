@@ -14,6 +14,7 @@ from .projects import SELECTORS, _data_values, git_projects, resolve_project, sc
 Attribute = tuple[str, str]
 _PATHS = {key: selector_path(key) for key in SELECTORS if key != 'project'}
 _DIRECTORIES = ('data.cwd', 'data.directory')
+_HOME = re.compile(r'/(?:(?:home|Users)/[^/]+|root)(?=/|$)')
 SECOND = 10**6
 
 
@@ -39,13 +40,18 @@ class Owners(NamedTuple):
     tasks: frozenset[str] = frozenset()
 
 
+def home_relative(path: str) -> str:
+    return f'~{path[match.end():]}' if (match := _HOME.match(path)) else path
+
+
 def _attributes(event: Event, project: str | None) -> Iterator[Attribute]:
     if project is not None:
         yield 'project', project
     for key, path in _PATHS.items():
         for value in scalar_values(selector_value(event, path, project)):
             yield key, value
-    yield from _data_values(event.get('data', {}))
+    for key, value in _data_values(event.get('data', {})):
+        yield key, home_relative(value) if key in _DIRECTORIES else value
 
 
 def entries(events: Iterable[Event], known: set[str] | None = None) -> list[Entry]:
@@ -84,7 +90,7 @@ class Matcher:
                     self._patterns[field].append((re.compile(pattern), record['id']))
                 else:
                     if field in _DIRECTORIES:
-                        value = value.rstrip('/') or '/'
+                        value = home_relative(value.rstrip('/') or '/')
                     self._exact[field, value].add(record['id'])
 
     def _lookup(self, attribute: Attribute) -> frozenset[str]:

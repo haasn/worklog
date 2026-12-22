@@ -25,7 +25,7 @@ _FIELDS = {'projects': ('name', 'color', 'archived', 'match', 'over'),
            'tasks': ('name', 'color', 'archived', 'match', 'projects')}
 # Attributes worth suggesting for a new project. Others are shared or too specific.
 _SUGGESTED = ('project', 'data.repository', 'data.cwd', 'data.title_matches')
-_HOME = re.compile(r'/|/root|/(home|Users)(/[^/]+)?')
+_HOME = re.compile(r'/|~|/(home|Users)')
 
 
 class _Journal:
@@ -158,7 +158,7 @@ class Workspace:
             nested: Counter[str] = Counter()
             for value, count in counts.items():
                 for path in (PurePosixPath(value), *PurePosixPath(value).parents):
-                    if len(path.parts) > 3:
+                    if len(path.parts) > (1 if value.startswith('~') else 3):
                         nested[str(path)] += count
             counts = nested
         found = [(value, count) for value, count in counts.items() if search.casefold() in value.casefold()]
