@@ -1,0 +1,109 @@
+"""Turn journal evidence into a non-overlapping accounting timeline."""
+
+import json
+import re
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
+from collections.abc import Iterable
+from datetime import datetime, timedelta
+from hashlib import sha256
+from typing import TypedDict
+from zoneinfo import ZoneInfo
+
+from ..model import Event
+from ._evidence import Observation, claims, observations, rules
+from ._timeline import Status, Session, consolidate
+
+
+class SessionResult(TypedDict):
+    id: str
+    start: str
+    end: str
+    actual_seconds: float
+    rounded_seconds: float
+    measured_seconds: float
+    status: Status
+    task_id: str | None
+    candidates: list[str]
+    evidence: list[Event]
+    reasons: list[str]
+
+
+class Report(TypedDict):
+    sessions: list[SessionResult]
+    stale: list[str]
+
+
+def _duration(value: str) -> timedelta:
+    match = re.fullmatch(r'([0-9]+)([smhd])', value)
+    if not match:
+        raise ValueError(f'invalid report duration: {value!r}')
+    return timedelta(seconds=int(match[1]) * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[match[2]])
+
+
+def _stamp(value: datetime) -> str:
+    return value.isoformat(timespec='microseconds').removesuffix('+00:00') + 'Z'
+
+
+def _nearby(sessions: list[Session], events: list[Observation], grace: timedelta) -> Iterable[set[int]]:
+    centers: dict[str, list[datetime]] = defaultdict(list)
+    context: dict[str, list[int]] = defaultdict(list)
+    for number, obs in enumerate(events):
+        if obs.machine is not None and obs.event['type'].startswith(
+                ('editor.', 'shell.', 'window.', 'desktop.', 'application.')):
+            centers[obs.machine].append(obs.start)
+            context[obs.machine].append(number)
+    anchored = {i for i, obs in enumerate(events)
+                if obs.machine is not None and next(obs.stream_keys(), None) is not None}
+    for session in sessions:
+        machines = {events[ref].machine for ref in session.refs & anchored}
+        nearby = set()
+        for machine in machines:
+            starts = centers[machine]
+            first = bisect_left(starts, session.start - grace)
+            last = bisect_right(starts, session.end + grace)
+            nearby.update(context[machine][first:last])
+        yield nearby - session.refs
+
+
+def _result(session: Session, events: list[Observation], nearby: set[int],
+            rounding: timedelta) -> SessionResult:
+    actual = session.end - session.start
+    rounded = actual
+    status = session.label.status
+    if status == 'excluded':
+        rounded = timedelta()
+    elif rounding:
+        units, remainder = divmod(actual, rounding)
+        rounded = (units + bool(remainder)) * rounding
+    candidates = sorted(session.label.tasks)
+    start, end = _stamp(session.start), _stamp(session.end)
+    anchors = sorted(events[number].ref for number in session.refs)
+    identity = sha256(json.dumps([start, end, anchors], separators=(',', ':')).encode()).hexdigest()
+    reasons = set(session.reasons)
+    if nearby:
+        reasons.add('nearby local activity (context only)')
+    if status == 'conflict':
+        reasons.add('conflicting classifications')
+    return {'id': identity, 'start': start, 'end': end, 'actual_seconds': actual.total_seconds(),
+            'rounded_seconds': rounded.total_seconds(), 'status': status,
+            'task_id': candidates[0] if status == 'assigned' else None, 'candidates': candidates,
+            'evidence': [original for number in sorted(session.refs | nearby)
+                         for original in events[number].originals],
+            'reasons': sorted(reasons), 'measured_seconds': session.measured.total_seconds()}
+
+
+def build(events: Iterable[Event], policy: dict, records: dict) -> Report:
+    """Account in UTC; timezone affects date-bounded rules, not rounding.
+
+    Return whole sessions so consumers can allocate time to calendar periods
+    without rerounding. Nearby evidence is never used to assign a task.
+    """
+    grace = _duration(policy['inactivity_grace'])
+    rounding = _duration(policy['rounding'])
+    zone = ZoneInfo(policy['timezone'])
+    evidence = observations(events)
+    sessions = consolidate(claims(evidence, rules(records, zone), grace))
+    return {'sessions': [_result(session, evidence, nearby, rounding)
+                         for session, nearby in zip(sessions, _nearby(sessions, evidence, grace))],
+            'stale': []}
