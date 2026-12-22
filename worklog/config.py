@@ -15,7 +15,13 @@ from .importers.forge import PublicForge
 from .importers.git import Git
 from .importers.pi import Pi
 
-SOURCES = {'activitywatch': ActivityWatch, 'claude': Claude, 'fish': Fish, 'git': Git, 'pi': Pi}
+SOURCES = {
+    'activitywatch': ActivityWatch,
+    'claude': Claude,
+    'fish': Fish,
+    'git': Git,
+    'pi': Pi,
+}
 
 
 def xdg(name: str, default: str) -> Path:
