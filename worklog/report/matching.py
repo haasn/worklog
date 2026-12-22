@@ -61,7 +61,7 @@ def entries(events: Iterable[Event], known: set[str] | None = None) -> list[Entr
         start = microseconds(event['ts'])
         project = resolve_project(event, known)
         result.append(Entry(event, start, start + round(event.get('duration', 0) * SECOND),
-                            tuple(_attributes(event, project.name if project is not None else None))))
+                            tuple(_attributes(event, project))))
     return sorted(result, key=lambda entry: (entry.start, entry.ref))
 
 

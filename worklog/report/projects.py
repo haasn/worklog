@@ -1,19 +1,12 @@
 """Report-only project identities and shared selector values."""
 
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
 from pathlib import PurePosixPath
 from posixpath import normpath
 
 from ..model import Event
 
 SELECTORS = ('project', 'branch', 'repository', 'machine', 'source', 'type')
-
-
-@dataclass(frozen=True)
-class Project:
-    name: str
-    shared_stream: bool = False
 
 
 def git_projects(events: Iterable[Event]) -> set[str]:
@@ -30,23 +23,22 @@ def _project_parts(directory: str) -> tuple[str, ...]:
     return parts
 
 
-def resolve_project(event: Event, known: set[str]) -> Project | None:
+def resolve_project(event: Event, known: set[str]) -> str | None:
     if name := event.get('project'):
-        return Project(name, shared_stream=True)
+        return name
     data = event.get('data', {})
     directory = data.get('cwd') or data.get('directory')
     if isinstance(directory, str) and directory.strip():
         parts = _project_parts(directory)
         for part in reversed(parts):
             if part in known:
-                return Project(part, shared_stream=True)
+                return part
         if (event['source'] in ('pi', 'claude') and parts
                 and parts[-1] not in ('..', 'tmp', 'var', 'home', 'Users')):
-            # A basename is displayable but not proof that two directories match.
-            return Project(parts[-1])
+            return parts[-1]
     repo = data.get('repository')
     if isinstance(repo, str) and (name := repo.rstrip('/').rsplit('/', 1)[-1]):
-        return Project(name)
+        return name
     return None
 
 
