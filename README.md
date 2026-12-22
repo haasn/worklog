@@ -93,6 +93,10 @@ worklog report --date 2026-06 --group-by task --json
 
 The export is one versioned JSON object, not JSON Lines. See [Reporting details](docs/reporting.md) for what the numbers mean, the export fields, and how to share reporting records between machines.
 
+## MCP for agents
+
+Run `worklog mcp` as a local stdio server to review reports and edit tasks, projects and sessions from an MCP client. See [MCP setup and review workflow](docs/mcp.md), including read-only mode and what activity data the client can see.
+
 ## Projects
 
 ```toml
