@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from typing import NamedTuple
 
 from ..model import Event
-from .patterns import TITLE
+from .patterns import TITLE, Patterns, Titles
 from .projects import SELECTORS, _data_values, git_projects, resolve_project, scalar_values, selector_path, selector_value
 
 Attribute = tuple[str, str]
@@ -100,7 +100,7 @@ def entries(events: Iterable[Event], known: set[str] | None = None) -> list[Entr
 
 
 class Matcher:
-    """Find which records match any attribute of an entry.
+    """Find which filters match any attribute of an entry.
 
     Values are exact, except that a directory includes everything below it and
     `*` matches anything.
@@ -139,7 +139,21 @@ class Matcher:
         return found
 
 
-def _prefer(projects: set[str], over: dict[str, set[str]]) -> frozenset[str]:
+def reveal(items: Iterable[Entry], titles: Titles) -> list[Entry]:
+    """Add the parts of window titles which may be shown."""
+    result = []
+    for entry in items:
+        title = next((value for field, value in entry.hidden if field == TITLE), None)
+        if title is not None:
+            known = {value for field, value in entry.attributes if field == 'data.title_matches'}
+            parts = titles(str(entry.event.get('data', {}).get('app', '')), title)
+            entry = entry._replace(attributes=entry.attributes + tuple(
+                ('data.title_matches', part) for part in parts if part not in known))
+        result.append(entry)
+    return result
+
+
+def _prefer(projects: frozenset[str], over: dict[str, set[str]]) -> frozenset[str]:
     preferred = {project for project in projects
                  if not any(project in over[other] for other in projects if other != project)}
     return frozenset(preferred or projects)  # Contradictory preferences need another decision.
@@ -152,16 +166,17 @@ def classify(items: list[Entry], records: dict[str, list[dict]]) -> list[Owners]
     orphaned = {task['id'] for task in records['tasks'] if task['projects'] and not links[task['id']]}
     overrides = {tuple(entry['ref']): entry['project_id'] for entry in records['entries']
                  if entry['project_id'] is None or entry['project_id'] in projects}
-    match_projects = Matcher(records['projects'])
-    match_tasks = Matcher(task for task in records['tasks'] if task['id'] not in orphaned)
+    match_projects = Patterns(records['projects'])
+    match_tasks = Patterns(task for task in records['tasks'] if task['id'] not in orphaned)
     result = []
     for entry in items:
+        source, attributes = entry.event['source'], entry.attributes + entry.hidden
         if overrides and entry.ref in overrides:
             chosen = overrides[entry.ref]
             owners = frozenset((chosen,)) if chosen is not None else frozenset()
         else:
-            owners = _prefer(match_projects(entry.attributes), projects)
-        tasks = frozenset(task for task in match_tasks(entry.attributes)
-                          if not links[task] or links[task] & owners)
-        result.append(Owners(owners, tasks))
+            owners = _prefer(match_projects(source, attributes).best, projects)
+        tasks = [frozenset(task for task in found if not links[task] or links[task] & owners)
+                 for found in match_tasks(source, attributes)]
+        result.append(Owners(owners, tasks[0] or tasks[1]))
     return result

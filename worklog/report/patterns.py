@@ -5,7 +5,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from typing import NamedTuple
 
-from ..config import SOURCES, flatten
+from ..config import SOURCES, flatten, sources
 from .projects import SELECTORS
 
 TITLE = 'title'
@@ -105,6 +105,30 @@ class Patterns:
         """Find the parts of a value which match."""
         for pattern, _ in self._applicable(source, field):
             yield from (match[0] for match in pattern.regex.finditer(value) if match[0])
+
+
+class Titles:
+    """Find the parts of window titles which may be shown."""
+
+    def __init__(self, config: dict, records: Iterable[dict]):
+        options = sources(config).get('activitywatch', {})
+        try:
+            shown = validate_patterns({key: options[key] for key in ('window_title', 'title_regex') if key in options})
+            apps = validate_patterns({key: options[key] for key in ('window_id',) if key in options})
+            self._apps = [pattern.regex for pattern in compile_patterns(apps)]
+        except ValueError as exc:
+            raise ValueError(f'[source.activitywatch]: {exc}') from None
+        self._patterns = Patterns([*records, {'id': '', 'patterns': shown}])
+        self._cache: dict[tuple[str, str], tuple[str, ...]] = {}
+
+    def __call__(self, app: str, title: str) -> tuple[str, ...]:
+        if (found := self._cache.get((app, title))) is None:
+            if any(regex.search(app) for regex in self._apps):
+                found = (title,)
+            else:
+                found = tuple(dict.fromkeys(self._patterns.fragments('activitywatch', TITLE, title)))
+            self._cache[app, title] = found
+        return found
 
 
 def parse_projects(config: dict) -> list[dict]:

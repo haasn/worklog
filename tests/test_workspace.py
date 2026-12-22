@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from pathlib import Path
@@ -22,9 +23,8 @@ class WorkspaceTest(unittest.TestCase):
         self.journal = Journal(self.root / 'activity', 'machine')
         self.add('2026-03-02T10', 'work')
         self.workspace = Workspace()
-        saved = self.change('projects', {'name': 'Work', 'match': [{'field': 'project', 'value': 'work'}]})
-        self.project = saved['saved'][0]
-        self.task = self.change('tasks', {'name': 'Task', 'projects': [self.project['id']]})['saved'][0]
+        self.configure('work', {'name': 'Work', 'project': 'work'})
+        self.task = self.change('tasks', {'name': 'Task', 'projects': ['work']})['saved'][0]
 
     def add(self, hour, project, *, step=5):
         self.journal.append([{'v': 1, 'source': 'pi', 'id': f'{hour}:{project}:{minute}', 'machine': 'machine',
@@ -33,6 +33,9 @@ class WorkspaceTest(unittest.TestCase):
 
     def change(self, action, body):
         return self.workspace.change(action, body, DATE)
+
+    def configure(self, project, value, expected=None):
+        return self.change('config', {'changes': [{'table': ['project', project], 'value': value, 'expected': expected}]})
 
     def sessions(self, report=None):
         return [(s['start'][11:16], s['end'][11:16], s['status'], s['task_id'], s['edited'])
@@ -82,18 +85,18 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(self.sessions(self.undo(reset)['report']), self.sessions(merged['report']))
 
     def test_ambiguous_entries_are_settled_once_per_pair_or_individually(self):
-        other = self.change('projects', {'name': 'Pi', 'match': [{'field': 'source', 'value': 'pi'}]})['saved'][0]
-        pair = tuple(sorted((self.project['id'], other['id'])))
+        self.configure('agent', {'name': 'Pi', 'source': 'pi'})
+        pair = ('agent', 'work')
         self.assertEqual(self.workspace.report(DATE)['sessions'][0]['ambiguous'], [pair])
-        preferred = self.change('prefer', {'project_id': other['id'], 'over': [self.project['id']]})
+        preferred = self.change('prefer', {'project_id': 'agent', 'over': ['work']})
         self.assertEqual(preferred['report']['summary']['rows'][0]['group']['project'], 'Pi')
         ref = ['pi', '2026-03-02T10:work:0']
         for _ in range(2):  # The second round reuses the deleted record.
-            changed = self.change('entries', {'refs': [ref], 'project_id': self.project['id']})
+            changed = self.change('entries', {'refs': [ref], 'project_id': 'work'})
             self.assertEqual({row['group']['project']: row['actual_seconds']
                               for row in changed['report']['summary']['rows']}, {'Pi': 3000, 'Work': 300})
             self.assertEqual(len(self.undo(changed)['report']['summary']['rows']), 1)
-        swapped = self.change('prefer', {'project_id': self.project['id'], 'over': [other['id']]})
+        swapped = self.change('prefer', {'project_id': 'work', 'over': ['agent']})
         self.assertEqual(swapped['report']['summary']['rows'][0]['group']['project'], 'Work')
 
     def test_new_events_only_reread_their_day(self):
@@ -106,10 +109,28 @@ class WorkspaceTest(unittest.TestCase):
             self.assertEqual(len(self.workspace.report(DATE)['sessions']), 3)
             read.assert_called_once()
 
-    def test_a_stored_record_can_be_edited_and_sent_back(self):
-        renamed = self.change('projects', dict(self.project, name='Renamed'))
-        self.assertEqual(renamed['report']['projects'][0]['name'], 'Renamed')
-        self.assertEqual(self.undo(renamed)['report']['projects'][0]['name'], 'Work')
+    def test_deleting_a_project_removes_it_from_the_others(self):
+        before = (self.root / 'config.toml').read_text()
+        self.configure('agent', {'source': 'pi', 'over': ['work']})
+        deleted = self.configure('work', None, {'name': 'Work', 'project': 'work'})
+        self.assertEqual([(row['id'], row['over']) for row in deleted['report']['projects']], [('agent', [])])
+        self.assertEqual({row['id']: row['over'] for row in self.undo(deleted)['report']['projects']},
+                         {'agent': ['work'], 'work': []})
+        self.assertIn(before.split('[project')[0], (self.root / 'config.toml').read_text())
+
+    def test_full_window_titles_are_never_served(self):
+        self.journal.append([{'v': 1, 'source': 'activitywatch', 'id': 'w', 'machine': 'machine', 'type': 'window.focus',
+                              'ts': '2026-03-02T10:00:00Z', 'duration': 600,
+                              'data': {'app': 'firefox', 'title': 'SENTINEL Demo'}}])
+        value = {'name': 'Work', 'project': 'work'}
+        result = [self.configure('work', value | {'activitywatch': {'window_title': 'demo'}}, value)]
+        api = self.workspace
+        result += [api.report(DATE), *(api.session(row['id']) for row in api.report(DATE)['sessions']), api.fields(),
+                   api.suggestions(), api.match({'patterns': {'window_title': ['sentinel']}}),
+                   *(api.values(row['field']) for row in api.fields()['fields'])]
+        self.assertEqual(result[-1 - len(api.fields()['fields'])]['count'], 1)
+        self.assertNotIn('SENTINEL', json.dumps(result))
+        self.assertIn('Demo', json.dumps(result))
 
     def test_suggestions_cover_different_unclaimed_entries(self):
         self.add('2026-03-02T12', 'other')
@@ -126,8 +147,7 @@ class WorkspaceTest(unittest.TestCase):
                              for name in ('one', 'two')])
         values = self.workspace.values('data.cwd', 'src')['values']
         self.assertEqual(values[0], {'value': '~/src', 'count': 2})
-        self.assertEqual(self.workspace.values('project', projects=self.project['id'])['values'],
+        self.assertEqual(self.workspace.values('project', projects='work')['values'],
                          [{'value': 'work', 'count': 12}])
-        draft = self.workspace.match({'match': [{'field': 'data.cwd', 'value': '/home/me/src'},
-                                                {'field': 'project', 'value': 'work'}]})
-        self.assertEqual((draft['count'], draft['shared']), (14, [{'project_id': self.project['id'], 'count': 12}]))
+        draft = self.workspace.match({'patterns': {'cwd': ['^~/src/'], 'project': ['work']}})
+        self.assertEqual((draft['count'], draft['shared']), (14, [{'project_id': 'work', 'count': 12}]))

@@ -19,17 +19,16 @@ class ReportStoreTest(unittest.TestCase):
         self.reporting = activity.parent / 'reporting'
 
     def test_round_trip_in_resolved_activity_sibling(self):
-        self.assertEqual(load_records(self.root), {'projects': [], 'tasks': [], 'sessions': [], 'entries': []})
+        self.assertEqual(load_records(self.root), {'tasks': [], 'sessions': [], 'entries': []})
         self.assertFalse(self.reporting.exists())
-        project = save_record(self.root, 'projects', {'name': 'work[1]'})
-        task = save_record(self.root, 'tasks', {'name': 'Maintenance', 'color': '#a0B1c2', 'projects': [project['id']]})
+        task = save_record(self.root, 'tasks', {'name': 'Maintenance', 'color': '#a0B1c2', 'projects': ['work'], 'patterns': {'git': {'branch': 'x'}, 'match': ['y']}})
+        self.assertEqual(task['patterns'], {'git.branch': ['x'], 'match': ['y']})
         session = save_record(self.root, 'sessions', {
             'start': '2025-01-01T10:00:00+00:00', 'end': '2025-01-01T11:00:00Z', 'task_id': task['id'],
         })
         self.assertEqual(session['start'], '2025-01-01T10:00:00.000000Z')
-        self.assertEqual(load_records(self.root), {'projects': [project], 'tasks': [task],
-                                                  'sessions': [session], 'entries': []})
-        for kind, record in zip(('projects', 'tasks', 'sessions'), (project, task, session)):
+        self.assertEqual(load_records(self.root), {'tasks': [task], 'sessions': [session], 'entries': []})
+        for kind, record in zip(('tasks', 'sessions'), (task, session)):
             self.assertRegex(record['id'], r'^[0-9a-f]{32}$')
             path = self.reporting / kind / f'{record["id"]}.json'
             self.assertEqual(json.loads(path.read_bytes()), record)
@@ -90,9 +89,9 @@ class ReportStoreTest(unittest.TestCase):
             ('tasks', {'name': 'Task', 'archived': 'false'}),
             ('tasks', {'name': 'Task', 'id': '../activity'}),
             ('tasks', {'name': 'Task', 'color': 'red; invalid'}),
-            ('tasks', {'name': 'Task', 'projects': ['libplacebo']}),
-            ('projects', {'name': 'work', 'match': [{'field': 'missing', 'value': '*'}]}),
-            ('projects', {'name': 'work', 'match': [{'field': 'project', 'value': ''}]}),
+            ('tasks', {'name': 'Task', 'projects': ['']}),
+            ('projects', {'name': 'work'}),
+            ('tasks', {'name': 'work', 'patterns': {'branch': '['}}),
             ('sessions', dict(session, end=session['start'])),
             ('sessions', dict(session, start='2025-01-01T10:00:00+01:00')),
             ('sessions', dict(session, task_id='Task')),

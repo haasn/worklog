@@ -7,6 +7,7 @@ from pathlib import Path
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
 from ..config import Table, _read_config, check_source, config_path, edit_tables, sources
+from .patterns import Titles, parse_projects
 
 
 def duration(value: str) -> timedelta:
@@ -76,8 +77,11 @@ def check_table(config: dict, table: Table) -> None:
     elif len(table) == 2 and table[0] in ('source', 'importers'):
         if table[1] in (profiles := sources(config)):
             check_source(table[1], profiles[table[1]])
+            Titles(config, [])
+    elif len(table) == 2 and table[0] == 'project':
+        parse_projects(config)
     else:
-        raise ValueError('expected the report or a source')
+        raise ValueError('expected the report, a source or a project')
 
 
 def save_tables(changes: list[tuple[Table, dict | None, dict | None]]) -> None:

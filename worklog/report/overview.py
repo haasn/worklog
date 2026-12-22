@@ -53,7 +53,8 @@ class Query:
 def _find(records: list[dict], kind: str, value: str) -> str:
     if value == NONE:
         return ''
-    found = [record['id'] for record in records if value in (record['id'], record['name'])]
+    found = ([record['id'] for record in records if value == record['id']]
+             or [record['id'] for record in records if value == record['name']])
     if len(found) != 1:
         raise ValueError(f'{"several" if found else "no"} {kind}s named {value!r}')
     return found[0]

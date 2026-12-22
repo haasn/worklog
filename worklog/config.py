@@ -32,6 +32,8 @@ SOURCES = {
     'zed': Zed,
 }
 _SECTIONS = ('source', 'importers')
+# Options which affect what reports show, not what is imported.
+SHOWN_TITLES = ('window_title', 'window_id')
 
 
 def xdg(name: str, default: str) -> Path:
@@ -76,6 +78,9 @@ def check_source(name: str, options: dict) -> None:
         raise ValueError(f'{name}.enabled must be boolean')
     if 'interval' in settings:
         _interval_seconds(name, settings.pop('interval'))
+    if name == 'activitywatch':
+        for key in SHOWN_TITLES:
+            settings.pop(key, None)
     try:
         SOURCES[name](**settings)
     except TypeError:
@@ -294,7 +299,7 @@ def configure(name: str, assignments: list[str]) -> None:
             value = [part.strip() for part in value.split(',')]
             if not all(value):
                 raise ValueError('expected identities=EMAIL[,EMAIL...]')
-        elif key not in ('username', 'title_regex', 'interval'):
+        elif key not in ('username', 'title_regex', 'interval', *SHOWN_TITLES):
             raise ValueError(f'unsupported setting for {name}; use worklog auth for API tokens')
         changes[key] = value
     _save(name, changes, create=True)
@@ -338,8 +343,8 @@ def _edit_config(update: Callable[[str], str]) -> None:
 
 def load_profiles() -> dict[str, dict]:
     config = tomllib.loads(_read_config(config_path()))
-    if config.keys() - {*_SECTIONS, 'report'}:
-        raise ValueError('expected [source.NAME] or [report] sections')
+    if config.keys() - {*_SECTIONS, 'project', 'report'}:
+        raise ValueError('expected [source.NAME], [project.NAME] or [report] sections')
     return sources(config)
 
 
@@ -368,4 +373,7 @@ class Config:
                 disabled.add(name)
             if 'interval' in options:
                 intervals[name] = _interval_seconds(name, options.pop('interval'))
+            if name == 'activitywatch':
+                for key in SHOWN_TITLES:
+                    options.pop(key, None)
         return cls(xdg('XDG_DATA_HOME', '.local/share'), socket.gethostname(), profiles, disabled, intervals)

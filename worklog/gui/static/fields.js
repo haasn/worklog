@@ -3,9 +3,12 @@ import {palette} from './colors.js';
 import {openPicker} from './picker.js';
 
 const names = {
-  project: 'Detected project', source: 'Source', machine: 'Machine', type: 'Event type', branch: 'Branch',
+  match: 'Anything', project: 'Detected project', source: 'Source', machine: 'Machine', type: 'Event type', branch: 'Branch',
   repository: 'Repository', 'data.cwd': 'Directory', 'data.directory': 'Directory (other)', 'data.app': 'App',
-  'data.program': 'Command', 'data.title_matches': 'Window title', 'data.category': 'App category',
+  'data.program': 'Program', 'data.args': 'Arguments', 'data.command': 'Command', 'data.file': 'File', 'data.files': 'Changed file',
+  'data.text': 'Prompt', 'data.subject': 'Commit subject', 'data.component': 'Component', 'data.sponsored-by': 'Sponsor', 'data.fixes': 'Fixes',
+  'data.closes': 'Closes', 'data.see-also': 'See also', 'data.worktree': 'Worktree', 'data.item_title': 'Issue or pull request title',
+  'data.title_matches': 'Window title', 'data.category': 'App category',
   'data.item_kind': 'Issue or pull request', 'data.item_number': 'Issue or pull request number',
 };
 // The same as `repository`, and its ID.
@@ -14,6 +17,18 @@ const order = Object.keys(names);
 export const rank = field => order.includes(field) ? order.indexOf(field) : order.length;
 
 export const fieldName = field => names[field] ?? (field === 'data.repository' ? names.repository : field);
+
+const sources = {activitywatch: 'ActivityWatch', claude: 'Claude', fish: 'Fish', forgejo: 'Forgejo', git: 'Git', github: 'GitHub', gitlab: 'GitLab', pi: 'Pi', zed: 'Zed'};
+export const sourceName = name => sources[name] ?? name;
+
+/** Name the attribute of a pattern, which can be limited to a source and leaves out `data.`. */
+export function patternName(key) {
+  const [attribute, source] = key.split(/\.(.*)/s, 2).reverse();
+  const aliases = {window_title: 'data.title_matches', window_id: 'data.app', title: 'data.title_matches'};
+  const field = aliases[attribute] ?? attribute;
+  const name = names[field] ?? names[`data.${field}`] ?? attribute;
+  return source ? `${sourceName(source)} ${name.toLowerCase()}` : name;
+}
 
 export function nextColor(records) {
   const used = color => records.filter(row => row.color === color).length;

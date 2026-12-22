@@ -10,20 +10,20 @@ from threading import Lock
 from uuid import NAMESPACE_URL, uuid5
 from zoneinfo import ZoneInfo
 
-from ..config import xdg
+from ..config import sources, xdg
 from ..journal import Index, load
 from ..model import Event
 from . import matching, overview, sessions, settings, store
-from .matching import SECOND, Entry, Matcher, Owners
+from .matching import SECOND, Entry, Owners
 from .overview import Ledger, stamp
+from .patterns import Patterns, Titles, parse_projects
 from .projects import git_projects
 
 Records = dict[str, list[dict]]
 Change = tuple[str, dict]
 ConfigChange = tuple[tuple[str, ...], dict | None, dict | None]
 _DAY = re.compile(r'\d{4}-\d{2}-\d{2}')
-_FIELDS = {'projects': ('name', 'color', 'archived', 'match', 'over'),
-           'tasks': ('name', 'color', 'archived', 'match', 'projects')}
+_FIELDS = ('name', 'color', 'archived', 'patterns', 'projects')
 # Attributes worth suggesting for a new project. Others are shared or too specific.
 _SUGGESTED = ('project', 'data.repository', 'data.cwd', 'data.title_matches')
 _HOME = re.compile(r'/|~|/(home|Users)')
@@ -93,23 +93,24 @@ class Workspace:
     def __init__(self) -> None:
         self._lock = Lock()
         self._journal = _Journal()
-        self._owners: tuple[object, list[Owners]] = (None, [])
+        self._owners: tuple[object, list[Entry], list[Owners]] = (None, [], [])
         self._sessions: tuple[object, list[sessions.Session]] = (None, [])
         self._counts: tuple[object, dict[str, Counter[str]]] = (None, {})
 
     def _ledger(self) -> Ledger:
-        policy = settings.load_policy()
+        config = settings.load_config()
+        policy = settings.validate_policy(config.get('report', {}))
         root = _root()
-        records = store.load_records(root)
+        records = {'projects': parse_projects(config), **store.load_records(root)}
         self._journal.refresh((root / 'activity').resolve())
-        entries = self._journal.entries
         # Names and colors do not affect accounting.
-        key: object = (self._journal.revision,
-                       [(row['id'], row['match'], row['over']) for row in records['projects']],
-                       [(row['id'], row['match'], row['projects']) for row in records['tasks']], records['entries'])
+        key: object = (self._journal.revision, sources(config).get('activitywatch'),
+                       [(row['id'], row['patterns'], row['over']) for row in records['projects']],
+                       [(row['id'], row['patterns'], row['projects']) for row in records['tasks']], records['entries'])
         if self._owners[0] != key:
-            self._owners = key, matching.classify(entries, records)
-        owners = self._owners[1]
+            entries = matching.reveal(self._journal.entries, Titles(config, records['projects'] + records['tasks']))
+            self._owners = key, entries, matching.classify(entries, records)
+        _, entries, owners = self._owners
         grace = settings.duration(policy['inactivity_grace']) // timedelta(microseconds=1)
         key = key, grace, records['sessions']
         if self._sessions[0] != key:
@@ -134,17 +135,16 @@ class Workspace:
 
     # Attribute discovery
 
-    def _attributes(self) -> dict[str, Counter[str]]:
-        if self._counts[0] != self._journal.revision:
-            self._counts = self._journal.revision, _count(self._journal.entries)
+    def _attributes(self, ledger: Ledger) -> dict[str, Counter[str]]:
+        if self._counts[0] is not ledger.entries:
+            self._counts = ledger.entries, _count(ledger.entries)
         return self._counts[1]
 
     def fields(self) -> dict:
         """List every attribute in the journal with its number of entries and distinct values."""
         with self._lock:
-            self._journal.refresh((_root() / 'activity').resolve())
             return {'fields': [{'field': field, 'count': values.total(), 'distinct': len(values)}
-                               for field, values in sorted(self._attributes().items())]}
+                               for field, values in sorted(self._attributes(self._ledger()).items())]}
 
     def values(self, field: str, search: str = '', projects: str = '') -> dict:
         """Find the most common values of an attribute, optionally within some projects."""
@@ -155,7 +155,7 @@ class Workspace:
                 counts = _count(entry for entry, owner in zip(ledger.entries, ledger.owners)
                                 if scope & owner.projects).get(field, Counter())
             else:
-                counts = self._attributes().get(field, Counter())
+                counts = self._attributes(ledger).get(field, Counter())
         if field in matching._DIRECTORIES:
             nested: Counter[str] = Counter()
             for value, count in counts.items():
@@ -169,23 +169,27 @@ class Workspace:
 
     def match(self, body: dict) -> dict:
         """Count what a draft project or task would match, and which other projects also match."""
-        if body.keys() - {'id', 'match', 'projects'}:
-            raise ValueError('expected attributes and optional projects')
-        draft = store.validate_record('tasks', {'name': 'draft', 'match': body.get('match'),
+        if body.keys() - {'id', 'patterns', 'projects'}:
+            raise ValueError('expected patterns and optional projects')
+        draft = store.validate_record('tasks', {'name': 'draft', 'patterns': body.get('patterns'),
                                                 'projects': body.get('projects', [])})
-        matcher = Matcher([dict(draft, id='draft')])
+        matcher = Patterns([dict(draft, id='draft')])
         scope = set(draft['projects'])
         with self._lock:
             ledger = self._ledger()
-            others = Matcher(row for row in ledger.records['projects'] if row['id'] != body.get('id'))
+            others = Patterns(row for row in ledger.records['projects'] if row['id'] != body.get('id'))
             count = 0
             last = None
             shared: Counter[str] = Counter()
             for entry, owner in zip(ledger.entries, ledger.owners):
-                if matcher(entry.attributes) and (not scope or scope & owner.projects):
+                source, attributes = entry.event['source'], entry.attributes + entry.hidden
+                own = matcher(source, attributes)
+                if own.best and (not scope or scope & owner.projects):
                     count += 1
                     last = entry.start
-                    shared.update(others(entry.attributes))
+                    other = others(source, attributes)
+                    # Matching only free text gives way to any other match.
+                    shared.update(other.strong if own.strong else () if other.strong else other.weak)
             return {'count': count, 'last': stamp(last) if last is not None else None,
                     'shared': [{'project_id': project, 'count': number} for project, number in shared.most_common()]}
 
@@ -221,10 +225,11 @@ class Workspace:
             ledger = self._ledger()
             overview.parse(params, ledger.records, ledger.policy)
             if action == 'config':
-                result = _save_config(_config_changes(body))
+                result = _save_config(_config_changes(ledger, body))
+            elif action == 'prefer':
+                result = _save_config(_prefer(ledger, body))
             else:
-                edits = {'projects': _record, 'tasks': _record, 'session': _session_edit,
-                         'entries': _entry_edit, 'prefer': _prefer_edit, 'undo': _undo}
+                edits = {'tasks': _task, 'session': _session_edit, 'entries': _entry_edit, 'undo': _undo}
                 if action not in edits:
                     raise ValueError('unknown report endpoint')
                 saved, undo = _save(edits[action](ledger, body, action))
@@ -260,7 +265,7 @@ def _save(changes: list[Change]) -> tuple[list[dict], list[list]]:
     return saved, undo[::-1]
 
 
-def _config_changes(body: dict) -> list[ConfigChange]:
+def _config_changes(ledger: Ledger, body: dict) -> list[ConfigChange]:
     changes = body.get('changes')
     if (body.keys() != {'changes'} or not isinstance(changes, list) or not changes or not all(
             isinstance(item, dict) and item.keys() == {'table', 'value', 'expected'}
@@ -268,7 +273,19 @@ def _config_changes(body: dict) -> list[ConfigChange]:
             and all(item[key] is None or isinstance(item[key], dict) for key in ('value', 'expected'))
             for item in changes)):
         raise ValueError('expected tables with their new and expected values')
-    return [(tuple(item['table']), item['value'], item['expected']) for item in changes]
+    result = [(tuple(item['table']), item['value'], item['expected']) for item in changes]
+    deleted = {table[1] for table, value, _ in result if table[0] == 'project' and len(table) == 2 and value is None}
+    edited = {table for table, _, _ in result}
+    for row in ledger.records['projects']:
+        table = 'project', row['id']
+        if table not in edited and not deleted.isdisjoint(row['over']):
+            result.append(_over(row, [other for other in row['over'] if other not in deleted]))
+    return result
+
+
+def _over(project: dict, over: list[str]) -> ConfigChange:
+    config = {key: value for key, value in project['config'].items() if key != 'over'}
+    return ('project', project['id']), config | ({'over': over} if over else {}), project['config']
 
 
 def _save_config(changes: list[ConfigChange]) -> dict:
@@ -285,19 +302,19 @@ def _undo(ledger: Ledger, body: dict, _: str) -> list[Change]:
     return [(kind, record) for kind, record in changes]
 
 
-def _record(ledger: Ledger, body: dict, kind: str) -> list[Change]:
-    if body.keys() - {'v', 'id', 'revision', 'deleted', *_FIELDS[kind]}:
-        raise ValueError(f'invalid fields for {kind}')
+def _task(ledger: Ledger, body: dict, _: str) -> list[Change]:
+    if body.keys() - {'v', 'id', 'revision', 'deleted', *_FIELDS}:
+        raise ValueError('invalid fields for a task')
     if body.get('deleted'):
-        return [(kind, {key: body.get(key) for key in ('id', 'revision', 'deleted')})]
+        return [('tasks', {key: body.get(key) for key in ('id', 'revision', 'deleted')})]
     if not isinstance(body.get('name'), str) or not (name := body['name'].strip()) or name == overview.NONE:
         raise ValueError('enter a name')
-    if any(row['name'].casefold() == name.casefold() and row['id'] != body.get('id') for row in ledger.records[kind]):
+    if any(row['name'].casefold() == name.casefold() and row['id'] != body.get('id') for row in ledger.records['tasks']):
         raise ValueError(f'{name} already exists')
-    return [(kind, dict(body, name=name))]
+    return [('tasks', dict(body, name=name))]
 
 
-def _prefer_edit(ledger: Ledger, body: dict, _: str) -> list[Change]:
+def _prefer(ledger: Ledger, body: dict) -> list[ConfigChange]:
     """Remember which project wins whenever both match."""
     projects = {row['id']: row for row in ledger.records['projects']}
     if body.keys() != {'project_id', 'over'} or not isinstance(body['over'], list):
@@ -305,8 +322,8 @@ def _prefer_edit(ledger: Ledger, body: dict, _: str) -> list[Change]:
     winner, losers = projects.get(body['project_id']), [projects.get(loser) for loser in body['over']]
     if winner is None or None in losers or winner in losers:
         raise ValueError('project no longer exists')
-    changes = [('projects', dict(winner, over=[*winner['over'], *(row['id'] for row in losers)]))]
-    changes += [('projects', dict(row, over=[other for other in row['over'] if other != winner['id']]))
+    changes = [_over(winner, list(dict.fromkeys([*winner['over'], *(row['id'] for row in losers)])))]
+    changes += [_over(row, [other for other in row['over'] if other != winner['id']])
                 for row in losers if winner['id'] in row['over']]
     return changes
 

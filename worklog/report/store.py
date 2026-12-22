@@ -10,11 +10,10 @@ from pathlib import Path
 from uuid import uuid4
 
 from ..journal import sync_dir
-from .projects import SELECTORS
+from .patterns import validate_patterns
 
 _FIELDS = {
-    'projects': {'name', 'color', 'archived', 'match', 'over'},
-    'tasks': {'name', 'color', 'archived', 'projects', 'match'},
+    'tasks': {'name', 'color', 'archived', 'projects', 'patterns'},
     'sessions': {'start', 'end', 'cover_start', 'cover_end', 'task_id', 'excluded'},
     'entries': {'ref', 'project_id'},
 }
@@ -48,43 +47,17 @@ def _validate_display(record: dict) -> None:
 
 def _validate_ids(record: dict, key: str) -> None:
     ids = record.setdefault(key, [])
-    if not isinstance(ids, list) or not all(map(_id, ids)):
+    if not isinstance(ids, list) or not all(map(_text, ids)):
         raise ValueError(f'{key} must be a list of project IDs')
     record[key] = list(dict.fromkeys(ids))
-
-
-def _validate_attributes(record: dict) -> None:
-    match = record['match']
-    if (not isinstance(match, list) or not all(
-            isinstance(item, dict) and item.keys() == {'field', 'value'}
-            and _selector(item['field']) and _text(item['value']) for item in match)):
-        raise ValueError('expected a field and value for each attribute')
-    record['match'] = [dict(field=field, value=value) for field, value in
-                       dict.fromkeys((item['field'], item['value']) for item in match)]
-
-
-def _validate_project(record: dict) -> None:
-    if not _text(record.get('name')):
-        raise ValueError('expected a project name')
-    _validate_display(record)
-    record.setdefault('match', [])
-    _validate_attributes(record)
-    _validate_ids(record, 'over')
 
 
 def _validate_task(record: dict) -> None:
     if not _text(record.get('name')):
         raise ValueError('expected a task name')
     _validate_display(record)
-    record.setdefault('match', [])
-    _validate_attributes(record)
+    record['patterns'] = validate_patterns(record.get('patterns', {}))
     _validate_ids(record, 'projects')
-
-
-def _selector(key: object) -> bool:
-    if not isinstance(key, str):
-        return False
-    return key in SELECTORS or (key.startswith('data.') and all(map(_text, key.split('.')[1:])))
 
 
 def _validate_session(record: dict) -> None:
@@ -105,14 +78,14 @@ def _validate_entry(record: dict) -> None:
     ref = record.get('ref')
     if not isinstance(ref, list) or len(ref) != 2 or not all(map(_text, ref)):
         raise ValueError('expected a [source, id] reference')
-    if 'project_id' not in record or record['project_id'] is not None and not _id(record['project_id']):
+    if 'project_id' not in record or record['project_id'] is not None and not _text(record['project_id']):
         raise ValueError('expected a project ID or null for the entry')
 
 
 def validate_record(kind: str, record: dict) -> dict:
     """Validate and normalize a record without reading or writing storage."""
     if not isinstance(kind, str) or kind not in _FIELDS:
-        raise ValueError('expected projects, tasks, sessions or entries')
+        raise ValueError('expected tasks, sessions or entries')
     if not isinstance(record, dict) or record.keys() - (_FIELDS[kind] | _METADATA):
         raise ValueError(f'invalid fields for {kind} record')
     result = {'v': 1, **record}
@@ -126,8 +99,7 @@ def validate_record(kind: str, record: dict) -> dict:
         raise ValueError('deleted must be boolean')
     if {'id', 'revision', 'deleted'} <= result.keys() <= _METADATA:
         return result  # A delete or restore can keep the currently stored fields.
-    validators = {'projects': _validate_project, 'tasks': _validate_task,
-                  'sessions': _validate_session, 'entries': _validate_entry}
+    validators = {'tasks': _validate_task, 'sessions': _validate_session, 'entries': _validate_entry}
     validators[kind](result)
     return result
 

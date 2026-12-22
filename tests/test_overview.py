@@ -9,7 +9,7 @@ POLICY = {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '30m'}
 
 class OverviewTest(unittest.TestCase):
     def report(self, params, *activity, policy=POLICY, **records):
-        projects = [{'id': name, 'name': name.upper(), 'over': [], 'match': [{'field': 'project', 'value': name}]}
+        projects = [{'id': name, 'name': name.upper(), 'over': [], 'patterns': {'project': [f'^{name}$']}}
                     for name in 'ab']
         records = {'projects': projects, 'tasks': [], 'entries': [], 'sessions': []} | records
         events = [{'v': 1, 'source': source, 'machine': source, 'id': f'{start}:{project}', 'type': 'work',
@@ -61,7 +61,7 @@ class OverviewTest(unittest.TestCase):
                 self.assertEqual(self.report(params, *work)['summary']['totals']['unclaimed_seconds'], unclaimed)
 
     def test_time_matching_several_projects_counts(self):
-        both = [{'id': name, 'name': name, 'over': [], 'match': [{'field': 'project', 'value': 'x'}]} for name in 'ab']
+        both = [{'id': name, 'name': name, 'over': [], 'patterns': {'project': ['^x$']}} for name in 'ab']
         self.assertEqual(self.rows({'date': 'all', 'group_by': 'project'}, ('01-01T10:00', 40, 'x', 'pi'),
                                    projects=both), [('Several projects', 40, 30)])
 

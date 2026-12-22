@@ -36,8 +36,8 @@ class SessionsTest(unittest.TestCase):
     """Projects `a`, `b` and `c` match by name; the first two have a task each."""
 
     def build(self, events, *edits, tasks=('a', 'b')):
-        projects = [{'id': name, 'over': [], 'match': [{'field': 'project', 'value': name}]} for name in 'abc']
-        tasks = [{'id': name.upper(), 'projects': [name], 'match': [{'field': 'project', 'value': name}]}
+        projects = [{'id': name, 'over': [], 'patterns': {'project': [f'^{name}$']}} for name in 'abc']
+        tasks = [{'id': name.upper(), 'projects': [name], 'patterns': {'project': [f'^{name}$']}}
                  for name in tasks]
         records = {'projects': projects, 'tasks': tasks, 'entries': [], 'sessions': list(edits)}
         items = entries(events)
@@ -67,8 +67,8 @@ class SessionsTest(unittest.TestCase):
 
     def test_work_without_a_task_joins_a_task_of_the_same_project(self):
         plain = event(0, 'a', kind='plain')
-        projects = [{'id': name, 'over': [], 'match': [{'field': 'project', 'value': name}]} for name in 'ac']
-        task = {'id': 'A', 'projects': ['a'], 'match': [{'field': 'type', 'value': 'tagged'}]}
+        projects = [{'id': name, 'over': [], 'patterns': {'project': [f'^{name}$']}} for name in 'ac']
+        task = {'id': 'A', 'projects': ['a'], 'patterns': {'type': ['^tagged$']}}
         records = {'projects': projects, 'tasks': [task], 'entries': [], 'sessions': []}
         for other, expected in (('a', ['A']), ('c', [None, 'A'])):
             items = entries([dict(plain, project=other), dict(event(9, other), type='plain'),

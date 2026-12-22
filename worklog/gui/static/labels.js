@@ -1,16 +1,18 @@
 import {api} from './api.js';
 import {el} from './dom.js';
-import {fieldName, nextColor, pickAttribute} from './fields.js';
+import {fieldName, nextColor, patternName, pickAttribute} from './fields.js';
+import {addRegex, addValue, listPatterns, projectId, removeRegex, saveProjects} from './patterns.js';
 import {dot, openPicker} from './picker.js';
 import {edit, project, state, timezone} from './state.js';
 import {timeLabel} from './time.js';
 
-const same = (a, b) => a.field === b.field && a.value === b.value;
 const post = (path, body) => api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-const fields = {projects: ['id', 'revision', 'name', 'color', 'archived', 'match', 'over'], tasks: ['id', 'revision', 'name', 'color', 'archived', 'match', 'projects']};
-const pickFields = (kind, record) => Object.fromEntries(fields[kind].filter(key => key in record).map(key => [key, record[key]]));
+const taskFields = ['id', 'revision', 'name', 'color', 'archived', 'patterns', 'projects'];
+const saveTask = record => ['tasks', Object.fromEntries(taskFields.filter(key => key in record).map(key => [key, record[key]]))];
+const projectIds = () => state.report.projects.map(row => row.id);
 
 const attributeText = ({field, value}) => [el('span', {class: 'muted'}, fieldName(field)), ` ${value}`];
+const patternText = ({key, regex}) => [el('span', {class: 'muted'}, patternName(key)), ' ', el('code', null, regex)];
 // Most suggestions are detected projects, so only name other attributes.
 const suggestionText = item => item.field === 'project' ? item.value : attributeText(item);
 const chip = (content, label, remove) => el('span', {class: 'chip'}, content,
@@ -19,7 +21,7 @@ const chip = (content, label, remove) => el('span', {class: 'chip'}, content,
 /** Edit or create a project or task. The two only differ in what they relate to. */
 export function editLabel(kind, record = {}) {
   const noun = kind === 'projects' ? 'project' : 'task';
-  const draft = {name: '', color: nextColor(state.report[kind]), archived: false, match: [], projects: [], ...record};
+  const draft = {name: '', color: nextColor(state.report[kind]), archived: false, patterns: {}, projects: [], ...record};
   const winners = new Map();
   let generation = 0;
   const name = el('input', {value: draft.name, required: true, autocomplete: 'off', placeholder: 'Name'});
@@ -31,20 +33,33 @@ export function editLabel(kind, record = {}) {
   const problem = el('p', {class: 'problem', role: 'alert', hidden: true});
   const submit = el('button', {class: 'primary'}, record.id ? 'Save' : `Create ${noun}`);
 
+  const key = el('input', {class: 'pattern-key', list: 'pattern-keys', placeholder: 'Anything', 'aria-label': 'Attribute, such as branch or git.branch', spellcheck: 'false', autocomplete: 'off'});
+  const regex = el('input', {class: 'pattern-regex', placeholder: 'Regular expression', 'aria-label': 'Regular expression', spellcheck: 'false', autocomplete: 'off',
+    onkeydown: event => { if (event.key === 'Enter' && regex.value) { event.preventDefault(); addTyped(); } }});
+  const addTyped = () => {
+    if (!regex.value) return;
+    draft.patterns = addRegex(draft.patterns, key.value.trim() || 'match', regex.value);
+    key.value = regex.value = '';
+    render();
+  };
+  const keys = el('datalist', {id: 'pattern-keys'});
+  api('/api/fields').then(({fields}) => keys.replaceChildren(...['window_title', ...fields.map(({field}) => field.replace(/^data\./, ''))]
+    .map(value => el('option', {value})))).catch(() => {});
+
   const add = (field, value) => {
-    if (!draft.match.some(item => same(item, {field, value}))) draft.match = [...draft.match, {field, value}];
+    draft.patterns = addValue(draft.patterns, field, value);
     if (!name.value) name.value = value.split('/').filter(Boolean).at(-1);
     render();
   };
 
   async function count() {
     const request = ++generation;
-    if (!draft.match.length) {
-      matches.replaceChildren(kind === 'tasks' ? 'Without attributes, only label sessions by hand.' : 'Add an attribute to match activity.');
+    if (!Object.keys(draft.patterns).length) {
+      matches.replaceChildren(kind === 'tasks' ? 'Without patterns, only label sessions by hand.' : 'Add a pattern to match activity.');
       return;
     }
     try {
-      const result = await post('/api/match', {match: draft.match, ...(draft.id && {id: draft.id}), ...(kind === 'tasks' && {projects: draft.projects})});
+      const result = await post('/api/match', {patterns: draft.patterns, ...(draft.id && {id: draft.id}), ...(kind === 'tasks' && {projects: draft.projects})});
       if (request !== generation) return;
       const latest = result.last && `, last on ${timeLabel(result.last, timezone(), true)}`;
       // Projects which already have an order need no question.
@@ -64,12 +79,18 @@ export function editLabel(kind, record = {}) {
   }
 
   function render() {
-    attributes.replaceChildren(...draft.match.map(item => chip(attributeText(item), `${fieldName(item.field)} ${item.value}`, () => {
-      draft.match = draft.match.filter(other => other !== item);
-      render();
-    })), el('button', {type: 'button', class: 'label empty-label', onclick: event => pickAttribute(event.currentTarget, {
+    attributes.replaceChildren(...listPatterns(draft.patterns).map(item => {
+      const remove = () => { draft.patterns = removeRegex(draft.patterns, item.key, item.regex); render(); };
+      const text = el('button', {type: 'button', class: 'pattern', title: 'Edit', onclick: () => {
+        remove();
+        key.value = item.key === 'match' ? '' : item.key;
+        regex.value = item.regex;
+        regex.focus();
+      }}, patternText(item));
+      return chip(text, `${patternName(item.key)} ${item.regex}`, remove);
+    }), el('button', {type: 'button', class: 'label empty-label', onclick: event => pickAttribute(event.currentTarget, {
       custom: true, placeholder: 'Match by…', projects: kind === 'tasks' ? draft.projects.join() : '', onpick: add,
-    })}, '+ Attribute'));
+    })}, '+ Recorded value'));
     if (kind === 'tasks') linked.replaceChildren(...draft.projects.map(id => chip([dot(project(id)?.color), project(id)?.name ?? 'Deleted project'], project(id)?.name, () => {
       draft.projects = draft.projects.filter(other => other !== id);
       render();
@@ -100,21 +121,22 @@ export function editLabel(kind, record = {}) {
 
   const form = el('form', {class: 'editor', onsubmit: event => {
     event.preventDefault();
+    addTyped();
     draft.name = name.value.trim();
-    const steps = [[kind, pickFields(kind, draft)]];
+    const own = record.id ?? projectId(draft.name, projectIds());
+    const steps = [kind === 'projects' ? saveProjects({id: own, draft, record}) : saveTask(draft)];
     for (const [id, winner] of winners) {
-      steps.push(([result]) => {
-        const own = result.saved[0].id;
-        return ['prefer', winner === 'this' ? {project_id: own, over: [id]} : {project_id: id, over: [own]}];
-      });
+      steps.push(['prefer', winner === 'this' ? {project_id: own, over: [id]} : {project_id: id, over: [own]}]);
     }
     save(`${record.id ? 'Saved' : 'Created'} ${draft.name}`, ...steps);
   }},
   el('div', {class: 'editor-name'}, color, name),
   kind === 'tasks' && el('section', null, el('h3', null, 'Projects'), linked, el('p', {class: 'hint'}, 'If any are set, the task only matches within them.')),
-  el('section', null, el('h3', null, 'Matches any of'), attributes, matches), suggestions, problem,
+  el('section', null, el('h3', null, 'Matches any of'), attributes,
+    el('div', {class: 'pattern-form'}, key, regex, el('button', {type: 'button', onclick: addTyped}, 'Add'), keys),
+    el('p', {class: 'hint'}, 'Upper and lower case are the same. Leave the attribute empty to search all of them.'), matches), suggestions, problem,
   el('div', {class: 'editor-actions'},
-    record.id && el('button', {type: 'button', class: 'danger', onclick: () => save(`Deleted ${record.name}`, [kind, {id: record.id, revision: record.revision, deleted: true}])}, 'Delete'),
+    record.id && el('button', {type: 'button', class: 'danger', onclick: () => save(`Deleted ${record.name}`, kind === 'projects' ? saveProjects({id: record.id, record}) : ['tasks', {id: record.id, revision: record.revision, deleted: true}])}, 'Delete'),
     record.id && el('label', {class: 'check'}, el('input', {type: 'checkbox', checked: draft.archived, onchange: event => { draft.archived = event.target.checked; }}), 'Archived'),
     el('span', {class: 'spacer'}),
     el('button', {type: 'button', onclick: () => dialog.close()}, 'Cancel'), submit));
@@ -123,10 +145,10 @@ export function editLabel(kind, record = {}) {
   document.body.append(dialog);
   render();
   dialog.showModal();
-  (record.id || draft.match.length ? submit : name).focus();
+  (record.id || Object.keys(draft.patterns).length ? submit : name).focus();
   if (kind === 'projects') api('/api/suggestions').then(result => {
     const show = () => {
-      const rest = result.suggestions.filter(item => !draft.match.some(other => same(item, other)));
+      const rest = result.suggestions.filter(item => addValue(draft.patterns, item.field, item.value) !== draft.patterns);
       suggestions.replaceChildren(...(rest.length ? [el('h3', null, 'Recent activity outside your projects')] : []), ...rest.map(item =>
         el('button', {type: 'button', class: 'label empty-label', onclick: () => { add(item.field, item.value); show(); }}, '+ ', suggestionText(item))));
     };
@@ -146,7 +168,7 @@ export function labelPage(kind) {
     el('button', {type: 'button', class: 'label-name', 'data-focus': row.id, onclick: () => editLabel(kind, row)}, dot(row.color), row.name),
     el('div', {class: 'chips'},
       kind === 'tasks' && row.projects.map(id => project(id)).filter(Boolean).map(owner => el('span', {class: 'chip'}, dot(owner.color), owner.name)),
-      row.match.map(item => el('span', {class: 'chip'}, attributeText(item))),
+      listPatterns(row.patterns).map(item => el('span', {class: 'chip'}, patternText(item))),
       row.archived && el('span', {class: 'badge'}, 'Archived')))))
       : el('p', {class: 'card empty'}, `No ${kind} yet.`),
   ];
@@ -160,9 +182,9 @@ export function suggestionPanel() {
       openPicker(event.currentTarget, {
         label: 'Project', placeholder: 'Add to project…',
         items: [
-          {label: 'New project…', pick: () => editLabel('projects', {match: [{field: item.field, value: item.value}], name: item.value.split('/').at(-1)})},
+          {label: 'New project…', pick: () => editLabel('projects', {patterns: addValue({}, item.field, item.value), name: item.value.split('/').at(-1)})},
           ...state.report.projects.filter(row => !row.archived).map(row => ({label: row.name, color: row.color, heading: 'Add to',
-            pick: () => edit(`Added to ${row.name}`, ['projects', {...pickFields('projects', row), match: [...row.match, {field: item.field, value: item.value}]}]).catch(() => {})})),
+            pick: () => edit(`Added to ${row.name}`, saveProjects({id: row.id, record: row, draft: {...row, patterns: addValue(row.patterns, item.field, item.value)}})).catch(() => {})})),
         ],
       });
     }}, '+ ', suggestionText(item))));
@@ -188,16 +210,20 @@ export function firstRun(recorded) {
       for (const row of rows.filter(({box}) => box.checked)) {
         const name = row.name.value.trim() || row.item.value;
         const key = name.toLowerCase();
-        if (!projects.has(key)) projects.set(key, {name, match: []});
-        projects.get(key).match.push({field: row.item.field, value: row.item.value});
+        if (!projects.has(key)) projects.set(key, {name, patterns: {}});
+        const item = projects.get(key);
+        item.patterns = addValue(item.patterns, row.item.field, row.item.value);
       }
       const colors = [];
-      const steps = [...projects.values()].map(item => {
+      const ids = projectIds();
+      const created = [...projects.values()].map(item => {
         const color = nextColor(colors);
         colors.push({color});
-        return ['projects', {...item, color}];
+        const id = projectId(item.name, ids);
+        ids.push(id);
+        return {id, draft: {...item, color}};
       });
-      edit(steps.length === 1 ? 'Created 1 project' : `Created ${steps.length} projects`, ...steps).catch(() => {});
+      edit(created.length === 1 ? 'Created 1 project' : `Created ${created.length} projects`, saveProjects(...created)).catch(() => {});
     });
   }).catch(error => list.replaceChildren(el('li', {class: 'problem'}, error.message)));
   return el('section', {class: 'card padded first-run'}, el('h2', null, 'Choose your projects'),
