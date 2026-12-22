@@ -14,15 +14,15 @@ Build a local-first dashboard over the existing journal. Python owns interpretat
 
 ## Milestones
 
-- [ ] Reporting contracts, policies and configuration.
-- [ ] Synced tasks, rules and decisions with revision checks.
-- [ ] Deterministic activity streams and correlations.
-- [ ] Session inference, overlap resolution, corrections and per-session rounding.
-- [ ] Shared summary engine, CLI and JSON export.
-- [ ] Local HTTP server, API and packaged assets.
-- [ ] Overview, timeline and evidence inspection.
-- [ ] Task management, rule previews and review workflows.
-- [ ] Settings previews, summary drill-down and JSON downloads.
+- [x] Reporting contracts, policies and configuration.
+- [x] Synced tasks, rules and decisions with revision checks.
+- [x] Deterministic activity streams and correlations.
+- [x] Session inference, overlap resolution, corrections and per-session rounding.
+- [x] Shared summary engine, CLI and JSON export.
+- [x] Local HTTP server, API and packaged assets.
+- [x] Overview, timeline and evidence inspection.
+- [x] Task management, rule previews and review workflows.
+- [x] Settings previews, summary drill-down and JSON downloads.
 - [ ] Integration, performance checks and documentation.
 
 Test isolated multi-source journals, branch reuse, concurrent changes, conflicts, manual overrides, midnight and DST, and CLI/browser/export agreement. Measure realistic reads before adding indexing; cache by journal and policy revisions if needed. Validate real data read-only. Direct embedding in invoicer is deferred.
