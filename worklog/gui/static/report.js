@@ -2,7 +2,6 @@ export const dimensions = {
   year: 'Year', month: 'Month', day: 'Day', task: 'Task', project: 'Project',
   branch: 'Branch', repository: 'Repository', source: 'Source', machine: 'Machine',
 };
-export const filters = ['task', 'project', 'branch', 'repository', 'source', 'machine'];
 export const statuses = {assigned: 'Assigned', unassigned: 'Unassigned', conflict: 'Conflict', excluded: 'Excluded'};
 
 export function el(tag, attrs, ...children) {
@@ -22,8 +21,8 @@ export function option(value, label, selected = false) {
 }
 
 export function taskOptions(tasks, selected = '', placeholder = 'Choose a task') {
-  return [option('', placeholder, !selected), ...tasks.map(task => option(
-    task.id, task.archived ? `${task.name} (archived)` : task.name, task.id === selected,
+  return [option('', placeholder, !selected), ...tasks.map(task => option(task.id,
+    `${task.name}${task.project ? ` · ${task.project}` : ''}${task.archived ? ' (archived)' : ''}`, task.id === selected,
   ))];
 }
 
@@ -104,6 +103,8 @@ export function queryFor(period, data) {
     if (after >= before) throw new Error('The end date must be after the start date.');
     query.set('after', after);
     query.set('before', before);
+  } else if (period === 'all') {
+    query.set('date', 'all');
   } else {
     const date = data.get(period);
     const month = period === 'month' ? Number(date.slice(5)) : 1;
@@ -113,10 +114,6 @@ export function queryFor(period, data) {
   const groups = data.getAll('group_by');
   if (!groups.length) throw new Error('Choose at least one grouping dimension.');
   query.set('group_by', groups.join(','));
-  for (const key of filters) {
-    const value = data.get(key)?.trim();
-    if (value) query.set(key, value);
-  }
   return query;
 }
 
@@ -175,13 +172,22 @@ export function metrics(summary) {
   )));
 }
 
-export function overview(state, drill) {
+export function overview(state, drill, widenPeriod) {
   const {summary} = state;
   const {rows, group_by: groups, period} = summary;
   const bounds = period.start || period.end_exclusive
     ? `${period.start?.slice(0, 10) ?? 'Open start'} → ${period.end_exclusive ? `${period.end_exclusive.slice(0, 10)} (exclusive)` : 'Open end'}` : 'All time';
   const labels = `${bounds} · ${period.timezone}`;
-  if (!rows.length) return [metrics(summary), panel('Summary', labels, empty('No summary rows', 'Try another period or clear the report filters.'))];
+  if (!rows.length) {
+    const points = state.sessions.filter(session => session.actual_seconds === 0);
+    const pointOnly = points.length > 0 && points.length === state.sessions.length;
+    return [metrics(summary), panel('Summary', labels, pointOnly ?
+      el('div', {class: 'empty'}, el('strong', null, 'Point activity found, but no time was recorded'),
+        el('p', null, `${points.length.toLocaleString()} zero-duration ${points.length === 1 ? 'session matches' : 'sessions match'} this report.`),
+        el('div', {class: 'empty-actions'}, el('a', {href: '#timeline'}, 'See point activity in Timeline'), widenPeriod)) :
+      el('div', {class: 'empty'}, el('strong', null, 'No accounted time in this report'),
+        el('p', null, 'Choose another period or clear filters to see more activity.'), widenPeriod))];
+  }
   const maximum = rows.reduce((max, row) => Math.max(max, row.actual_seconds, row.rounded_seconds), 0);
   const amount = (seconds, kind) => {
     const bar = el('span', {class: `amount-fill ${kind}`, 'aria-hidden': 'true'});
@@ -211,15 +217,17 @@ export function sessionTimes(session, timezone) {
   return `${timeLabel(session.start, timezone)}${showOffsets ? ` ${startOffset}` : ''} – ${timeLabel(session.end, timezone, start !== end)}${showOffsets ? ` ${endOffset}` : ''}`;
 }
 
-function sessionContext(evidence) {
+export const evidenceProject = (session, index) => session.evidence_projects?.[index] ?? session.evidence[index].project;
+
+function sessionContext(session) {
   const fields = [
-    ['Project', event => event.project], ['Branch', event => event.branch], ['Repo', event => event.data?.repository],
+    ['Project', (_, index) => evidenceProject(session, index)], ['Branch', event => event.branch], ['Repo', event => event.data?.repository],
     ['Source', event => event.source],
   ];
   const values = fields.map(() => new Set());
-  for (const event of evidence) {
+  for (const [evidenceIndex, event] of session.evidence.entries()) {
     fields.forEach(([, select], index) => {
-      const value = select(event);
+      const value = select(event, evidenceIndex);
       if (typeof value === 'string' && value && values[index].size < 3) values[index].add(value);
     });
     if (values.every(items => items.size === 3)) break;
@@ -291,7 +299,7 @@ export function sessionList(state, sessions, inspect, {action, visibility = {}, 
       return el('section', {class: 'day'},
         el('h3', null, el('time', {datetime: date}, dayFormat.format(new Date(date)))), scale?.axis,
         el('ul', {class: 'session-list'}, items.map(session => {
-          const context = sessionContext(session.evidence);
+          const context = sessionContext(session);
           const count = session.evidence.length;
           return el('li', {class: 'session-row'},
             el('div', {class: 'session-when'}, el('strong', null, sessionTimes(session, timezone)),
@@ -316,7 +324,9 @@ export function sessionList(state, sessions, inspect, {action, visibility = {}, 
   return el('div', null, pointCount > 0 && el('div', {class: 'list-controls point-controls'},
     el('label', {class: 'check'}, el('input', {type: 'checkbox', checked: visibility.hidePoints,
       onchange: event => { visibility.hidePoints = event.target.checked; refresh(); }}), 'Hide zero-duration points'),
-    el('span', {class: 'field-hint'}, `${pointCount.toLocaleString()} ${pointCount === 1 ? 'point' : 'points'}`)), body);
+    el('span', {class: 'field-hint'}, pointCount === ordered.length ?
+      `${pointCount.toLocaleString()} ${pointCount === 1 ? 'point' : 'points'} · no recorded time` :
+      `${pointCount.toLocaleString()} ${pointCount === 1 ? 'point' : 'points'}`)), body);
 }
 
 export function evidenceInspector(state, session, action) {

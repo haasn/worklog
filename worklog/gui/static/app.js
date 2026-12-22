@@ -1,11 +1,12 @@
 import {
-  api, dimensions, downloadSummary, el, empty, evidenceInspector, filters, localDate,
+  api, dimensions, downloadSummary, el, empty, evidenceInspector, localDate,
   option, overview, panel, queryFor, sessionList, statuses, taskOptions,
 } from './report.js';
 import {createEditor} from './editor.js';
-import {manage, ruleEditor, taskEditor} from './manage.js';
+import {manage, taskEditor, tasksInScope} from './manage.js';
 import {correctSession, review} from './review.js';
 import {settings, settingsEditor} from './settings.js';
+import {isDataKey, observedInput, projectScope, selectorCatalog, selectorLabels} from './selectors.js';
 
 const views = {
   overview: ['Activity reporting', 'Overview', 'Understand how your journal adds up, from recorded activity to rounded time.'],
@@ -22,6 +23,12 @@ const content = byId('content');
 const inspector = byId('inspector');
 const groups = byId('groups');
 const filterPopover = byId('filters');
+const catalog = selectorCatalog();
+const dataFilters = new Map();
+let projects = [];
+let scope;
+let requestedScope;
+let filterAttempt = 0;
 let state;
 let activeQuery = new URLSearchParams('group_by=task');
 let lastRequestedQuery = activeQuery;
@@ -30,10 +37,11 @@ let drill;
 let timelineStatus = '';
 const timelineVisibility = {};
 const reviewVisibility = {};
-const openEditor = createEditor(byId('editor'), (query, success, undo) => {
+function refreshReport(success, undo) {
   notify(success, undo);
-  load(query);
-});
+  return pending ? load(lastRequestedQuery, requestedScope) : load(activeQuery, scope);
+}
+const openEditor = createEditor(byId('editor'), (_query, success, undo) => refreshReport(success, undo));
 const edit = options => openEditor(state, activeQuery, options);
 
 function notify(message, undo) {
@@ -70,7 +78,66 @@ function updatePeriod() {
 function updateControlCounts() {
   const data = new FormData(controls);
   byId('group-count').textContent = data.getAll('group_by').length;
-  byId('filter-count').textContent = filters.filter(key => data.get(key)?.trim()).length;
+  byId('filter-count').textContent = [...activeQuery.keys()].filter(key => key === 'task' || Object.hasOwn(selectorLabels, key) || isDataKey(key)).length;
+}
+
+function draftScope() {
+  return projectScope(projectFilter.text(), projectFilter.literal(), projects);
+}
+
+async function draftSelectors() {
+  await catalog.get();
+  return catalog.scoped(draftScope());
+}
+
+function updateTaskFilter(projectScope) {
+  if (!state) return;
+  const selected = fields.task.value;
+  const tasks = tasksInScope(state.records.tasks, projectScope);
+  fields.task.replaceChildren(...taskOptions(tasks, selected, 'Any task'));
+}
+
+function applyProject(project) {
+  filterAttempt++;
+  projectFilter.set(project ?? '', project !== undefined);
+  const nextScope = draftScope();
+  const query = new URLSearchParams(lastRequestedQuery);
+  if (nextScope) query.set('project', nextScope.pattern);
+  else query.delete('project');
+  if (state && nextScope && !tasksInScope(state.records.tasks, nextScope).some(task => task.id === query.get('task'))) query.delete('task');
+  if (!query.has('task')) fields.task.value = '';
+  load(query, nextScope);
+}
+
+async function loadProjects() {
+  const list = byId('project-links');
+  try {
+    projects = (await catalog.get()).project;
+    list.replaceChildren(...(projects.length ? projects.map(project => el('button', {class: 'project-link', type: 'button',
+      'data-project': project, title: project, onclick: () => applyProject(project)}, project)) : [el('p', null, 'No observed projects')]));
+    markProjects();
+  } catch {
+    list.replaceChildren(el('button', {class: 'project-link', type: 'button', onclick: loadProjects}, 'Retry loading projects'));
+  }
+}
+
+function markProjects() {
+  byId('all-projects').setAttribute('aria-pressed', String(!scope));
+  for (const button of byId('project-links').querySelectorAll('[data-project]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.project === scope?.exact));
+  }
+}
+
+function widenPeriod() {
+  return activeQuery.get('date') !== 'all' && el('button', {class: 'small', type: 'button', onclick: () => {
+    fields.period.value = 'all';
+    updatePeriod();
+    const query = new URLSearchParams(activeQuery);
+    query.delete('after');
+    query.delete('before');
+    query.set('date', 'all');
+    load(query, scope);
+  }}, 'View all time');
 }
 
 function showError(message) {
@@ -80,7 +147,7 @@ function showError(message) {
 
 function correct(session) {
   if (inspector.open) inspector.close();
-  correctSession(state, edit, session);
+  correctSession(state, edit, session, scope);
 }
 
 function inspect(session) {
@@ -101,6 +168,7 @@ function timeline() {
   const included = drill && new Set(drill.session_ids);
   const sessions = state.sessions.filter(session => (!included || included.has(session.id)) && (!timelineStatus || session.status === timelineStatus));
   const count = `${sessions.length.toLocaleString()} ${sessions.length === 1 ? 'session' : 'sessions'}`;
+  const widen = !state.sessions.length && widenPeriod();
   return panel('Work sessions', `${count} · ${state.policy.timezone}`,
     el('div', {class: 'list-controls'},
       el('label', {class: 'field inline'}, el('span', null, 'Status'), el('select', {onchange: event => {
@@ -111,6 +179,7 @@ function timeline() {
       drill && el('div', {class: 'drill'}, el('span', null, `Summary row: ${Object.values(drill.group).join(' / ')}`),
         el('button', {class: 'small', type: 'button', onclick: () => { drill = undefined; render(); content.querySelector('select').focus(); }}, 'Clear')),
     ), sessionList(state, sessions, inspect, {visibility: timelineVisibility, tracks: true}),
+    widen && el('div', {class: 'panel-note'}, widen),
     el('p', {class: 'panel-note'}, 'Tracks show elapsed time since the start of each local day and stop at its end. Text durations show whole sessions.'));
 }
 
@@ -130,11 +199,13 @@ function render() {
   timezone.hidden = !state;
   if (state) timezone.textContent = state.policy.timezone;
   controls.hidden = view === 'tasks' || view === 'settings';
+  byId('project-scope').hidden = !scope || view === 'settings';
+  byId('scope-name').textContent = scope?.exact !== undefined ? `Project: ${scope.exact}` : scope ? `Project search: ${scope.text}` : '';
+  markProjects();
   const actions = [];
   if (state && view === 'overview') actions.push(el('button', {type: 'button', onclick: () => downloadSummary(state.summary)}, '↓ Download JSON'));
   if (state && view === 'tasks') actions.push(
-    el('button', {type: 'button', disabled: !state.records.tasks.some(task => !task.archived), onclick: () => ruleEditor(state, edit)}, '+ New rule'),
-    el('button', {type: 'button', class: 'primary', onclick: () => taskEditor(edit)}, '+ New task'),
+    el('button', {type: 'button', class: 'primary', onclick: () => taskEditor(edit, {catalog, project: scope?.exact})}, '+ New task'),
   );
   if (state && view === 'settings') actions.push(el('button', {type: 'button', class: 'primary', onclick: () => settingsEditor(state, edit)}, 'Edit policy'));
   byId('heading-actions').replaceChildren(...actions);
@@ -144,15 +215,17 @@ function render() {
   reviewCount.textContent = count.toLocaleString();
   if (state) {
     const nodes = {
-      overview: () => overview(state, showDrill), timeline: () => [timeline()],
-      review: () => review(state, inspect, correct, edit, reviewVisibility), tasks: () => manage(state, edit), settings: () => settings(state),
+      overview: () => overview(state, showDrill, widenPeriod()), timeline: () => [timeline()],
+      review: () => review(state, inspect, correct, edit, {visibility: reviewVisibility, scope, catalog, widenPeriod: widenPeriod()}),
+      tasks: () => manage(state, edit, {catalog, scope}), settings: () => settings(state),
     };
     content.replaceChildren(...nodes[view]());
   }
 }
 
-async function load(query) {
+async function load(query, nextScope = scope) {
   lastRequestedQuery = query;
+  requestedScope = nextScope;
   pending?.abort();
   const controller = new AbortController();
   pending = controller;
@@ -171,12 +244,9 @@ async function load(query) {
       activeQuery.set('date', fields.month.value);
     }
     state = result;
+    scope = nextScope;
     drill = undefined;
-    const task = fields.task.value;
-    const options = taskOptions(result.records.tasks, task, 'Any task');
-    if (task && !result.records.tasks.some(record => record.id === task)) options.push(option(task, 'Unavailable task', true));
-    fields.task.replaceChildren();
-    for (const item of options) fields.task.append(item);
+    updateTaskFilter(draftScope());
     updateControlCounts();
     render();
   } catch (error) {
@@ -194,25 +264,64 @@ async function load(query) {
 
 byId('group-fields').append(...Object.entries(dimensions).map(([key, label]) => el('label', {class: 'check'},
   el('input', {type: 'checkbox', name: 'group_by', value: key, checked: key === 'task'}), label)));
-byId('filter-fields').append(...filters.map(key => el('label', {class: 'field'}, el('span', null, dimensions[key]), key === 'task'
-  ? el('select', {name: key}, option('', 'Any task'))
-  : el('input', {name: key, placeholder: `Any ${key}`, autocomplete: 'off'}))));
+const projectFilter = observedInput('Project', {placeholder: 'Find a project', choices: async () => (await catalog.get()).project,
+  onchange: () => updateTaskFilter(draftScope())});
+const selectorFilters = new Map(Object.entries(selectorLabels).filter(([key]) => key !== 'project').map(([key, label]) => [key,
+  observedInput(label, {placeholder: `Any ${label.toLowerCase()}`, choices: async () => (await draftSelectors())[key] ?? []})]));
+byId('filter-fields').append(projectFilter.field,
+  el('label', {class: 'field'}, el('span', null, 'Task'), el('select', {name: 'task'}, option('', 'Any task'))),
+  ...[...selectorFilters.values()].map(input => input.field));
+const addDataFilter = byId('add-data-filter');
+addDataFilter.addEventListener('click', () => {
+  const key = observedInput('Event data key', {placeholder: 'data.cwd', choices: async () => Object.keys(await draftSelectors()).filter(isDataKey)});
+  const value = observedInput('Event data value', {placeholder: 'Any value', choices: async () => (await draftSelectors())[key.text()] ?? []});
+  const row = el('div', {class: 'data-filter'}, key.field, value.field,
+    el('button', {class: 'small', type: 'button', 'aria-label': 'Remove event data filter', onclick: () => {
+      dataFilters.delete(row);
+      row.remove();
+      addDataFilter.focus();
+    }}, '×'));
+  dataFilters.set(row, {key, value});
+  byId('data-filters').append(row);
+  key.input.focus();
+});
+byId('all-projects').addEventListener('click', () => applyProject());
+byId('clear-project').addEventListener('click', () => {
+  applyProject();
+  byId('all-projects').focus();
+});
+loadProjects();
 seedDates();
 controls.addEventListener('change', event => {
   if (event.target === fields.period) updatePeriod();
 });
-controls.addEventListener('submit', event => {
+controls.addEventListener('submit', async event => {
   event.preventDefault();
+  const attempt = ++filterAttempt;
+  if (projectFilter.text() && projectFilter.literal() === undefined) {
+    await catalog.get().then(values => { projects = values.project; }, () => {});
+    if (attempt !== filterAttempt) return;
+  }
   let query;
+  const nextScope = draftScope();
   try {
     query = queryFor(fields.period.value, new FormData(controls));
+    if (fields.task.value) query.set('task', fields.task.value);
+    if (nextScope) query.set('project', nextScope.pattern);
+    for (const [key, input] of selectorFilters) if (input.pattern()) query.set(key, input.pattern());
+    for (const {key, value} of dataFilters.values()) {
+      if (!value.pattern()) continue;
+      if (!isDataKey(key.text())) throw new Error('Choose an event data key or enter one such as data.cwd.');
+      if (query.has(key.text())) throw new Error(`Use ${key.text()} only once in the report filters.`);
+      query.set(key.text(), value.pattern());
+    }
   } catch (error) {
     showError(error.message);
     byId('retry').hidden = true;
     return;
   }
   groups.open = filterPopover.open = false;
-  load(query);
+  load(query, nextScope);
 });
 document.addEventListener('click', event => {
   for (const popover of [groups, filterPopover]) {
@@ -225,7 +334,7 @@ for (const popover of [groups, filterPopover]) popover.addEventListener('keydown
     popover.querySelector('summary').focus();
   }
 });
-byId('retry').addEventListener('click', () => load(lastRequestedQuery));
+byId('retry').addEventListener('click', () => load(lastRequestedQuery, requestedScope));
 window.addEventListener('hashchange', () => {
   if (location.hash === '#main') return;
   if (currentView() !== 'timeline') drill = undefined;
