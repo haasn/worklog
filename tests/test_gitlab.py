@@ -1,0 +1,34 @@
+import unittest
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
+
+from worklog.config import SOURCES
+
+
+class GitLabTests(unittest.TestCase):
+    def test_failed_page_leaves_the_instance_checkpoint_unchanged(self):
+        importer = SOURCES['gitlab'](username='alice', instances=['gitlab.example.org'])
+        now = datetime.now(UTC)
+        instance = 'gitlab.example.org/alice'
+        cursor = {'checked': {instance: (now.date() - timedelta(days=4)).isoformat()}}
+        row = {'id': 33, 'project_id': 42, 'created_at': now.isoformat(), 'action_name': 'accepted',
+               'target_type': 'MergeRequest', 'target_title': 'not journaled'}
+        first_page = [row], {'X-Next-Page': '2'}
+        api = 'https://gitlab.example.org/api/v4'
+        with patch.object(importer, 'page', side_effect=[first_page, RuntimeError('unavailable')]) as page:
+            batches = importer.poll('desk', cursor)
+            batch = next(batches)
+            self.assertEqual(batch.cursor, cursor)
+            self.assertEqual(batch.events[0], {'v': 1, 'source': 'gitlab', 'machine': 'desk',
+                                               'id': 'gitlab.example.org:event:33', 'ts': now.isoformat(),
+                                               'type': 'pull_request.merged', 'data': {'repository_id': 42}})
+            with self.assertRaisesRegex(RuntimeError, 'unavailable'):
+                next(batches)
+            page.assert_called_with(api, 'events', page=2, per_page=100, sort='desc',
+                                    after=(now.date() - timedelta(days=8)).isoformat())
+
+        with patch.object(importer, 'page', side_effect=[first_page, ([], {})]):
+            replay, checkpoint = list(importer.poll('desk', batch.cursor))
+        self.assertEqual(replay.events, batch.events)
+        self.assertEqual(checkpoint.cursor, {'checked': {instance: now.date().isoformat()}})
+        self.assertNotEqual(cursor, checkpoint.cursor)

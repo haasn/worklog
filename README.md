@@ -91,6 +91,21 @@ Each entry records its local ref update time, the main repository directory name
 
 Each worktree resumes independently. Rewritten logs are replayed; expired entries cannot be recovered unless previously imported. Identical transitions of the same kind within a second are distinguished by occurrence. Moving the main repository changes the log identities and can cause reimports.
 
+## GitLab public activity
+
+Add to `~/.config/worklog/config.toml`:
+
+```toml
+[importers.gitlab]
+username = "alice"
+instances = ["gitlab.com", "https://gitlab.example.org/api/v4"]
+backfill_days = 30
+```
+
+The instance list and initial backfill are optional; the example shows their defaults except for the second instance. Each instance uses the same username. Preview with `worklog import gitlab --dry-run`. No token is used.
+
+The [user contribution feed](https://docs.gitlab.com/api/events/#retrieve-contribution-events-for-a-user) only exposes events available to anonymous visitors. Worklog keeps selected push, issue, merge request, approval and comment events, with the numeric project ID when present. It omits titles, contents, usernames and repository names from the journal. GitLab may omit some merge request or discussion activity. Subsequent polls catch up from the last successful poll on each instance, overlapping by two UTC days; they cannot recover events the feed no longer exposes.
+
 ## Fish history
 
 `worklog enable fish` reads from `$XDG_DATA_HOME/fish/fish_history` on the next import (default `~/.local/share/fish/fish_history`). For a named history, pass its file explicitly. No shell hooks are required.

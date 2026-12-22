@@ -14,6 +14,7 @@ from .importers.fish import Fish
 from .importers.forge import PublicForge
 from .importers.git import Git
 from .importers.pi import Pi
+from .importers.gitlab import GitLab
 
 SOURCES = {
     'activitywatch': ActivityWatch,
@@ -21,6 +22,7 @@ SOURCES = {
     'fish': Fish,
     'git': Git,
     'pi': Pi,
+    'gitlab': GitLab,
 }
 
 
