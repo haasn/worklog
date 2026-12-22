@@ -76,7 +76,7 @@ def parse_args(argv):
     sources = commands.add_parser('sources', help='list registered importers')
     enable = commands.add_parser('enable', help='enable an importer without polling it')
     enable.add_argument('source', choices=sorted(SOURCES))
-    enable.add_argument('path', nargs='?', help='history file, Pi sessions directory, Git repository or directory of repositories')
+    enable.add_argument('path', nargs='?', help='history file, Zed database, Pi sessions directory, or Git repository root')
     disable = commands.add_parser('disable', help='stop polling an importer but keep its settings')
     disable.add_argument('source', choices=sorted(SOURCES))
     for sub in (poll, show, status, sources, enable, disable):

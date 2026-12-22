@@ -4,7 +4,7 @@
 
 - Local JSONL journals, replay and duration extension handling, chronological reads.
 - Short-lived polling runner, per-source checkpoints, writer locking and dry runs.
-- CLI, importers for Claude Code, Pi, fish and Git reflogs, and isolated integration tests.
+- CLI, importers for Claude Code, Pi, fish, Git reflogs and Zed command palette history, and isolated integration tests.
 - Local ActivityWatch focus and idle intervals with app categories and opt-in title matches.
 - Checkout installer and optional five-minute systemd user timer.
 

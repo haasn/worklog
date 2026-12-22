@@ -39,6 +39,7 @@ python3 -m worklog enable pi          # ~/.pi/agent/sessions
 python3 -m worklog enable fish        # ~/.local/share/fish/fish_history
 python3 -m worklog enable git         # ~/dev
 python3 -m worklog enable activitywatch  # local ActivityWatch server
+python3 -m worklog enable zed         # Zed command palette history
 python3 -m worklog sources
 python3 -m worklog import --dry-run   # read and validate, preview counts
 python3 -m worklog import             # or specify one source: import claude
@@ -46,7 +47,7 @@ python3 -m worklog status
 python3 -m worklog events --date 2026-03-01 --source claude --json
 ```
 
-For a nonstandard location, pass a history file, Pi sessions directory or Git source directory after the name, e.g. `python3 -m worklog enable pi ~/other/sessions`. Relative paths are saved as absolute paths. `python3 -m worklog disable pi` keeps the path, checkpoint and journal. Re-enabling without a path reuses the saved setting.
+For a nonstandard location, pass a history file, Zed database, Pi sessions directory or Git source directory after the name, e.g. `python3 -m worklog enable pi ~/other/sessions`. Relative paths are saved as absolute paths. `python3 -m worklog disable pi` keeps the path, checkpoint and journal. Re-enabling without a path reuses the saved setting.
 
 These commands edit `[importers.NAME]` sections in `~/.config/worklog/config.toml`. Each section enables its importer unless `enabled = false`. Without configuration, no source is polled.
 
@@ -100,6 +101,12 @@ Each worktree resumes independently. Rewritten logs are replayed; expired entrie
 Each saved command produces one `shell.command` point with second precision. Only recognized literal first words such as `zed`, `git`, `make`, and `ninja` appear in `data.program`. These are development signals, not proof the command succeeded or a measure of working time. Arguments, path annotations and unknown command names are omitted. History does not reliably supply a working directory, branch or runtime.
 
 Fish can merge or prune history. Worklog checks the previously consumed bytes and replays changed history without deleting earlier observations. Entries with the same second and recorded program are counted by occurrence, so replacing one with another in that group is indistinguishable from replay. Commands fish never saved or pruned before polling cannot be recovered.
+
+## Zed command palette
+
+`worklog enable zed` reads `$XDG_DATA_HOME/zed/db/0-stable/db.sqlite` (default `~/.local/share/zed/db/0-stable/db.sqlite`) using a read-only SQLite connection. Pass a database path for Zed Preview or a nonstandard install.
+
+Each retained invocation produces an `editor.command` point. The importer saves no action name or typed query and cannot attribute invocations to a project or branch. Zed retains the last 1,000 invocations; ordinary typing and actions outside the palette are not captured.
 
 ## Coding agent histories
 

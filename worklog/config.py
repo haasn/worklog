@@ -13,8 +13,10 @@ from .importers.claude import Claude
 from .importers.fish import Fish
 from .importers.git import Git
 from .importers.pi import Pi
+from .importers.zed import Zed
 
-SOURCES = {'activitywatch': ActivityWatch, 'claude': Claude, 'fish': Fish, 'git': Git, 'pi': Pi}
+SOURCES = {'activitywatch': ActivityWatch, 'claude': Claude, 'fish': Fish,
+           'git': Git, 'pi': Pi, 'zed': Zed}
 
 
 def xdg(name: str, default: str) -> Path:

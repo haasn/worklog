@@ -1,6 +1,7 @@
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -75,6 +76,29 @@ class CliTest(unittest.TestCase):
         self.assertEqual((result['new'], result['duplicate']), (1, 1))
         resumed, = self.cli('import', 'fish')
         self.assertEqual((resumed['new'], resumed['duplicate']), (0, 0))
+
+    def test_zed_history_resume_and_replay(self):
+        path = self.base / 'data/zed/db/0-stable/db.sqlite'
+        path.parent.mkdir(parents=True)
+        db = sqlite3.connect(path)
+        self.addCleanup(db.close)
+        with db:
+            db.execute('CREATE TABLE command_invocations (id INTEGER PRIMARY KEY, '
+                       'command_name TEXT, user_query TEXT, last_invoked INTEGER)')
+            db.execute("INSERT INTO command_invocations VALUES (1, 'private action', 'private input', 100)")
+        self.cli('enable', 'zed')
+        self.assertEqual(self.cli('import', 'zed')[0]['new'], 1)
+        self.assertEqual(self.cli('import', 'zed')[0]['new'], 0)
+        with db:
+            db.execute("INSERT INTO command_invocations VALUES (2, 'private action', 'private input', 99)")
+        self.assertEqual(self.cli('import', 'zed')[0]['new'], 1)
+        (self.root / 'state/zed.json').unlink()
+        self.assertEqual(self.cli('import', 'zed')[0]['duplicate'], 2)
+        stored = self.cli('events', '--source', 'zed')
+        self.assertEqual([(e['type'], e['ts']) for e in stored],
+                         [('editor.command', '1970-01-01T00:01:39.000000Z'),
+                          ('editor.command', '1970-01-01T00:01:40.000000Z')])
+        self.assertNotIn('private', json.dumps(stored))
 
     def test_enable_activitywatch(self):
         self.cli('enable', 'activitywatch', 'unexpected-path', status=1)
