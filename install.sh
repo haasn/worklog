@@ -78,6 +78,9 @@ if [[ ! -e $config/worklog/config.toml && ! -L $config/worklog/config.toml ]]; t
     if [[ -f $data/fish/fish_history ]]; then
         offer fish 'fish history'
     fi
+    if [[ -f $data/zed/db/0-stable/db.sqlite ]]; then
+        offer zed 'Zed command palette history'
+    fi
     for git in "$HOME/dev/.git" "$HOME/dev"/*/.git; do
         if [[ -e $git ]]; then
             offer git 'repositories under ~/dev'
