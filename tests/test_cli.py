@@ -74,6 +74,13 @@ class CliTest(unittest.TestCase):
         event, = self.cli('events', '--source', 'git')
         self.assertEqual((event['project'], event['type']), ('project', 'git.commit'))
 
+    def test_event_dates(self):
+        self.cli('import')
+        self.assertEqual(len(self.cli('events', '--date=2026', '--after', '2026-02-01T01:00+01:00')), 1)
+        self.assertEqual(self.cli('events', '--date=2026-02', '--before', '2026-02-01'), [])
+        self.cli('events', '--date=2026-02-29', status=2)
+        self.cli('events', '--after=2026-02-02', '--before=2026-02-01', status=2)
+
     def test_preview_and_local_state(self):
         self.assertEqual(self.cli('import', '--dry-run')[0]['new'], 1)
         self.assertFalse(self.root.exists())

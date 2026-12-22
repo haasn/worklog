@@ -1,5 +1,6 @@
 import argparse
 import json
+import re
 import sys
 from contextlib import nullcontext
 from datetime import UTC, date, datetime
@@ -9,6 +10,26 @@ from .journal import Journal, events
 from .runner import locked, read_state, run
 
 
+def date_prefix(value):
+    try:
+        if not re.fullmatch(r'[0-9]{4}(-[0-9]{2}){0,2}', value):
+            raise ValueError
+        date.fromisoformat(value + '-01' * (2 - value.count('-')))
+    except ValueError:
+        raise argparse.ArgumentTypeError('expected YYYY, YYYY-MM or YYYY-MM-DD') from None
+    return value
+
+
+def boundary(value):
+    try:
+        stamp = datetime.fromisoformat(value)
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=UTC)
+        return stamp.astimezone(UTC).isoformat(timespec='microseconds').removesuffix('+00:00') + 'Z'
+    except (ValueError, OverflowError):
+        raise argparse.ArgumentTypeError('expected an ISO date or timestamp') from None
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(prog='worklog', description='Local activity journal')
     commands = parser.add_subparsers(dest='command', required=True)
@@ -16,7 +37,9 @@ def parse_args(argv):
     poll.add_argument('source', nargs='?', choices=sorted(SOURCES))
     poll.add_argument('--dry-run', action='store_true', help='preview counts without writing')
     show = commands.add_parser('events', help='list observations across machines')
-    show.add_argument('--date', type=date.fromisoformat, help='UTC start date (YYYY-MM-DD)')
+    show.add_argument('--date', type=date_prefix, help='UTC start date: YYYY, YYYY-MM or YYYY-MM-DD')
+    show.add_argument('--after', type=boundary, help='start at or after ISO date/time (default UTC)')
+    show.add_argument('--before', type=boundary, help='start before ISO date/time (default UTC)')
     show.add_argument('--source', help='event source namespace')
     status = commands.add_parser('status', help='show local importer health')
     sources = commands.add_parser('sources', help='list registered importers')
@@ -27,7 +50,10 @@ def parse_args(argv):
     disable.add_argument('source', choices=sorted(SOURCES))
     for sub in (poll, show, status, sources, enable, disable):
         sub.add_argument('--json', action='store_true', help='emit JSON Lines')
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.command == 'events' and args.after and args.before and args.after >= args.before:
+        show.error('--after must be earlier than --before')
+    return args
 
 
 def execute(args, config):
@@ -39,7 +65,7 @@ def execute(args, config):
 
     root = config.root / 'activity'
     if args.command == 'events':
-        for event in events(root, args.date.isoformat() if args.date else None):
+        for event in events(root, args.date, after=args.after, before=args.before):
             if args.source and event['source'] != args.source:
                 continue
             label = ' '.join(event[k] for k in ('ts', 'machine', 'source', 'type', 'project', 'branch') if k in event)
