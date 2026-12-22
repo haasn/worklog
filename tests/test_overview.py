@@ -80,6 +80,14 @@ class OverviewTest(unittest.TestCase):
                 self.assertEqual(self.report({'date': 'all', **params}, *work, tasks=[task])['task_seconds'],
                                  {'t': 3600, 'none': 3600})
 
+    def test_sessions_without_a_task_need_review_if_there_are_tasks(self):
+        task = {'id': 't', 'name': 'T', 'projects': [], 'patterns': {'source': ['^git$']}}
+        work = [('01-01T10:00', 60, 'a', 'git'), ('01-01T12:00', 30, 'a', 'pi'), ('01-01T14:00', 5, 'a', 'pi'),
+                ('01-01T16:00', 30, 'x', 'pi')]
+        for tasks, params, count in (([task], {}, 1), ([task], {'source': 'git'}, 1), ([], {}, 0)):
+            with self.subTest(tasks=tasks, params=params):
+                self.assertEqual(self.report({'date': 'all', **params}, *work, tasks=tasks)['review_count'], count)
+
     def test_chart_adds_up_to_the_total(self):
         work = [('01-31T23:40', 30, 'a', 'pi'), ('02-01T00:10', 10, 'b', 'pi'), ('02-02T10:00', 40, 'c', 'pi')]
         for params, unit, count in (({'date': '2026-02'}, 'day', 28), ({'date': '2026'}, 'month', 12),

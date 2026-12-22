@@ -18,14 +18,13 @@ const reserved = [...kept, 'project', 'task'];
 const byId = id => document.getElementById(id);
 const openGroups = new Set();
 
-/** What needs a decision. Without any tasks, there is nothing to choose from. */
+/** What needs a decision. */
 function pending() {
   const sessions = state.report.sessions.filter(item => !isShort(item) && !['excluded', 'unclaimed'].includes(item.status));
   const conflicts = sessions.filter(item => item.status === 'conflict');
   const ambiguous = sessions.filter(item => item.ambiguous.length);
   const unassigned = sessions.filter(item => item.status === 'unassigned' && !item.labelled);
-  const counted = state.report.tasks.length ? [...conflicts, ...ambiguous, ...unassigned] : [...conflicts, ...ambiguous];
-  return {conflicts, ambiguous, unassigned, count: new Set(counted).size};
+  return {conflicts, ambiguous, unassigned, count: sessions.filter(item => item.needs_review).length};
 }
 
 function filterBar() {
@@ -196,7 +195,7 @@ function navigation(current) {
     return node;
   };
   const pageItem = (key, changes = {}, name = pages[key], ...extra) => item(key, key === current && !(key === 'report' && (owner || label)), changes, key, name, extra);
-  const count = state.report ? pending().count : 0;
+  const count = state.report?.review_count ?? 0;
   const times = state.report?.project_seconds ?? {};
   const taskTimes = state.report?.task_seconds ?? {};
   const content = (seconds, row, none) => [row && dot(row.color), el('span', {class: `nav-name${row ? '' : ' muted'}`}, row?.name ?? none),
