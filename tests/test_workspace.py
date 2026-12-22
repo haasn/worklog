@@ -141,6 +141,17 @@ class WorkspaceTest(unittest.TestCase):
             {'field': 'project', 'value': 'other', 'count': 18},
             {'field': 'project', 'value': 'notes', 'count': 6}])
 
+    def test_branches_are_listed_by_last_use(self):
+        self.change('tasks', {'name': 'Other', 'patterns': {'branch': ['^new']}, 'projects': ['work']})
+        self.journal.append([{'v': 1, 'source': 'git', 'id': str(day), 'machine': 'machine', 'type': 'git.commit',
+                              'ts': f'2026-03-0{day}T10:00:00Z', 'project': project, 'branch': branch}
+                             for day, project, branch in ((4, 'work', 'old'), (5, 'work', 'new_v2'), (6, 'other', 'new'),
+                                                          (7, 'work', 'old'))])
+        rows = self.workspace.branches()['branches']
+        self.assertEqual([(row['branch'], row['count'], row['projects'], row['task']) for row in rows],
+                         [('old', 2, ['work'], False), ('new', 1, [], False), ('new_v2', 1, ['work'], True)])
+        self.assertEqual([row['branch'] for row in self.workspace.branches('work', '^N')['branches']], ['new_v2'])
+
     def test_attribute_values_and_draft_matches(self):
         self.journal.append([{'v': 1, 'source': 'pi', 'id': name, 'machine': 'machine', 'type': 'agent.prompt',
                               'ts': '2026-03-04T10:00:00Z', 'data': {'cwd': f'/home/me/src/{name}'}}
