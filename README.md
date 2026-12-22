@@ -52,6 +52,20 @@ These commands edit `[importers.NAME]` sections in `~/.config/worklog/config.tom
 
 Every command supports `--json` for JSON Lines on stdout. Errors go to stderr. Import exits nonzero if any importer failed, after trying the others. Run it manually or from a scheduler. A missed run delays collection only while the upstream history is retained.
 
+## Filtering events
+
+```sh
+worklog events --date 2026 --type 'git.*' --project example
+worklog events --date 2026-11 --source pi --source claude
+worklog events --date 2026-11-12 --machine laptop --program make
+worklog events --after 2026-11-12T09:00+01:00 --before 2026-11-12T17:00+01:00
+worklog events --category browser --where 'data.title_matches=example.*' --json
+```
+
+Filters apply to the observation's **start**, not its duration. `--date` accepts a UTC year, month or day. `--after` includes its boundary; `--before` excludes it. Both accept ISO dates (midnight) or timestamps, defaulting to UTC. You can combine all three.
+
+Use `--source`, `--type`, `--machine`, `--project`, `--branch`, `--device`, `--cwd`, `--program` or `--category` for case-sensitive matches. Quote shell patterns like `'agent.*'`. Repeat a field to match any of its patterns; different fields must all match. `--where FIELD=PATTERN` also supports dotted metadata paths and matches any member of a list. Missing fields never match. Use `--json` to inspect the available fields.
+
 ## ActivityWatch
 
 Requires a running [ActivityWatch](https://docs.activitywatch.net/en/latest/api/rest.html) server and watchers. Worklog reads local `currentwindow` and `afkstatus` buckets from `127.0.0.1:5600` (override `port` under `[importers.activitywatch]`). The first poll reads all available history. Later polls revisit the latest heartbeat in each bucket and append duration increases.
@@ -103,7 +117,7 @@ Each recorded submission produces one `agent.prompt` or `agent.command` point. C
 └── import.lock                         local writer lock
 ```
 
-`XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the respective base directories. Only `activity/` is intended for synchronization. Each writer needs a unique hostname. `events` reads all machines, collapses duplicate observations and duration updates, and sorts by timestamp. `--date` selects a UTC start day; `--source` selects the observation's producer, not necessarily its importer.
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the respective base directories. Only `activity/` is intended for synchronization. Each writer needs a unique hostname. `events` reads all machines, collapses duplicate observations and duration updates, and sorts by timestamp. `--source` selects the observation's producer, not necessarily its importer.
 
 ## Development
 
