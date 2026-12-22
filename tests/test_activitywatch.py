@@ -66,14 +66,14 @@ class ActivityWatchTest(unittest.TestCase):
             if path.is_file():
                 self.assertNotRegex(path.read_text(), 'private|konsole|title|URL')
 
-    def test_media_and_games(self):
-        apps = ['mpv', 'plplay', 'steam_app_123456', 'steam_app_123456-private']
+    def test_app_categories(self):
+        apps = ['mpv', 'plplay', 'steam_app_123456', 'steam_app_123456-private', 'dev.zed.Zed']
         self.windows = [row(i, i, app=app, title='private') for i, app in enumerate(apps)]
         self.collect()
         focus = [e for e in events(self.journal.directory.parent) if e['type'] == 'window.focus']
         self.assertEqual([e.get('data', {}).get('category') for e in focus],
-                         ['media', 'media', 'game', None])
-        self.assertNotRegex(json.dumps(focus), 'private|mpv|plplay|steam_app')
+                         ['media', 'media', 'game', None, 'editor'])
+        self.assertNotRegex(json.dumps(focus), r'private|mpv|plplay|steam_app|dev\.zed\.Zed')
 
     def test_title_allowlist(self):
         self.config.enabled['activitywatch']['title_regex'] = r'(?i)\b(project|example\.org)\b|(?=private)'

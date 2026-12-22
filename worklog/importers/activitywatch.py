@@ -19,6 +19,7 @@ _CATEGORIES = {
     'konsole': 'terminal', 'org.kde.konsole': 'terminal', 'kitty': 'terminal',
     'Alacritty': 'terminal', 'foot': 'terminal',
     'code': 'editor', 'Code': 'editor', 'org.kde.kate': 'editor', 'nvim': 'editor',
+    'dev.zed.Zed': 'editor', 'dev.zed.Zed-Preview': 'editor',
     'firefox': 'browser', 'org.mozilla.firefox': 'browser', 'chromium': 'browser',
     'mpv': 'media', 'org.mpv.Mpv': 'media', 'plplay': 'media', 'vlc': 'media',
 }
