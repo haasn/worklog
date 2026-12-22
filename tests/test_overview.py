@@ -72,6 +72,19 @@ class OverviewTest(unittest.TestCase):
                 result = self.report({'date': '2026-02', **project}, *work)
                 self.assertEqual(result['project_seconds'], {'a': 675, 'b': 225, 'none': 2400})
 
+    def test_chart_adds_up_to_the_total(self):
+        work = [('01-31T23:40', 30, 'a', 'pi'), ('02-01T00:10', 10, 'b', 'pi'), ('02-02T10:00', 40, 'c', 'pi')]
+        for params, unit, count in (({'date': '2026-02'}, 'day', 28), ({'date': '2026'}, 'month', 12),
+                                    ({'date': 'all'}, 'day', 3), ({'after': '2020-02-03'}, 'year', 7),
+                                    ({'date': '2026-02', 'project': 'B'}, 'day', 28),
+                                    ({'date': '2026-02', 'project': 'none'}, 'day', 28)):
+            with self.subTest(params=params):
+                result = self.report(params, *work)
+                chart = result['chart']
+                self.assertEqual((chart['unit'], len(chart['columns'])), (unit, count))
+                self.assertAlmostEqual(sum(sum(column['projects'].values()) for column in chart['columns']),
+                                       result['summary']['totals']['rounded_seconds'], places=3)
+
     def test_invalid_queries_are_rejected(self):
         for params in ({'date': '202603'}, {'after': '2026-03-01', 'before': '2026-03-01'},
                        {'group_by': 'task,task'}, {'group_by': 'type'}, {'unknown': 'x'}, {'project': 'missing'}):

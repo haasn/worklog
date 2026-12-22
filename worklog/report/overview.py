@@ -167,6 +167,22 @@ def _light(ledger: Ledger, session: Session, increment: int) -> dict:
     }
 
 
+def _columns(ledger: Ledger, query: Query) -> tuple[str, list[str]]:
+    """Divide the period into days, or into months or years if there would be too many."""
+    if not ledger.sessions:
+        return 'day', []
+    first = query.start or moment(ledger.sessions[0].start).astimezone(query.zone).date()
+    end = query.end or moment(max(session.end for session in ledger.sessions)).astimezone(query.zone).date() + timedelta(1)
+    days = (end - first).days
+    unit = 'day' if days <= 62 else 'month' if days <= 3 * 366 else 'year'
+    result = []
+    day = date.fromisoformat(first.isoformat()[:_CALENDAR[unit]] + '-01' * (2 - ('year', 'month', 'day').index(unit)))
+    while day < end:
+        result.append(day.isoformat()[:_CALENDAR[unit]])
+        day = _next_date(day, unit)
+    return unit, result
+
+
 def report(ledger: Ledger, query: Query) -> dict:
     """Export version 2, along with the sessions it covers.
 
@@ -186,6 +202,8 @@ def report(ledger: Ledger, query: Query) -> dict:
     rows: dict[tuple, _Row] = {}
     # Rounded time regardless of the project filter, except that unclaimed time is not rounded.
     by_project: dict[str, float] = defaultdict(float)
+    unit, dates = _columns(ledger, query)
+    columns: dict[str, dict[str, float]] = {name: defaultdict(float) for name in dates}
     sessions = []
     for session in ledger.sessions:
         start, end = moment(session.start), moment(session.end)
@@ -224,6 +242,10 @@ def report(ledger: Ledger, query: Query) -> dict:
             continue
         totals['actual'] += actual
         totals['rounded'] += billed
+        for day, elapsed in _calendar_slices(left, right, query.zone, unit):
+            for project, time in projects.items():
+                columns[day[:_CALENDAR[unit]]][project or NONE] += (
+                    billed * (elapsed / (right - left)) * time / sum(projects.values()))
         labels = {name: _raw_label(ledger, session, name) for name in query.groups if name in _RAW}
         shares = projects if 'project' in query.groups else {None: sum(projects.values())}
         for day, elapsed in _calendar_slices(left, right, query.zone, calendar):
@@ -257,6 +279,9 @@ def report(ledger: Ledger, query: Query) -> dict:
             'totals': {f'{key}_seconds': _seconds(value) for key, value in totals.items()},
         },
         'project_seconds': {key: _seconds(value) for key, value in by_project.items()},
+        'chart': {'unit': unit, 'columns': [
+            {'date': name, 'projects': {project: _seconds(value) for project, value in values.items()}}
+            for name, values in columns.items()]},
         'sessions': sessions,
     }
 
