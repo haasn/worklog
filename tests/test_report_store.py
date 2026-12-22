@@ -82,6 +82,16 @@ class ReportStoreTest(unittest.TestCase):
         self.assertTrue(restored['archived'])
         self.assertIsNone(restored['project'])
 
+    def test_projects_saved_as_a_bare_name_match_that_name(self):
+        project = save_record(self.root, 'projects', {'name': 'work'})
+        path = self.reporting / 'projects' / f'{project["id"]}.json'
+        path.write_text(json.dumps({key: project[key] for key in ('v', 'id', 'revision', 'name')}))
+        self.assertEqual(load_records(self.root)['projects'], [project])
+        self.assertEqual(project['match'], [{'field': 'project', 'value': 'work'}])
+        renamed = save_record(self.root, 'projects', dict(project, name='renamed', match=[]))
+        self.assertEqual((renamed['id'], renamed['match']), (project['id'], []))
+        self.assertNotEqual(save_record(self.root, 'projects', {'name': 'work'})['id'], project['id'])
+
     def test_conflicting_sync_copy_is_not_silently_ignored(self):
         task = save_record(self.root, 'tasks', {'name': 'First'})
         path = self.reporting / 'tasks' / f'{task["id"]}.sync-conflict-20251222-device.json'
@@ -101,6 +111,9 @@ class ReportStoreTest(unittest.TestCase):
             ('tasks', {'name': 'Task', 'color': 'red; invalid'}),
             ('tasks', {'name': 'Task', 'project': 123}),
             ('tasks', {'name': 'Task', 'project': ' '}),
+            ('tasks', {'name': 'Task', 'projects': ['libplacebo']}),
+            ('projects', {'name': 'work', 'match': [{'field': 'missing', 'value': '*'}]}),
+            ('projects', {'name': 'work', 'match': [{'field': 'project', 'value': ''}]}),
             ('rules', dict(rule, match={'missing': '*'})),
             ('rules', dict(rule, after='2025-01-01', before='2025-01-01')),
             ('rules', dict(rule, after='2025-02-30')),

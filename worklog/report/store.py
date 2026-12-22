@@ -13,8 +13,8 @@ from ..journal import sync_dir
 from .projects import SELECTORS
 
 _FIELDS = {
-    'projects': {'name'},
-    'tasks': {'name', 'color', 'archived', 'project'},
+    'projects': {'name', 'color', 'archived', 'match', 'over'},
+    'tasks': {'name', 'color', 'archived', 'project', 'projects', 'match'},
     'rules': {'task_id', 'match', 'after', 'before'},
     'decisions': {'start', 'end', 'refs', 'action', 'task_id', 'new_start', 'new_end'},
 }
@@ -43,10 +43,40 @@ def _project_id(name: str) -> str:
     return uuid5(NAMESPACE_URL, f'worklog:reporting:project:{name}').hex
 
 
+def _validate_display(record: dict) -> None:
+    color = record.setdefault('color', None)
+    if color is not None and (not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color)):
+        raise ValueError('color must be a #RRGGBB color or null')
+    if type(record.setdefault('archived', False)) is not bool:
+        raise ValueError('archived must be boolean')
+
+
+def _validate_ids(record: dict, key: str) -> None:
+    ids = record.setdefault(key, [])
+    if not isinstance(ids, list) or not all(map(_id, ids)):
+        raise ValueError(f'{key} must be a list of project IDs')
+    record[key] = list(dict.fromkeys(ids))
+
+
+def _validate_attributes(record: dict) -> None:
+    match = record['match']
+    if (not isinstance(match, list) or not all(
+            isinstance(item, dict) and item.keys() == {'field', 'value'}
+            and _selector(item['field']) and _text(item['value']) for item in match)):
+        raise ValueError('expected a field and value for each attribute')
+    record['match'] = [dict(field=field, value=value) for field, value in
+                       dict.fromkeys((item['field'], item['value']) for item in match)]
+
+
 def _validate_project(record: dict) -> None:
     name = record.get('name')
     if not _text(name):
         raise ValueError('expected a project name')
+    _validate_display(record)
+    # Projects used to be nothing but a detected name.
+    record.setdefault('match', [{'field': 'project', 'value': name}])
+    _validate_attributes(record)
+    _validate_ids(record, 'over')
 
 
 def _validate_task(record: dict) -> None:
@@ -55,11 +85,10 @@ def _validate_task(record: dict) -> None:
     project = record.get('project')
     if project is not None and not _text(project):
         raise ValueError('task project must be a nonempty string or null')
-    color = record.setdefault('color', None)
-    if color is not None and (not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color)):
-        raise ValueError('task color must be a #RRGGBB color or null')
-    if type(record.setdefault('archived', False)) is not bool:
-        raise ValueError('archived must be boolean')
+    _validate_display(record)
+    record.setdefault('match', [])
+    _validate_attributes(record)
+    _validate_ids(record, 'projects')
 
 
 def _selector(key: object) -> bool:
