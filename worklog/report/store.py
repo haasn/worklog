@@ -47,8 +47,6 @@ def _validate_project(record: dict) -> None:
     name = record.get('name')
     if not _text(name):
         raise ValueError('expected a project name')
-    if 'id' in record and record['id'] != _project_id(name):
-        raise ValueError('project name cannot change')
 
 
 def _validate_task(record: dict) -> None:
@@ -200,8 +198,11 @@ def save_record(root: Path, kind: str, record: dict, *, new_id: str | None = Non
         elif kind == 'projects':
             record['id'] = _project_id(record['name'])
             path = directory / f'{record["id"]}.json'
-            if path.exists() and not _read_record(path, kind).get('deleted'):
-                raise ValueError('project is already in the sidebar')
+            if path.exists() and not (previous := _read_record(path, kind)).get('deleted'):
+                if previous['name'] == record['name']:
+                    raise ValueError('project is already in the sidebar')
+                record['id'] = uuid4().hex
+                path = directory / f'{record["id"]}.json'
         else:
             while True:
                 record['id'] = new_id or uuid4().hex
