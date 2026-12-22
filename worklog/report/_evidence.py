@@ -57,7 +57,6 @@ class Observation:
         event = self.event
         source, identity = self.ref
         data = event.get('data', {})
-        branch = event.get('branch')
         repo = data.get('repository_id') if source in FORGES else None
         repo = repo or data.get('repository')
         scope = (source, identity.rpartition(':event:')[0]) if source in FORGES else ()
@@ -68,27 +67,30 @@ class Observation:
             if len(parts) == (2 if source == 'pi' else 3) and parts[0] != 'history':
                 session = parts[0]
         if isinstance(session, str) and session:
-            yield 'session', self.machine, source, session, branch
+            yield 'session', self.machine, source, session
         directory = data.get('cwd') or data.get('directory')
         if self.machine is not None and isinstance(directory, str) and directory:
-            yield 'directory', self.machine, directory, branch
+            yield 'directory', self.machine, directory
         if isinstance(repo, (str, int)) and repo:
             if all(item) and isinstance(item[0], str) and isinstance(item[1], int):
-                yield 'forge item', scope, repo, *item, branch
+                yield 'forge item', scope, repo, *item
             else:
-                yield 'repository', self.machine, scope, repo, branch
+                yield 'repository', self.machine, scope, repo
         if 'project' in event:
-            yield 'project', self.machine, scope, event['project'], branch
+            yield 'project', self.machine, scope, event['project']
 
     def compatible(self, other: 'Observation') -> bool:
         # A broad project/session/directory key must not hide a known mismatch.
-        for left, right in ((self.event, other.event),
-                            (self.event.get('data', {}), other.event.get('data', {}))):
-            for field in ('project', 'branch', 'repository', 'repository_id',
-                          'item_kind', 'item_number'):
-                if field in left and field in right and left[field] != right[field]:
-                    return False
-        return True
+        if self.event.get('branch') != other.event.get('branch'):
+            return False
+        project, other_project = self.event.get('project'), other.event.get('project')
+        if project is not None and other_project is not None and project != other_project:
+            return False
+        left, right = self.event.get('data', {}), other.event.get('data', {})
+        repo_field = ('repository_id' if 'repository_id' in left and 'repository_id' in right
+                      else 'repository')
+        return all(field not in left or field not in right or left[field] == right[field]
+                   for field in (repo_field, 'item_kind', 'item_number'))
 
 
 def observations(events: Iterable[Event]) -> list[Observation]:
@@ -145,7 +147,19 @@ def rules(records: dict, zone: ZoneInfo) -> list[Rule]:
              if not task.get('archived') and not task.get('deleted')}
 
     def day(value: str) -> datetime:
-        return datetime.combine(date.fromisoformat(value), time.min, zone).astimezone(UTC)
+        target = date.fromisoformat(value)
+        local = datetime.combine(target, time.min, zone)
+        first = local.astimezone(UTC)
+        earlier = local.replace(fold=1).astimezone(UTC)
+        # A forward transition can skip midnight. Locate the first instant
+        # at or after the requested local date, not the offset-shifted midnight.
+        while first - earlier > timedelta.resolution:
+            middle = earlier + (first - earlier) // 2
+            if middle.astimezone(zone).date() < target:
+                earlier = middle
+            else:
+                first = middle
+        return first
 
     return [Rule(rule['task_id'], rule['match'],
                  day(rule['after']) if rule.get('after') else datetime.min.replace(tzinfo=UTC),
@@ -159,7 +173,8 @@ def _classify(start: datetime, end: datetime, refs: tuple[int, ...],
     matching = [rule for rule in matching if rule.start <= end and start < rule.end]
     bounds = sorted({start, end} | {bound for rule in matching for bound in (rule.start, rule.end)
                                    if start < bound < end})
-    for left, right in zip(bounds, bounds[1:] or bounds):
+    intervals = zip(bounds, bounds[1:]) if start < end else ((start, end),)
+    for left, right in intervals:
         tasks = frozenset(rule.task for rule in matching if rule.start <= left < rule.end)
         yield Claim(left, right, refs, tasks, reason, measured)
 
@@ -180,7 +195,8 @@ def gaps(start: datetime, end: datetime, covered: Iterable[Window]) -> Iterator[
         yield start, end
 
 
-def _idle_windows(events: list[Observation]) -> tuple[dict, dict]:
+def _idle_windows(events: list[Observation]) -> tuple[dict[str, list[Window]],
+                                                       dict[str, list[datetime]]]:
     windows: dict[str, list[Window]] = defaultdict(list)
     for obs in events:
         if obs.event['type'] != 'desktop.idle' or obs.start == obs.end:
@@ -231,7 +247,7 @@ def claims(events: list[Observation], rule_list: list[Rule], grace: timedelta) -
             previous = frontiers.get(key)
             if previous is not None:
                 left = events[previous]
-                if (left.end < obs.start <= left.end + grace and left.compatible(obs)
+                if (timedelta() < obs.start - left.end <= grace and left.compatible(obs)
                         and list(without_idle(obs.machine, left.end, obs.start))
                         == [(left.end, obs.start)]):
                     bridges[previous, number].add(key[0])

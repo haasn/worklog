@@ -37,6 +37,17 @@ class ReportEngineTests(unittest.TestCase):
         self.assertEqual(assigned['evidence'], [a, shell])
         self.assertEqual(build(reversed(items), POLICY, records()), result)
 
+    def test_build_does_not_bridge_across_a_branch_switch_or_forge_origin(self):
+        a = event('one', 0, project='a', branch='main')
+        b = event('two', 2, project='a', branch='topic')
+        c = event('three', 4, project='a', branch='main')
+        data = {'repository': 'team/a', 'item_kind': 'issue', 'item_number': 1}
+        p = event('first.example:event:1', 0, source='forgejo', data=data)
+        q = event('second.example:event:2', 4, source='forgejo', data=data)
+        result = build([a, b, c, p, q], POLICY, records())
+        self.assertEqual(len(result['sessions']), 5)
+        self.assertTrue(all(not s['actual_seconds'] for s in result['sessions']))
+
     def test_build_bridges_a_scoped_agent_session_without_extending_ends(self):
         a = event('desktop:session:first', 0, duration=60)
         b = event('desktop:session:second', 8)
