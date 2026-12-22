@@ -33,7 +33,7 @@ class OverviewTest(unittest.TestCase):
         self.assertEqual(self.rows({'date': 'all', 'project': 'B', 'group_by': 'project'}, *work), [('B', 10, 7.5)])
 
     def test_filters_select_whole_sessions_with_one_matching_entry(self):
-        work = [('01-01T10:00', 30, 'a', 'pi'), ('01-01T10:30', 30, 'b', 'git')]
+        work = [('01-01T10:00', 50, 'a', 'pi'), ('01-01T10:50', 10, 'b', 'git')]
         for params, expected in (({'source': 'git'}, 60), ({'source': 'g*'}, 60), ({'source': 'g'}, None),
                                  ({'source': 'git', 'machine': 'pi'}, None), ({'task': 'none'}, 60),
                                  ({'project': 'none'}, None)):

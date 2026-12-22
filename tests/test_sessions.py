@@ -36,7 +36,7 @@ class SessionsTest(unittest.TestCase):
     """Projects `a`, `b` and `c` match by name; the first two have a task each."""
 
     def build(self, events, *edits, tasks=('a', 'b')):
-        projects = [{'id': name, 'over': [], 'patterns': {'project': [f'^{name}$']}} for name in 'abc']
+        projects = [{'id': name, 'over': [], 'patterns': {'project': [f'^{name}$', '^ab$'] if name in 'ab' else [f'^{name}$']}} for name in 'abc']
         tasks = [{'id': name.upper(), 'projects': [name], 'patterns': {'project': [f'^{name}$']}}
                  for name in tasks]
         records = {'projects': projects, 'tasks': tasks, 'entries': [], 'sessions': list(edits)}
@@ -76,6 +76,18 @@ class SessionsTest(unittest.TestCase):
             with self.subTest(other=other):
                 sessions = build(items, classify(items, records), records, 10 * MINUTE)
                 self.assertEqual([session.task for session in sessions], expected)
+
+    def test_work_without_a_task_splits_between_projects_unless_brief(self):
+        def spans(*args):
+            return [span[:2] for span in self.spans(*args, tasks=())]
+        self.assertEqual(spans(points(0, 30, 'a') + points(35, 60, 'b')), [(0, 35), (35, 60)])
+        self.assertEqual(spans(points(0, 30, 'a') + points(35, 40, 'b') + points(45, 60, 'a')), [(0, 60)])
+        # Both projects match for a while, which fits either of them.
+        self.assertEqual(spans(points(0, 30, 'a') + points(35, 55, 'ab') + points(60, 90, 'b')), [(0, 60), (60, 90)])
+        # An edited session does not grow into another project.
+        events = points(0, 30, 'a') + points(35, 60, 'b')
+        self.assertEqual(spans(events, edit(0, 35)), [(0, 35), (35, 60)])
+        self.assertEqual(spans(events, edit(0, 20)), [(0, 35), (35, 60)])
 
     def test_unmatched_activity_splits_off_unless_brief(self):
         events = points(0, 20, 'c') + points(25, 25) + points(30, 50, 'c')
