@@ -153,6 +153,21 @@ class WorkspaceTest(unittest.TestCase):
                          [('old', 2, ['work'], False), ('new', 1, [], False), ('new_v2', 1, ['work'], True)])
         self.assertEqual([row['branch'] for row in self.workspace.branches('work', '^N')['branches']], ['new_v2'])
 
+    def test_labelling_can_save_the_task_in_the_same_edit(self):
+        before = self.workspace.report(DATE)
+        session = before['sessions'][0]['id']
+        rules = {'patterns': {'project': ['^work$']}}
+        for task in ({'name': 'New', **rules}, {**self.task, **rules}):
+            with self.subTest(task=task['name']):
+                result = self.change('session', {'op': 'label', 'ids': [session], 'task': task})
+                saved = result['saved'][0]
+                self.assertEqual((saved['name'], saved['patterns']), (task['name'], rules['patterns']))
+                self.assertEqual(result['report']['sessions'][0]['task_id'], saved['id'])
+                self.undo(result)
+                after = self.workspace.report(DATE)
+                self.assertEqual(after['sessions'], before['sessions'])
+                self.assertEqual([(row['name'], row['patterns']) for row in after['tasks']], [('Task', {})])
+
     def test_evidence_is_limited_to_the_sessions_and_projects(self):
         self.journal.append([{'v': 1, 'source': 'git', 'id': branch, 'machine': 'machine', 'type': 'git.commit',
                               'ts': f'2026-03-0{day}T10:0{minute}:00Z', 'project': project, 'branch': branch}

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from stat import S_ISREG
 from threading import Lock
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 from ..config import sources, xdg
@@ -467,11 +467,20 @@ def _make_room(ledger: Ledger, start: int, end: int, *keep: str) -> list[Change]
 
 def _session_edit(ledger: Ledger, body: dict, _: str) -> list[Change]:
     operation = body.get('op')
+    saved: list[Change] = []
+    if operation == 'label' and 'task' in body:
+        # Changing the task first could change which sessions there are.
+        if not isinstance(body['task'], dict) or body['task'].get('deleted') or 'task_id' in body:
+            raise ValueError('expected a task to save')
+        (kind, record), = _task(ledger, body['task'], 'tasks')
+        record = {'id': uuid4().hex, **record}
+        saved.append((kind, record))
+        body = {key: value for key, value in body.items() if key != 'task'} | {'task_id': record['id']}
     expected = {'label': {'ids', 'task_id'}, 'exclude': {'ids', 'excluded'}, 'move': {'id', 'start', 'end'},
                 'split': {'id', 'at'}, 'merge': {'ids'}, 'reset': {'ids'}, 'add': {'start', 'end', 'task_id'}}
     if operation not in expected or body.keys() != expected[operation] | {'op'}:
         raise ValueError('invalid session edit')
-    if 'task_id' in body:
+    if 'task_id' in body and not saved:
         _check(ledger, 'tasks', body['task_id'])
     if operation == 'add':
         start, end = _time(ledger, body['start']), _time(ledger, body['end'])
@@ -493,7 +502,7 @@ def _session_edit(ledger: Ledger, body: dict, _: str) -> list[Change]:
         changes = {field: body[field]}
         if operation == 'label':
             changes['excluded'] = False
-        return [('sessions', _edit(session, **changes)) for session in selected]
+        return saved + [('sessions', _edit(session, **changes)) for session in selected]
     session = _session(ledger, body['id'])
     if operation == 'move':
         start, end = _time(ledger, body['start']), _time(ledger, body['end'])
