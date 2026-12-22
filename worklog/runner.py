@@ -9,6 +9,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .config import SOURCES, Config
+from .credentials import tokens_for
+from .importers.forge import PublicForge
 from .journal import Journal, sync_dir
 
 
@@ -54,6 +56,8 @@ def run(config: Config, name: str, journal: Journal, *, rescan: bool = False) ->
     counts = Counter()
     try:
         importer = SOURCES[name](**config.enabled[name])
+        if isinstance(importer, PublicForge):
+            importer.use_tokens(tokens_for(name))
         # An importer may mutate its cursor while preparing the next batch.
         cursor = None if rescan else deepcopy(state.get('cursor'))
         for batch in importer.poll(config.machine, cursor):
