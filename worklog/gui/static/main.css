@@ -118,6 +118,8 @@ td, th { padding: .4rem .75rem; }
 .chevron { transition: transform .1s; color: var(--muted); }
 .open > .session-row .chevron { transform: rotate(90deg); }
 .session-projects { display: flex; flex-wrap: wrap; gap: .25rem .75rem; font-size: .88rem; overflow-wrap: anywhere; }
+.tag { padding: 0 .4rem; border-radius: 5px; background: var(--accent-light); font-size: .8rem; text-decoration: none; }
+.tag:hover { text-decoration: underline; }
 .session-duration { display: flex; justify-content: flex-end; align-items: baseline; gap: .5rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .session-duration small { min-width: 3.6rem; text-align: right; }
 .session.excluded .session-row { opacity: .65; }
@@ -205,7 +207,7 @@ dialog::backdrop { background: #15182e73; }
 @media (max-width: 700px) {
   .session-row { grid-template-columns: minmax(0, 1fr) auto; }
   .session-task { grid-row: 2; }
-  .session-projects { grid-row: 2; justify-content: flex-end; }
+  .session-projects { grid-row: 3; grid-column: 1 / -1; }
   .bar-cell { display: none; }
   .calendar { flex-direction: column; }
   .calendar-shortcuts { grid-template-columns: 1fr 1fr; }

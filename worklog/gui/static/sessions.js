@@ -2,7 +2,7 @@ import {api} from './api.js';
 import {el} from './dom.js';
 import {fieldName, nextColor} from './fields.js';
 import {closePopover, dot, openPicker, openPopover} from './picker.js';
-import {edit, project, query, state, task, timezone, update} from './state.js';
+import {edit, link, project, query, state, task, timezone, update} from './state.js';
 import {addDays, dayStart, formatDate, hours, localDate, localTime, sessionTimes, timeLabel} from './time.js';
 
 const MINUTE = 60_000;
@@ -183,16 +183,25 @@ function projectNames(session) {
   ];
 }
 
+function tagLink(tag) {
+  const number = tag['data.item_number'];
+  const kind = tag['data.item_kind'] === 'issue' ? 'Issue' : 'Pull request';
+  const node = link(tag, 'report', number ? `${tag.repository?.split('/').at(-1) ?? ''}#${number}` : tag.branch);
+  node.className = 'tag';
+  node.title = number ? `${kind} ${number}${tag.repository ? ` in ${tag.repository}` : ''}` : `Branch ${tag.branch}`;
+  return node;
+}
+
 function sessionRow(session, siblings) {
   const open = expanded.has(session.id);
   const toggle = () => { if (!expanded.delete(session.id)) expanded.add(session.id); update(); };
   const rounded = share(session);
   return el('li', {id: `session-${session.id}`, class: `session ${session.status}${open ? ' open' : ''}`},
-    el('div', {class: 'session-row', onclick: event => { if (!event.target.closest('button')) toggle(); }},
+    el('div', {class: 'session-row', onclick: event => { if (!event.target.closest('button, a')) toggle(); }},
       el('button', {type: 'button', class: 'session-time', 'aria-expanded': String(open), 'data-focus': `session-${session.start}`, onclick: toggle},
         el('span', {class: 'chevron', 'aria-hidden': 'true'}, '›'), sessionTimes(session, timezone())),
       el('div', {class: 'session-task'}, session.status === 'excluded' ? el('span', {class: 'muted'}, 'Excluded') : taskButton(session)),
-      el('div', {class: 'session-projects'}, projectNames(session)),
+      el('div', {class: 'session-projects'}, projectNames(session), session.tags.map(tagLink)),
       el('div', {class: 'session-duration'}, el('strong', null, hours(rounded)), el('small', null, hours(session.actual_seconds)))),
     open && sessionPanel(session, siblings));
 }
