@@ -1,6 +1,6 @@
 import {api} from './api.js';
 import {el} from './dom.js';
-import {fieldName, nextColor, patternName, pickAttribute} from './fields.js';
+import {fieldName, nextColor, patternName, pickAttribute, pickValue} from './fields.js';
 import {addRegex, addValue, listPatterns, patternKey, projectId, removeRegex, saveProjects} from './patterns.js';
 import {dot, openPicker} from './picker.js';
 import {edit, project, state, timezone} from './state.js';
@@ -18,6 +18,21 @@ const suggestionText = item => item.field === 'project' ? item.value : attribute
 const chip = (content, label, remove) => el('span', {class: 'chip'}, content,
   el('button', {type: 'button', 'aria-label': `Remove ${label}`, onclick: remove}, '×'));
 
+const trunks = ['master', 'main', 'trunk', 'develop'];
+
+/** The branches of projects which were last used and no task matches. */
+const freeBranches = async projects => (await api(`/api/branches?${new URLSearchParams({projects: projects.join()})}`)).branches
+  .filter(row => !row.task && row.projects.length && !trunks.includes(row.branch));
+
+/** Whether a pattern being edited covers a branch. Unlike the server, this may not understand all of Python's syntax. */
+const matchesBranch = (patterns, branch) => (patterns.branch ?? []).some(regex => {
+  try {
+    return new RegExp(regex, 'i').test(branch);
+  } catch {
+    return false;
+  }
+});
+
 /** Edit or create a project or task. The two only differ in what they relate to. */
 export function editLabel(kind, record = {}) {
   const noun = kind === 'projects' ? 'project' : 'task';
@@ -27,6 +42,8 @@ export function editLabel(kind, record = {}) {
   const name = el('input', {value: draft.name, required: true, autocomplete: 'off', placeholder: 'Name'});
   const color = el('input', {type: 'color', value: draft.color ?? '#8a93a6', 'aria-label': 'Color', oninput: () => { draft.color = color.value; }});
   const attributes = el('div', {class: 'chips'});
+  const branches = el('div', {class: 'chips'});
+  const recent = el('div', {class: 'chips'});
   const linked = el('div', {class: 'chips'});
   const matches = el('div', {class: 'matches', 'aria-live': 'polite'});
   const suggestions = el('div', {class: 'chips'});
@@ -51,6 +68,28 @@ export function editLabel(kind, record = {}) {
     if (!name.value) name.value = value.split('/').filter(Boolean).at(-1);
     render();
   };
+
+  const addTypedValue = (field, text) => {
+    draft.patterns = addRegex(draft.patterns, patternKey(field), text);
+    render();
+  };
+
+  let free = [];
+  let freeOf;
+  /** Offer branches to add with one click. */
+  function suggestBranches() {
+    const scope = draft.projects.join();
+    if (freeOf !== scope) {
+      freeOf = scope;
+      freeBranches(draft.projects).then(rows => {
+        if (freeOf !== scope) return;
+        free = rows;
+        suggestBranches();
+      }).catch(() => {});
+    }
+    const rest = free.filter(({branch}) => !matchesBranch(draft.patterns, branch)).slice(0, 8);
+    recent.replaceChildren(...rest.map(({branch}) => el('button', {type: 'button', class: 'label empty-label', onclick: () => add('branch', branch)}, `+ ${branch}`)));
+  }
 
   async function count() {
     const request = ++generation;
@@ -79,19 +118,26 @@ export function editLabel(kind, record = {}) {
   }
 
   function render() {
-    attributes.replaceChildren(...listPatterns(draft.patterns).map(item => {
+    const chips = listPatterns(draft.patterns).map(item => {
+      const own = kind === 'tasks' && item.key === 'branch';
       const remove = () => { draft.patterns = removeRegex(draft.patterns, item.key, item.regex); render(); };
       const text = el('button', {type: 'button', class: 'pattern', title: 'Edit', onclick: () => {
         remove();
         key.value = item.key === 'match' ? '' : item.key;
         regex.value = item.regex;
         regex.focus();
-      }}, patternText(item));
-      return chip(text, `${patternName(item.key)} ${item.regex}`, remove);
-    }), el('button', {type: 'button', class: 'label empty-label', onclick: event => pickAttribute(event.currentTarget, {
-      placeholder: 'Match by…', projects: kind === 'tasks' ? draft.projects.join() : '', onpick: add,
-      onregex: (field, text) => { draft.patterns = addRegex(draft.patterns, patternKey(field), text); render(); },
+      }}, own ? el('code', null, item.regex) : patternText(item));
+      return {own, node: chip(text, `${patternName(item.key)} ${item.regex}`, remove)};
+    });
+    const nodes = own => chips.filter(item => item.own === own).map(item => item.node);
+    attributes.replaceChildren(...nodes(false), el('button', {type: 'button', class: 'label empty-label', onclick: event => pickAttribute(event.currentTarget, {
+      placeholder: 'Match by…', projects: kind === 'tasks' ? draft.projects.join() : '', onpick: add, onregex: addTypedValue,
     })}, '+ Recorded value'));
+    if (kind === 'tasks') {
+      branches.replaceChildren(...nodes(true), el('button', {type: 'button', class: 'label empty-label', onclick: event =>
+        pickValue(event.currentTarget, {field: 'branch', projects: draft.projects.join(), onpick: add, onregex: addTypedValue})}, '+ Branch'));
+      suggestBranches();
+    }
     if (kind === 'tasks') linked.replaceChildren(...draft.projects.map(id => chip([dot(project(id)?.color), project(id)?.name ?? 'Deleted project'], project(id)?.name, () => {
       draft.projects = draft.projects.filter(other => other !== id);
       render();
@@ -133,7 +179,8 @@ export function editLabel(kind, record = {}) {
   }},
   el('div', {class: 'editor-name'}, color, name),
   kind === 'tasks' && el('section', null, el('h3', null, 'Projects'), linked, el('p', {class: 'hint'}, 'If any are set, the task only matches within them.')),
-  el('section', null, el('h3', null, 'Matches any of'), attributes,
+  kind === 'tasks' && el('section', null, el('h3', null, 'Branches'), branches, recent),
+  el('section', null, el('h3', null, kind === 'tasks' ? 'Other patterns' : 'Matches any of'), attributes,
     el('div', {class: 'pattern-form'}, key, regex, el('button', {type: 'button', onclick: addTyped}, 'Add'), keys),
     el('p', {class: 'hint'}, 'Upper and lower case are the same. Leave the attribute empty to search all of them.'), matches), suggestions, problem,
   el('div', {class: 'editor-actions'},

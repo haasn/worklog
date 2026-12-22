@@ -1,6 +1,8 @@
 import {api} from './api.js';
 import {palette} from './colors.js';
 import {openPicker} from './picker.js';
+import {timezone} from './state.js';
+import {formatDate, localDate} from './time.js';
 
 const names = {
   match: 'Anything', project: 'Detected project', source: 'Source', machine: 'Machine', type: 'Event type', branch: 'Branch',
@@ -37,11 +39,18 @@ export function nextColor(records) {
 
 /** Choose one of the values of an attribute. With `onregex`, what is typed is a regular expression to use instead. */
 export function pickValue(anchor, {field, projects = '', onpick, onregex}) {
+  const typed = (text, total) => onregex && text ?
+    [{label: text, code: true, detail: `matches ${total.toLocaleString()}`, pick: () => onregex(field, text)}] : [];
   openPicker(anchor, {
     label: fieldName(field), placeholder: onregex ? `${fieldName(field)} or regular expression…` : `${fieldName(field)}…`,
     items: async text => {
+      if (field === 'branch' && onregex) {
+        const {branches} = await api(`/api/branches?${new URLSearchParams({regex: text, projects})}`);
+        return [...typed(text, branches.length), ...branches.slice(0, 100).map(({branch, last}) =>
+          ({label: branch, detail: formatDate(localDate(new Date(last), timezone()), {day: 'numeric', month: 'short', year: 'numeric'}), heading: text ? 'Exactly' : null, pick: () => onpick(field, branch)}))];
+      }
       const {values, total} = await api(`/api/values?${new URLSearchParams({field, [onregex ? 'regex' : 'search']: text, projects})}`);
-      return [...(onregex && text ? [{label: text, code: true, detail: `matches ${total.toLocaleString()}`, pick: () => onregex(field, text)}] : []),
+      return [...typed(text, total),
         ...values.map(({value, count}) => ({label: value, detail: count.toLocaleString(), heading: onregex && text ? 'Exactly' : null, pick: () => onpick(field, value)}))];
     },
     create: text => !onregex && text.includes('*') ? {label: `Use “${text}”`, pick: () => onpick(field, text)} : null,
