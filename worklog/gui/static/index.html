@@ -3,83 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>Worklog · Reports</title>
-  <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.js"></script>
+  <title>Worklog</title>
+  <link rel="stylesheet" href="./main.css">
+  <script type="module" src="./main.js"></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
-  <aside class="sidebar">
-    <a class="brand" href="#overview">
-      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span>Worklog <small>Reporting workspace</small></span>
-    </a>
-    <section class="project-menu" aria-labelledby="project-menu-title">
-      <div class="project-heading">
-        <h2 class="nav-label" id="project-menu-title">Projects</h2>
-        <button type="button" class="small project-action" id="new-project" disabled>+ New</button>
-      </div>
-      <button type="button" class="project-link" id="all-projects" aria-pressed="true">All projects</button>
-      <div class="project-links" id="project-links"></div>
-    </section>
-    <nav id="navigation" aria-label="Workspace">
-      <p class="nav-label">Reports</p>
-      <a href="#overview" data-view="overview" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg>Overview</a>
-      <a href="#timeline" data-view="timeline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M5 6h12M5 12h15M5 18h8"/></svg>Timeline</a>
-      <p class="nav-label">Manage</p>
-      <a href="#review" data-view="review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v13H4zM4 13h5l1 2h4l1-2h5"/></svg>Review<span class="nav-count" id="review-count" hidden></span></a>
-      <a href="#tasks" data-view="tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h16"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="19" r="2"/></svg>Tasks &amp; rules</a>
-      <a href="#settings" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 8v4l3 2M12 3v2m0 14v2M3 12h2m14 0h2"/></svg>Settings</a>
-    </nav>
-    <div class="sidebar-foot"><span class="local-dot" aria-hidden="true"></span><span>Local workspace<small>Evidence stays in your journal</small></span></div>
-  </aside>
-  <main id="main" tabindex="-1">
-    <header class="topbar">
-      <span class="breadcrumb">Workspace <span aria-hidden="true">/</span> <strong id="breadcrumb">Overview</strong></span>
-      <span class="timezone" id="timezone" hidden></span>
-    </header>
-    <div class="workspace">
-      <header class="page-heading">
-        <div><p class="eyebrow" id="eyebrow">Activity reporting</p><h1 id="title" tabindex="-1">Overview</h1><p id="description">Understand how your journal adds up, from recorded activity to rounded time.</p></div>
-        <div class="heading-actions" id="heading-actions"></div>
-      </header>
-      <div class="scope-bar" id="project-scope" hidden><span id="scope-name"></span><button class="small" id="clear-project" type="button">Clear project scope</button></div>
-      <form class="report-controls" id="report-controls" aria-label="Report controls">
-        <div class="period-controls">
-          <label class="field"><span>Period</span><select name="period"><option value="month">Month</option><option value="day">Day</option><option value="year">Year</option><option value="range">Custom range</option><option value="all">All time</option></select></label>
-          <label class="field period-field" data-period="month"><span>Month</span><input name="month" inputmode="numeric" placeholder="YYYY-MM" pattern="[0-9]{4}-[0-9]{2}" required></label>
-          <label class="field period-field" data-period="day" hidden><span>Day</span><input type="date" name="day" required disabled></label>
-          <label class="field period-field" data-period="year" hidden><span>Year</span><input name="year" inputmode="numeric" placeholder="YYYY" pattern="[0-9]{4}" required disabled></label>
-          <label class="field period-field" data-period="range" hidden><span>From</span><input type="date" name="after" required disabled></label>
-          <label class="field period-field" data-period="range" hidden><span>Until (exclusive)</span><input type="date" name="before" required disabled></label>
-        </div>
-        <div class="control-actions">
-          <details class="control-popover" id="groups"><summary>Group by <span class="counter" id="group-count">1</span></summary><fieldset id="group-fields"><legend>Summary dimensions</legend></fieldset></details>
-          <details class="control-popover" id="filters"><summary>Filters <span class="counter" id="filter-count">0</span></summary><div class="filter-popover"><div class="filter-fields" id="filter-fields"></div><p class="field-hint">Type a project name to search. Choose observed values for exact matches, or type case-sensitive globs.</p><div id="data-filters"></div><button class="small" id="add-data-filter" type="button">+ Add event data filter</button></div></details>
-          <button type="submit" class="primary">Apply</button>
-        </div>
-      </form>
-      <div id="notice" class="notice" hidden><span id="notice-text" role="status"></span><span id="notice-actions"></span></div>
-      <div id="request-error" class="error-banner" role="alert" hidden><p id="error-text"></p><button class="small" id="retry" type="button">Retry</button></div>
-      <div id="content" aria-busy="true"><div class="empty">Loading activity…</div></div>
-    </div>
+  <nav id="navigation" aria-label="Pages"></nav>
+  <main>
+    <div id="error" role="alert"></div>
+    <div id="content" aria-busy="true"><p class="empty">Loading…</p></div>
   </main>
-  <dialog id="project-chooser" aria-labelledby="project-chooser-title">
-    <div class="dialog-header"><h2 id="project-chooser-title">Add a project</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close project chooser">×</button></form></div>
-    <div class="dialog-content">
-      <label class="field"><span>Search detected projects</span><input id="project-search" type="search" autocomplete="off" autofocus></label>
-      <p class="editor-error" id="project-chooser-error" role="alert" hidden></p>
-      <div id="project-choices" class="project-choices"></div>
-    </div>
-  </dialog>
-  <dialog id="inspector" aria-labelledby="inspector-title" class="inspector">
-    <div class="dialog-header"><div><p class="eyebrow">Session detail</p><h2 id="inspector-title">Evidence inspector</h2></div><form method="dialog"><button type="submit" class="icon-button" aria-label="Close evidence inspector">×</button></form></div>
-    <div id="inspector-content" class="dialog-content"></div>
-  </dialog>
-  <dialog id="editor" aria-labelledby="editor-title">
-    <div class="dialog-header"><div><p class="eyebrow">Report changes</p><h2 id="editor-title"></h2></div><button type="button" class="icon-button" aria-label="Close change editor">×</button></div>
-    <div class="dialog-content"></div>
-  </dialog>
+  <div id="toast" role="status"></div>
 </body>
 </html>

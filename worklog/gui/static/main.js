@@ -1,0 +1,216 @@
+import {downloadSummary} from './api.js';
+import {el} from './dom.js';
+import {fieldName, pickAttribute} from './fields.js';
+import {firstRun, labelPage, suggestionPanel} from './labels.js';
+import {periodBar} from './period.js';
+import {closePopover, dot, openPicker, popoverOpen} from './picker.js';
+import {isShort, pickTask, preferProject, sessionDays, sessionRows} from './sessions.js';
+import {currentToast, dismiss, edit, href, load, navigate, onChange, page, project, query, refresh, state, task} from './state.js';
+import {formatDate, hours} from './time.js';
+
+const pages = {report: 'Report', review: 'Review', projects: 'Projects', tasks: 'Tasks', settings: 'Settings'};
+const groupings = {project: 'Project', task: 'Task', day: 'Day', month: 'Month', year: 'Year', source: 'Source', machine: 'Machine', repository: 'Repository'};
+const reserved = ['date', 'after', 'before', 'group_by', 'project', 'task'];
+const byId = id => document.getElementById(id);
+const openGroups = new Set();
+
+function link(changes, target, ...content) {
+  return el('a', {href: href(changes, target), onclick: event => {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    navigate(changes, target);
+  }}, content);
+}
+
+/** What needs a decision. Without any tasks, there is nothing to choose from. */
+function pending() {
+  const sessions = state.report.sessions.filter(item => !isShort(item) && !['excluded', 'unclaimed'].includes(item.status));
+  const conflicts = sessions.filter(item => item.status === 'conflict');
+  const ambiguous = sessions.filter(item => item.ambiguous.length);
+  const unassigned = sessions.filter(item => item.status === 'unassigned' && !item.labelled);
+  const counted = state.report.tasks.length ? [...conflicts, ...ambiguous, ...unassigned] : [...conflicts, ...ambiguous];
+  return {conflicts, ambiguous, unassigned, count: new Set(counted).size};
+}
+
+function filterBar() {
+  const params = query();
+  const owner = params.get('project');
+  const label = params.get('task');
+  const chip = (key, content, text) => el('span', {class: 'chip'}, content,
+    el('button', {type: 'button', 'data-focus': 'filter', 'aria-label': `Remove filter ${text}`, onclick: () => navigate({[key]: null})}, '×'));
+  const find = {project, task};
+  const named = (key, value, none) => {
+    const row = find[key](value);
+    const text = value === 'none' ? none : row?.name ?? value;
+    return chip(key, [row && dot(row.color), text], text);
+  };
+  const choose = (anchor, key, none) => openPicker(anchor, {label: groupings[key], placeholder: `${groupings[key]}…`, items: [
+    ...[...state.report[`${key}s`]].sort((a, b) => a.name.localeCompare(b.name)).map(row => ({label: row.name, color: row.color, checked: row.id === query().get(key), pick: () => navigate({[key]: row.id})})),
+    {label: none, pick: () => navigate({[key]: 'none'})}]});
+  return el('div', {class: 'filters'},
+    owner && named('project', owner, 'Outside your projects'), label && named('task', label, 'No task'),
+    [...params].filter(([key]) => !reserved.includes(key)).map(([key, value]) =>
+      chip(key, [el('span', {class: 'muted'}, fieldName(key)), ` ${value}`], `${fieldName(key)} ${value}`)),
+    el('button', {type: 'button', class: 'label empty-label', 'data-focus': 'filter', 'aria-haspopup': 'listbox', onclick: event => {
+      const anchor = event.currentTarget;
+      pickAttribute(anchor, {
+        // A project by its detected name is not what the `project` filter means.
+        exclude: ['project'], projects: project(owner)?.id ?? '', placeholder: 'Filter by…',
+        extra: [{label: 'Project', pick: () => choose(anchor, 'project', 'Outside your projects')},
+          {label: 'Task', pick: () => choose(anchor, 'task', 'No task')}],
+        onpick: (field, value) => navigate({[field]: value}),
+      });
+    }}, '+ Filter'));
+}
+
+function totals() {
+  const {totals: sums} = state.report.summary;
+  const {count} = pending();
+  const outside = query().get('project') === 'none';
+  return el('div', {class: 'totals'},
+    el('div', null, el('strong', {class: 'total'}, hours(sums.rounded_seconds)), el('span', {class: 'muted'}, `${hours(sums.actual_seconds)} before rounding`)),
+    el('div', {class: 'total-links'},
+      !outside && sums.unclaimed_seconds > 0 && link({project: 'none', task: null}, 'report', `${hours(sums.unclaimed_seconds)} outside your projects`),
+      count > 0 && link({}, 'review', `${count} to review`),
+      sums.excluded_seconds > 0 && el('span', {class: 'muted'}, `${hours(sums.excluded_seconds)} excluded`)));
+}
+
+function breakdown() {
+  const {summary} = state.report;
+  const groups = summary.group_by;
+  const choose = (position, optional) => el('button', {type: 'button', 'data-focus': `group-${position}`, 'aria-haspopup': 'listbox', class: 'quiet group', onclick: event => {
+    const set = name => {
+      const next = [...groups];
+      if (name) next[position] = name;
+      else next.splice(position, 1);
+      navigate({group_by: next.join() === 'project' ? null : next.join()});
+    };
+    openPicker(event.currentTarget, {label: 'Group by', placeholder: 'Group by…', items: [
+      ...Object.entries(groupings).filter(([key]) => key === groups[position] || !groups.includes(key))
+        .map(([key, label]) => ({label, checked: key === groups[position], pick: () => set(key)})),
+      ...(optional && groups[position] ? [{label: 'Nothing else', heading: ' ', pick: () => set(null)}] : [])]});
+  }}, groupings[groups[position]] ?? 'then by…', ' ▾');
+  const cell = (row, key) => {
+    const value = row.group[key];
+    const record = {project, task}[key]?.(row[`${key}_id`]);
+    if (row.project_id === 'several' && key === 'project') return link({}, 'review', dot(), value);
+    if (key === 'day') return link({date: value, after: null, before: null}, 'report', formatDate(value, {weekday: 'short', day: 'numeric', month: 'short'}));
+    if (key === 'month' || key === 'year') return link({date: value, after: null, before: null}, 'report', key === 'year' ? value : formatDate(value, {month: 'long', year: 'numeric'}));
+    if (value == null) return key === 'task' ? link({task: 'none'}, 'report', 'No task') : el('span', {class: 'muted'}, key === 'project' ? 'No project' : '—');
+    if (value === '(multiple)') return el('span', {class: 'muted'}, 'Several');
+    return link({[key]: record?.id ?? value}, 'report', record && dot(record.color), value);
+  };
+  const calendar = groups.some(key => ['day', 'month', 'year'].includes(key));
+  const rows = calendar ? summary.rows : [...summary.rows].sort((a, b) => b.rounded_seconds - a.rounded_seconds);
+  const longest = Math.max(...rows.map(row => row.rounded_seconds), 1);
+  const bar = row => {
+    const node = el('span', {class: 'bar', 'aria-hidden': 'true'});
+    node.style.width = `${100 * row.rounded_seconds / longest}%`;
+    const color = {project, task}[groups.findLast(key => key === 'project' || key === 'task')]?.(row[`${groups.findLast(key => key === 'project' || key === 'task')}_id`])?.color;
+    node.style.background = color ?? 'var(--bar)';
+    return node;
+  };
+  return el('section', {class: 'card breakdown'}, el('table', null,
+    el('thead', null, el('tr', null, groups.map((_, position) => el('th', {scope: 'col'}, choose(position, position > 0), position === groups.length - 1 && groups.length < 2 && choose(1, true))),
+      el('th', {class: 'bar-cell'}, el('span', {class: 'visually-hidden'}, 'Share')), el('th', {scope: 'col', class: 'number'}, 'Rounded'), el('th', {scope: 'col', class: 'number'}, 'Actual'),
+      el('th', {scope: 'col', class: 'number'}, 'Sessions'))),
+    el('tbody', null, rows.map(row => el('tr', null, groups.map(key => el('td', null, cell(row, key))),
+      el('td', {class: 'bar-cell'}, bar(row)), el('td', {class: 'number'}, el('strong', null, hours(row.rounded_seconds))),
+      el('td', {class: 'number muted'}, hours(row.actual_seconds)), el('td', {class: 'number muted'}, row.session_count))))));
+}
+
+function reportPage() {
+  const {projects, summary, sessions} = state.report;
+  if (!projects.length) return [toolbar(), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
+  const outside = query().get('project') === 'none';
+  const visible = outside || sessions.some(item => item.status !== 'unclaimed');
+  return [toolbar(el('button', {type: 'button', class: 'quiet', onclick: () => downloadSummary(summary)}, 'Download JSON')), totals(),
+    outside && suggestionPanel(), visible && summary.rows.length > 0 && breakdown(),
+    visible ? sessionDays() : el('p', {class: 'card empty'}, 'Nothing here. Try another period or remove a filter.')];
+}
+
+const toolbar = (...extra) => el('div', {class: 'toolbar'}, periodBar(), filterBar(), extra);
+
+function reviewPage() {
+  const {conflicts, ambiguous, unassigned, count} = pending();
+  const pairs = Map.groupBy(ambiguous.flatMap(item => item.ambiguous.map(ids => ({key: ids.join(), ids, item}))), ({key}) => key);
+  const owners = Map.groupBy(unassigned, item => item.projects[0]?.id);
+  const group = (key, title, sessions, action) => el('details', {class: 'card group', open: openGroups.has(key),
+    ontoggle: event => { if (event.target.open) openGroups.add(key); else openGroups.delete(key); }},
+  el('summary', null, title, el('span', {class: 'muted'}, `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}, ${hours(sessions.reduce((sum, item) => sum + item.rounded_seconds, 0))}`),
+    el('span', {class: 'spacer'}), action), sessionRows(sessions));
+  return [toolbar(),
+    !count && !unassigned.length && el('p', {class: 'card empty'}, 'Nothing to review in this period.'),
+    conflicts.length > 0 && el('section', null, el('h2', null, 'Which task?'), el('div', {class: 'card'}, sessionRows(conflicts))),
+    pairs.size > 0 && el('section', null, el('h2', null, 'Which project?'), [...pairs].map(([key, rows]) =>
+      group(key, el('span', null, rows[0].ids.map(id => project(id)?.name).join(' or ')), rows.map(({item}) => item),
+        el('span', {class: 'choices'}, rows[0].ids.map(project).filter(Boolean).map(row => el('button', {type: 'button', title: `${row.name} wins whenever both match`,
+          onclick: event => { event.preventDefault(); preferProject(row.id, rows[0].ids); }}, dot(row.color), `Always ${row.name}`)))))),
+    unassigned.length > 0 && el('section', null, el('h2', null, 'No task yet'), [...owners].map(([id, sessions]) =>
+      group(`task-${id}`, el('span', {class: 'project-name'}, dot(project(id)?.color), project(id)?.name ?? 'Several projects'), sessions,
+        el('button', {type: 'button', 'data-focus': `label-${id}`, onclick: event => { event.preventDefault(); pickTask(event.currentTarget, {sessions}); }}, 'Label all…')))),
+  ];
+}
+
+function settingsPage() {
+  const {policy} = state.report;
+  const minutes = {'0m': 'Off', '5m': '5 minutes', '10m': '10 minutes', '15m': '15 minutes', '20m': '20 minutes', '30m': '30 minutes', '45m': '45 minutes', '60m': '1 hour'};
+  const row = (key, title, hint, values, name = value => value) => el('div', {class: 'setting'},
+    el('div', null, el('strong', null, title), el('p', {class: 'hint'}, hint)),
+    el('button', {type: 'button', 'data-focus': key, 'aria-label': `${title}: ${name(policy[key])}`, 'aria-haspopup': 'listbox', onclick: event => openPicker(event.currentTarget, {
+      label: title, placeholder: `${title}…`,
+      items: [...new Set([...values, policy[key]])].map(value => ({label: name(value), checked: value === policy[key],
+        pick: () => edit(`${title}: ${name(value)}`, ['settings', {policy: {...policy, [key]: value}, expected: policy}]).catch(() => {})})),
+    })}, name(policy[key]), ' ▾'));
+  const label = value => minutes[value] ?? value;
+  return [el('header', {class: 'page-header'}, el('h1', null, 'Settings')), el('section', {class: 'card'},
+    row('timezone', 'Timezone', 'Used for all times, and for where a day begins.', ['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])]),
+    row('rounding', 'Round sessions to', 'Each session is rounded to the nearest multiple.', ['0m', '5m', '10m', '15m', '30m', '60m'], label),
+    row('inactivity_grace', 'End a session after', 'A longer gap without activity starts a new session.', ['5m', '10m', '15m', '20m', '30m', '45m', '60m'], label))];
+}
+
+const render = {report: reportPage, review: reviewPage, projects: () => labelPage('projects'), tasks: () => labelPage('tasks'), settings: settingsPage};
+
+function show() {
+  postponed = false;
+  const name = Object.hasOwn(pages, page()) ? page() : 'report';
+  const focus = document.activeElement?.closest?.('#content, #navigation') && document.activeElement.dataset.focus;
+  document.title = `${pages[name]} · Worklog`;
+  byId('navigation').replaceChildren(...Object.entries(pages).map(([key, label]) => {
+    const node = link({}, key, label, key === 'review' && state.report && pending().count > 0 && el('span', {class: 'count'}, pending().count));
+    node.dataset.focus = `page-${key}`;
+    if (key === name) node.setAttribute('aria-current', 'page');
+    return node;
+  }));
+  byId('content').setAttribute('aria-busy', String(state.busy));
+  byId('error').replaceChildren(...(state.error ? [el('p', null, state.error), el('button', {type: 'button', onclick: load}, 'Retry'),
+    location.search && el('button', {type: 'button', onclick: () => { history.pushState(null, '', location.pathname + location.hash); load(); }}, 'Clear filters')].filter(Boolean) : []));
+  if (state.report) byId('content').replaceChildren(...render[name]().flat().filter(Boolean));
+  if (focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
+  const toast = currentToast();
+  byId('toast').className = toast?.error ? 'error' : '';
+  byId('toast').replaceChildren(...(toast ? [el('span', null, toast.message), toast.undo && el('button', {type: 'button', onclick: toast.undo}, 'Undo'),
+    el('button', {type: 'button', class: 'quiet', 'aria-label': 'Dismiss', onclick: dismiss}, '×')].filter(Boolean) : []));
+}
+
+// Replacing an element while it is being clicked would lose the click.
+let pressed = false;
+let postponed = false;
+const release = () => setTimeout(() => {
+  pressed = false;
+  if (postponed) show();
+});
+window.addEventListener('pointerdown', () => { pressed = true; }, true);
+window.addEventListener('pointerup', release, true);
+window.addEventListener('pointercancel', release, true);
+
+onChange(() => {
+  if (pressed) postponed = true;
+  else show();
+});
+window.addEventListener('popstate', () => { closePopover(); load(); });
+window.addEventListener('focus', () => {
+  // Do not replace anything that is being edited.
+  if (!popoverOpen() && !document.querySelector('dialog[open], .session.open')) refresh();
+});
+load();
