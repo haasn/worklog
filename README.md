@@ -31,25 +31,27 @@ Stop scheduled imports with `systemctl --user disable --now worklog-import.timer
 
 ## Try it
 
-Enable the histories you use. This only changes configuration; collection starts with `import`.
+`worklog import SOURCE` polls just that source, even if it is disabled for automatic imports. It uses saved settings or the source's built-in defaults. Try it without writing anything:
 
 ```sh
-python3 -m worklog enable claude      # ~/.claude/history.jsonl
-python3 -m worklog enable pi          # ~/.pi/agent/sessions
-python3 -m worklog enable fish        # ~/.local/share/fish/fish_history
-python3 -m worklog enable git         # ~/dev
-python3 -m worklog enable activitywatch  # local ActivityWatch server
-python3 -m worklog enable zed         # Zed command palette history
-python3 -m worklog sources
+python3 -m worklog import fish --dry-run
+```
+
+A bare `worklog import` (including the timer) polls only **automatic** sources. With none selected, it does nothing. To configure automatic imports:
+
+```sh
+python3 -m worklog config claude enabled=true
+python3 -m worklog config pi path=~/other/sessions enabled=true
+python3 -m worklog sources            # automatic or manual
 python3 -m worklog import --dry-run   # read and validate, preview counts
-python3 -m worklog import             # or specify one source: import claude
+python3 -m worklog import
 python3 -m worklog status
 python3 -m worklog events --date 2026-03-01 --source claude --json
 ```
 
-For a nonstandard location, pass a history file, Zed database, Pi sessions directory or Git source directory after the name, e.g. `python3 -m worklog enable pi ~/other/sessions`. Relative paths are saved as absolute paths. `python3 -m worklog disable pi` keeps the path, checkpoint and journal. Re-enabling without a path reuses the saved setting.
+`worklog config SOURCE KEY=VALUE ...` edits `[importers.SOURCE]` in `~/.config/worklog/config.toml`. New profiles start with `enabled = false` unless specified. Editing an existing profile keeps its selection. For compatibility, a section without `enabled` counts as automatic. Relative paths are saved as absolute paths.
 
-These commands edit `[importers.NAME]` sections in `~/.config/worklog/config.toml`. Each section enables its importer unless `enabled = false`. Without configuration, no source is polled.
+`worklog disable pi` and `worklog enable pi` only set `enabled = false` or `true` on an existing profile. They never add or remove a profile, poll a source, or reset its checkpoint. Manual and automatic imports share the same checkpoint.
 
 Every command supports `--json` for JSON Lines on stdout. Errors go to stderr. Import exits nonzero if any importer failed, after trying the others. Run it manually or from a scheduler. A missed run delays collection only while the upstream history is retained.
 
@@ -88,7 +90,7 @@ This filtering applies to worklog only. ActivityWatch itself may store full wind
 
 ## Forge profiles and API tokens
 
-Set `username` and, for self-hosted forges, `instances` in `[importers.NAME]` in `~/.config/worklog/config.toml` (or under `$XDG_CONFIG_HOME`). `worklog enable NAME` only enables the section. The forge importers work anonymously unless a token is configured.
+Set `username` and, for self-hosted forges, `instances` in `[importers.NAME]` in `~/.config/worklog/config.toml` (or under `$XDG_CONFIG_HOME`). For example, `worklog config gitlab username=alice instances=gitlab.com,git.example.org` creates a manual profile. The forge importers work anonymously unless a token is configured.
 
 To include private activity, run `worklog auth github` (or `gitlab` or `forgejo`). If you configured more than one instance, pass the instance as the second argument. Paste an existing API token at the hidden prompt, or use `--token-file PATH` to copy one from a file already owned by you and inaccessible to other users. Worklog writes `secrets.toml` with mode `0600` next to `config.toml`. Existing `token_files` settings still work; a token in `secrets.toml` takes precedence for the same instance.
 
@@ -116,7 +118,7 @@ For private GitHub events, use a fine-grained personal access token with the **E
 
 ## Git reflogs
 
-`worklog enable git` looks for repositories directly inside `~/dev`. Pass a different parent directory or a single repository with `worklog enable git PATH`. Linked worktrees are included even outside that directory. Only file-backed `HEAD` reflogs are read, not branch logs or the commit graph. Reftable is not supported.
+`worklog import git` looks for repositories directly inside `~/dev`. Set a different parent directory or a single repository with `worklog config git path=PATH`. Linked worktrees are included even outside that directory. Only file-backed `HEAD` reflogs are read, not branch logs or the commit graph. Reftable is not supported.
 
 Each entry records its local ref update time, the main repository directory name as `project`, and an action such as `git.commit`, `git.amend`, `git.checkout` or `git.rebase.step`. These are ref movements, not necessarily human actions. The importer omits messages, identities, URLs and full paths. It does not infer a historical branch from the current checkout or assume a checkout target was a branch.
 
@@ -141,7 +143,7 @@ For authenticated GitLab activity, use a legacy personal access token with the *
 
 ## Fish history
 
-`worklog enable fish` reads from `$XDG_DATA_HOME/fish/fish_history` on the next import (default `~/.local/share/fish/fish_history`). For a named history, pass its file explicitly. No shell hooks are required.
+`worklog import fish` reads from `$XDG_DATA_HOME/fish/fish_history` (default `~/.local/share/fish/fish_history`). For a named history, set `worklog config fish path=PATH`. No shell hooks are required.
 
 Each saved command produces one `shell.command` point with second precision. Only recognized literal first words such as `zed`, `git`, `make`, and `ninja` appear in `data.program`. These are development signals, not proof the command succeeded or a measure of working time. Arguments, path annotations and unknown command names are omitted. History does not reliably supply a working directory, branch or runtime.
 
@@ -149,7 +151,7 @@ Fish can merge or prune history. Worklog checks the previously consumed bytes an
 
 ## Zed command palette
 
-`worklog enable zed` reads `$XDG_DATA_HOME/zed/db/0-stable/db.sqlite` (default `~/.local/share/zed/db/0-stable/db.sqlite`) using a read-only SQLite connection. Pass a database path for Zed Preview or a nonstandard install.
+`worklog import zed` reads `$XDG_DATA_HOME/zed/db/0-stable/db.sqlite` (default `~/.local/share/zed/db/0-stable/db.sqlite`) using a read-only SQLite connection. Set `worklog config zed path=PATH` for Zed Preview or a nonstandard install.
 
 Each retained invocation produces an `editor.command` point. The importer saves no action name or typed query and cannot attribute invocations to a project or branch. Zed retains the last 1,000 invocations; ordinary typing and actions outside the palette are not captured.
 
