@@ -1,9 +1,7 @@
 """Shared polling and journal records for forge activity feeds."""
 
 import json
-import os
 import re
-import stat
 from datetime import UTC, date, datetime, timedelta
 from http.client import HTTPException
 from pathlib import Path
@@ -11,6 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from ..private import read_private
 from . import Batch
 
 
@@ -41,6 +40,13 @@ def reference(repository, kind=None, number=None):
         data['item_kind'] = kind
         data['item_number'] = number
     return data
+
+
+def token_text(raw: bytes) -> str:
+    token = raw.rstrip(b'\r\n')
+    if len(raw) > 4096 or not re.fullmatch(rb'[!-~]+', token):
+        raise ValueError('expected one nonempty API token without whitespace')
+    return token.decode('ascii')
 
 
 def timestamp(row, field):
@@ -80,6 +86,7 @@ class PublicForge:
             if type(backfill_days) is not int or not 1 <= backfill_days <= 36500:
                 raise ValueError(f'{self.source}.backfill_days must be between 1 and 36500')
         self.backfill_days = 30 if backfill_days is None else backfill_days
+        self.tokens = {}
         self.token_files = {}
         if token_files is not None:
             if not isinstance(token_files, dict) or self.auth_scheme is None:
@@ -117,24 +124,29 @@ class PublicForge:
         origin = host + path
         return origin, f'{parsed.scheme}://{origin}{self.api_path}'
 
+    def use_tokens(self, tokens: dict[str, str]) -> None:
+        for instance, token in tokens.items():
+            _, url = self.instance(instance)
+            if url not in self.instances.values():
+                continue
+            if not url.startswith('https://') or url in self.tokens:
+                raise ValueError(f'{self.source} requires one token per configured HTTPS instance')
+            self.tokens[url] = token
+
     def auth(self, url):
-        path = self.token_files.get(url)
-        if path is None:
-            return None
+        token = self.tokens.get(url)
+        if token is None:
+            if url not in self.token_files:
+                return None
+            token = self.read_token(self.token_files[url])
+        return {'Authorization': f'{self.auth_scheme} {token}'}
+
+    def read_token(self, path: Path) -> str:
         problem = RuntimeError(f'{self.source} token file must be private, owned by you and contain one token')
         try:
-            with open(path, 'rb', opener=lambda name, flags: os.open(
-                    name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
-                info = os.fstat(stream.fileno())
-                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-                    raise problem
-                raw = stream.read(4097)
-        except OSError:
+            return token_text(read_private(path, 4096))
+        except (OSError, ValueError):
             raise problem from None
-        token = raw.rstrip(b'\r\n')
-        if len(raw) > 4096 or not re.fullmatch(rb'[!-~]+', token):
-            raise problem
-        return {'Authorization': f'{self.auth_scheme} {token.decode("ascii")}'}
 
     def request(self, url, resource, auth, **query):
         suffix = '?' + urlencode(query) if query else ''
@@ -177,7 +189,7 @@ class PublicForge:
         checked = dict((cursor or {}).get('checked', {}))
         first_error = None
         for instance, url in self.instances.items():
-            private = url in self.token_files
+            private = url in self.tokens or url in self.token_files
             key = f'{instance}/{self.username.lower()}' + (':private' if private else '')
             since = None
             if self.windowed:
