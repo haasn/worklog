@@ -23,6 +23,6 @@ Build a local-first dashboard over the existing journal. Python owns interpretat
 - [x] Overview, timeline and evidence inspection.
 - [x] Task management, rule previews and review workflows.
 - [x] Settings previews, summary drill-down and JSON downloads.
-- [ ] Integration, performance checks and documentation.
+- [x] Integration, performance checks and documentation.
 
 Test isolated multi-source journals, branch reuse, concurrent changes, conflicts, manual overrides, midnight and DST, and CLI/browser/export agreement. Measure realistic reads before adding indexing; cache by journal and policy revisions if needed. Validate real data read-only. Direct embedding in invoicer is deferred.
