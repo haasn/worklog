@@ -1,6 +1,7 @@
 import json
 import webbrowser
 from collections.abc import Callable
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from mimetypes import guess_type
 from pathlib import Path
@@ -46,9 +47,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Security-Policy',
                          "default-src 'self'; style-src 'self' 'unsafe-inline'; "
                          "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
-        self.end_headers()
-        if self.command != 'HEAD':
-            self.wfile.write(payload)
+        # The dashboard cancels requests which are no longer needed.
+        with suppress(ConnectionError):
+            self.end_headers()
+            if self.command != 'HEAD':
+                self.wfile.write(payload)
 
     def _json(self, status, record):
         self._respond(status, 'application/json', json.dumps(record, allow_nan=False).encode())
