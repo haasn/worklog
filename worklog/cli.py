@@ -87,6 +87,16 @@ def parse_args(argv):
     auth = commands.add_parser('auth', help='save an existing API token for a configured source')
     auth.add_argument('source', choices=sorted(AUTH_SOURCES))
     auth.add_argument('--token-file', metavar='PATH', help='read the token from an existing private file instead of prompting')
+    report = commands.add_parser('report', help='summarize accounted journal activity')
+    report.add_argument('--date', metavar='PERIOD', help='local YYYY, YYYY-MM, YYYY-MM-DD or all (default: current month)')
+    report.add_argument('--after', metavar='YYYY-MM-DD', help='inclusive local start date')
+    report.add_argument('--before', metavar='YYYY-MM-DD', help='exclusive local end date')
+    report.add_argument('--group-by', metavar='DIMENSION[,DIMENSION...]', action='append',
+                        help='group by year, month, day, task, project, branch, repository, source or machine (default: task)')
+    report.add_argument('--task', metavar='ID', help='match a stable task ID exactly')
+    report.add_argument('--where', dest='selectors', metavar='FIELD=PATTERN', action='append', type=selector,
+                        help='case-sensitive evidence glob; use different fields to combine filters')
+    report.add_argument('--json', action='store_true', help='emit the versioned report as JSON')
     gui = commands.add_parser('gui', help='open the local reporting dashboard')
     gui.add_argument('--port', type=int, default=0, help='loopback port (default: choose an available port)')
     gui.add_argument('--no-browser', action='store_true', help='print the URL without opening a browser')
@@ -100,7 +110,40 @@ def parse_args(argv):
     return args
 
 
+def _report(args):
+    from .report.service import ReportService
+
+    query = {key: value for key in ('date', 'after', 'before', 'task') if (value := getattr(args, key)) is not None}
+    if args.group_by:
+        query['group_by'] = ','.join(args.group_by)
+    for key, pattern in args.selectors or ():
+        if key in {'date', 'after', 'before', 'group_by'}:
+            raise ValueError(f'--where does not accept {key!r}; use the report option instead')
+        if key in query:
+            raise ValueError(f'duplicate report filter: {key!r}')
+        query[key] = pattern
+    report = ReportService().summary(query)
+    if args.json:
+        print(json.dumps(report, allow_nan=False))
+    else:
+        period = report['period']
+        print(f"Report: {period['start'] or 'open start'} to {period['end_exclusive'] or 'open end'} "
+              f"(exclusive), {period['timezone']}")
+        columns = report['group_by']
+        print(*columns, 'actual (s)', 'rounded (s)', 'sessions', sep='\t')
+        for row in report['rows']:
+            print(*(row['group'][key] or '—' for key in columns),
+                  row['actual_seconds'], row['rounded_seconds'], row['session_count'], sep='\t')
+        totals = report['totals']
+        print(f"Total: {totals['actual_seconds']}s actual, {totals['rounded_seconds']}s rounded; "
+              f"{totals['unassigned_seconds']}s unassigned, {totals['conflict_seconds']}s conflict, "
+              f"{totals['excluded_seconds']}s excluded")
+    return 0
+
+
 def execute(args):
+    if args.command == 'report':
+        return _report(args)
     if args.command == 'gui':
         from .gui.server import launch
 

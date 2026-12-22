@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 import unittest
 from datetime import datetime
 from http.client import HTTPConnection
@@ -69,6 +71,13 @@ class GuiApiTest(unittest.TestCase):
                          state['summary']['totals'])
         self.assertIn('invalid report group_by', self.request('state?group_by=unknown', status=400)['error'])
         self.assertFalse((self.root / 'reporting').exists())
+
+    def test_cli_and_http_export_the_same_summary(self):
+        expected = self.request('state?after=2025-02-01&before=2025-02-02&group_by=day,source&project=ex*')
+        command = [sys.executable, '-m', 'worklog', 'report', '--after', '2025-02-01', '--before', '2025-02-02',
+                   '--group-by', 'day,source', '--where', 'project=ex*', '--json']
+        cli = subprocess.run(command, check=True, capture_output=True, text=True, timeout=5)
+        self.assertEqual(json.loads(cli.stdout), expected['summary'])
 
     def test_record_previews_save_and_decision_undo(self):
         journal_bytes = {p: p.read_bytes() for p in self.activity.glob('*/*')}
