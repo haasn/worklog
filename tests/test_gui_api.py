@@ -148,9 +148,11 @@ class GuiApiTest(unittest.TestCase):
         self.assertIn('unknown', self.request('edit/unknown', {}, status=400)['error'])
 
     def test_cli_and_http_export_the_same_summary(self):
-        expected = self.request('state?after=2025-02-01&before=2025-02-02&group_by=day,source&project=ex*')
+        self.request('edit/projects', {'name': 'Example', 'match': [{'field': 'project', 'value': 'ex*'}]})
+        expected = self.request('report?after=2025-02-01&before=2025-02-02&group_by=day,source&project=Example')
+        self.assertEqual(expected['summary']['totals']['actual_seconds'], 60)
         command = [sys.executable, '-m', 'worklog', 'report', '--after', '2025-02-01', '--before', '2025-02-02',
-                   '--group-by', 'day,source', '--where', 'project=ex*', '--json']
+                   '--group-by', 'day,source', '--where', 'project=Example', '--json']
         cli = subprocess.run(command, check=True, capture_output=True, text=True, timeout=5)
         self.assertEqual(json.loads(cli.stdout), expected['summary'])
 

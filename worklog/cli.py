@@ -92,10 +92,11 @@ def parse_args(argv):
     report.add_argument('--after', metavar='YYYY-MM-DD', help='inclusive local start date')
     report.add_argument('--before', metavar='YYYY-MM-DD', help='exclusive local end date')
     report.add_argument('--group-by', metavar='DIMENSION[,DIMENSION...]', action='append',
-                        help='group by year, month, day, task, project, branch, repository, source or machine (default: task)')
-    report.add_argument('--task', metavar='ID', help='match a stable task ID exactly')
-    report.add_argument('--where', dest='selectors', metavar='FIELD=PATTERN', action='append', type=selector,
-                        help='case-sensitive evidence glob; use different fields to combine filters')
+                        help='group by year, month, day, project, task, branch, repository, source or machine '
+                             '(default: project,task)')
+    report.add_argument('--task', metavar='NAME', help='only this task, by name or ID, or none')
+    report.add_argument('--where', dest='selectors', metavar='FIELD=VALUE', action='append', type=selector,
+                        help='only sessions with a matching entry (* is a wildcard), or project=NAME for a single project')
     report.add_argument('--json', action='store_true', help='emit the versioned report as JSON')
     gui = commands.add_parser('gui', help='open the local reporting dashboard')
     gui.add_argument('--port', type=int, default=0, help='loopback port (default: choose an available port)')
@@ -111,7 +112,7 @@ def parse_args(argv):
 
 
 def _report(args):
-    from .report.service import ReportService
+    from .report.workspace import Workspace
 
     query = {key: value for key in ('date', 'after', 'before', 'task') if (value := getattr(args, key)) is not None}
     if args.group_by:
@@ -122,7 +123,7 @@ def _report(args):
         if key in query:
             raise ValueError(f'duplicate report filter: {key!r}')
         query[key] = pattern
-    report = ReportService().summary(query)
+    report = Workspace().report(query)['summary']
     if args.json:
         print(json.dumps(report, allow_nan=False))
     else:
@@ -136,8 +137,8 @@ def _report(args):
                   row['actual_seconds'], row['rounded_seconds'], row['session_count'], sep='\t')
         totals = report['totals']
         print(f"Total: {totals['actual_seconds']}s actual, {totals['rounded_seconds']}s rounded; "
-              f"{totals['unassigned_seconds']}s unassigned, {totals['conflict_seconds']}s conflict, "
-              f"{totals['excluded_seconds']}s excluded")
+              f"{totals['unassigned_seconds']}s without a task, {totals['conflict_seconds']}s conflict, "
+              f"{totals['excluded_seconds']}s excluded, {totals['unclaimed_seconds']}s outside projects")
     return 0
 
 
