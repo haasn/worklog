@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime
 from fnmatch import fnmatchcase
 
 from .config import SOURCES, Config, set_enabled
+from .credentials import AUTH_SOURCES, configure_token
 from .journal import Journal, events
 from .runner import locked, read_state, run
 
@@ -79,7 +80,11 @@ def parse_args(argv):
     enable.add_argument('path', nargs='?', help='history file, Zed database, Pi sessions directory, or Git repository root')
     disable = commands.add_parser('disable', help='stop polling an importer but keep its settings')
     disable.add_argument('source', choices=sorted(SOURCES))
-    for sub in (poll, show, status, sources, enable, disable):
+    auth = commands.add_parser('auth', help='save an existing API token for a configured source')
+    auth.add_argument('source', choices=sorted(AUTH_SOURCES))
+    auth.add_argument('instance', nargs='?', help='configured HTTPS instance (required if there are several)')
+    auth.add_argument('--token-file', metavar='PATH', help='read the token from an existing private file instead of prompting')
+    for sub in (poll, show, status, sources, enable, disable, auth):
         sub.add_argument('--json', action='store_true', help='emit JSON Lines')
     args = parser.parse_args(argv)
     if args.command == 'import' and args.rescan and args.source is None:
@@ -125,6 +130,11 @@ def execute(args, config):
         active = args.command == 'enable'
         set_enabled(args.source, active, args.path if active else None)
         show_source(args.source, active)
+        return 0
+    if args.command == 'auth':
+        instance = configure_token(args.source, args.instance, args.token_file)
+        output({'name': args.source, 'instance': instance, 'token_saved': True},
+               f'{args.source}: token saved for {instance}; use import --dry-run to verify it')
         return 0
     if args.command == 'sources':
         for name in sorted(SOURCES):

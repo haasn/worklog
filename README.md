@@ -86,6 +86,14 @@ title_regex = '(?i)\b(?:example\.org|projectname)\b'
 
 This filtering applies to worklog only. ActivityWatch itself may store full window titles and application names.
 
+## Forge profiles and API tokens
+
+Set `username` and, for self-hosted forges, `instances` in `[importers.NAME]` in `~/.config/worklog/config.toml` (or under `$XDG_CONFIG_HOME`). `worklog enable NAME` only enables the section. The forge importers work anonymously unless a token is configured.
+
+To include private activity, run `worklog auth github` (or `gitlab` or `forgejo`). If you configured more than one instance, pass the instance as the second argument. Paste an existing API token at the hidden prompt, or use `--token-file PATH` to copy one from a file already owned by you and inaccessible to other users. Worklog writes `secrets.toml` with mode `0600` next to `config.toml`. Existing `token_files` settings still work; a token in `secrets.toml` takes precedence for the same instance.
+
+`auth` does not enable the source or verify the token. Use `worklog import NAME --dry-run` to verify it. Tokens are used only for the corresponding HTTPS instance. Use a separate, unsynced journal if private activity metadata should stay local.
+
 ## Forge activity references
 
 For forge events, `data.repository` is the namespaced repository path, and `data.item_number` is the issue or pull request number within it. `data.item_kind` distinguishes `issue` from `pull_request` (including GitLab merge requests). Missing references are omitted. Use `--where 'data.repository=owner/repo'` or `--where 'data.item_number=123'` to filter.
@@ -104,14 +112,7 @@ Omit `instances` to use only GitHub.com. The same username is used on each insta
 
 Worklog replays the [retained public Events feed](https://docs.github.com/en/rest/activity/events#list-public-events-for-a-user) (up to 300 events from the past 30 days), including pushes, issue and pull request lifecycle events, comments, reviews and releases. It stores the instance-scoped event ID, event type, time and repository or issue/pull request references when available. The feed can be delayed, omit activity and truncate busy histories; anonymous requests also count toward GitHub's rate limit. Polling does not reconstruct missing history or measure time worked.
 
-To include private GitHub events, create a fine-grained personal access token with the **Events: Read-only** account permission. Save it as one line in a regular file owned by you with mode `0600`. In the same importer section, add:
-
-```toml
-[importers.github.token_files]
-"github.com" = "~/.config/worklog/tokens/github"
-```
-
-The key must match a configured HTTPS instance. Worklog checks the token account before importing. Keep tokens out of TOML, and use an unsynced journal if private activity metadata should stay local. The timeline limit still applies.
+For private GitHub events, use a fine-grained personal access token with the **Events: Read-only** account permission. The timeline limit still applies.
 
 ## Git reflogs
 
@@ -136,14 +137,7 @@ The instance list and initial backfill are optional; the example shows their def
 
 The [user contribution feed](https://docs.gitlab.com/api/events/#retrieve-contribution-events-for-a-user) only exposes events available to anonymous visitors. Worklog keeps selected push, issue, merge request, approval and comment events, with the numeric project ID and issue or merge request number when present. Worklog also looks up the repository path; if the Projects API denies access, the repository is identified only by its numeric project ID. Titles, contents and usernames are not recorded. GitLab may omit some merge request or discussion activity. Subsequent polls catch up from the last successful poll on each instance, overlapping by two UTC days; they cannot recover events the feed no longer exposes.
 
-For authenticated GitLab activity, create a personal access token with the **`read_user`** scope. Save it as one line in a regular file owned by you with mode `0600` and add a table such as:
-
-```toml
-[importers.gitlab.token_files]
-"gitlab.com" = "~/.config/worklog/tokens/gitlab"
-```
-
-The key must match a configured HTTPS instance. Worklog checks the account, then reads its authenticated Events feed. Keep tokens out of TOML and use an unsynced journal for private activity metadata. Activities missing from the Events API still cannot be imported.
+For authenticated GitLab activity, use a legacy personal access token with the **`read_user`** scope. Activities missing from the Events API still cannot be imported.
 
 ## Fish history
 
@@ -174,14 +168,7 @@ Omit `instances` to use Codeberg only. Each instance uses the same username. Pre
 
 Worklog reads the public user activity feed (`/users/USERNAME/activities/feeds`), retaining selected pushes, issues, pull requests, comments, reviews and releases by the configured user. It stores repository and issue/pull request references when available, not actor details or content. The first poll looks back 30 UTC days by default. Later polls catch up from the last successful poll for each instance, overlapping by two UTC days. Activities missing from the public feed, including expired and private activity, cannot be recovered.
 
-For private Forgejo activity, open **Settings → Applications → Generate New Token**. Select **All (public, private, and limited)** and grant only **`read:user`**. Save it as one line in a regular file owned by you with mode `0600` and add a table such as:
-
-```toml
-[importers.forgejo.token_files]
-"codeberg.org" = "~/.config/worklog/tokens/forgejo"
-```
-
-The key must match a configured HTTPS instance. Worklog checks the account and continues to limit the feed to actions performed by that account. Keep tokens out of TOML and use an unsynced journal for private activity metadata.
+For private Forgejo activity, open **Settings → Applications → Generate New Token**. Select **All (public, private, and limited)** and grant only **`read:user`**. Worklog still limits the feed to actions by that account.
 
 ## Coding agent histories
 
