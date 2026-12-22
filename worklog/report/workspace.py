@@ -25,6 +25,7 @@ _FIELDS = {'projects': ('name', 'color', 'archived', 'match', 'over'),
            'tasks': ('name', 'color', 'archived', 'match', 'projects')}
 # Attributes worth suggesting for a new project. Others are shared or too specific.
 _SUGGESTED = ('project', 'data.repository', 'data.cwd', 'data.title_matches')
+_HOME = re.compile(r'/|/root|/(home|Users)(/[^/]+)?')
 
 
 class _Journal:
@@ -191,11 +192,24 @@ class Workspace:
         with self._lock:
             ledger = self._ledger()
             recent = ledger.entries[-1].start - 90 * 86400 * SECOND if ledger.entries else 0
-            counts = _count((entry for entry, owner in zip(ledger.entries, ledger.owners)
-                             if entry.start >= recent and not owner.projects), _SUGGESTED)
-        found = [{'field': field, 'value': value, 'count': count}
-                 for field, values in counts.items() for value, count in values.most_common(8) if count >= 5]
-        return {'suggestions': sorted(found, key=lambda item: -item['count'])[:20]}
+            groups = Counter(
+                frozenset((field, value) for field, value in entry.attributes
+                          if field in _SUGGESTED and not (field == 'data.cwd' and _HOME.fullmatch(value)))
+                for entry, owner in zip(ledger.entries, ledger.owners)
+                if entry.start >= recent and not owner.projects)
+        found: list[dict] = []
+        while len(found) < 12:
+            counts: Counter[matching.Attribute] = Counter()
+            for attributes, count in groups.items():
+                for attribute in attributes:
+                    counts[attribute] += count
+            best = min(counts, key=lambda item: (-counts[item], _SUGGESTED.index(item[0]), item[1]), default=None)
+            if best is None or counts[best] < 5:
+                break
+            found.append({'field': best[0], 'value': best[1], 'count': counts[best]})
+            # Do not suggest another attribute of the same entries.
+            groups = Counter({attributes: count for attributes, count in groups.items() if best not in attributes})
+        return {'suggestions': found}
 
     # Edits
 

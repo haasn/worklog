@@ -111,6 +111,15 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(renamed['report']['projects'][0]['name'], 'Renamed')
         self.assertEqual(self.undo(renamed)['report']['projects'][0]['name'], 'Work')
 
+    def test_suggestions_cover_different_unclaimed_entries(self):
+        self.add('2026-03-02T12', 'other')
+        self.journal.append([{'v': 1, 'source': 'pi', 'id': f'{path}:{number}', 'machine': 'machine',
+                              'type': 'agent.prompt', 'ts': f'2026-03-04T10:0{number}:00Z', 'data': {'cwd': path}}
+                             for path in ('/home/me/other', '/home/me', '/home/me/notes') for number in range(6)])
+        self.assertEqual(self.workspace.suggestions()['suggestions'], [
+            {'field': 'project', 'value': 'other', 'count': 18},
+            {'field': 'project', 'value': 'notes', 'count': 6}])
+
     def test_attribute_values_and_draft_matches(self):
         self.journal.append([{'v': 1, 'source': 'pi', 'id': name, 'machine': 'machine', 'type': 'agent.prompt',
                               'ts': '2026-03-04T10:00:00Z', 'data': {'cwd': f'/home/me/src/{name}'}}
