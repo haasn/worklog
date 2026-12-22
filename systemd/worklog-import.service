@@ -1,0 +1,7 @@
+[Unit]
+Description=Import enabled worklog activity sources
+
+[Service]
+Type=oneshot
+ExecStart=%h/bin/worklog import
+UMask=0077
