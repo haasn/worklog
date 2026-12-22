@@ -75,7 +75,7 @@ function totals() {
     return node;
   };
   return el('div', {class: 'stats'},
-    el('div', {class: 'stat'}, tile('Total', hours(sums.rounded_seconds), `${hours(sums.actual_seconds)} before rounding`)),
+    el('div', {class: 'stat', title: 'Work on several projects or tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
     !outside && sums.unclaimed_seconds > 0 && tileLink({project: 'none', task: null}, 'report', tile('Outside your projects', hours(sums.unclaimed_seconds), 'Not in the total')),
     count > 0 && tileLink({}, 'review', tile('To review', count, count === 1 ? 'session' : 'sessions')),
     sums.excluded_seconds > 0 && el('div', {class: 'stat'}, tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));

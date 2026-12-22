@@ -224,7 +224,7 @@ def report(ledger: Ledger, query: Query) -> dict:
     names = {row['id']: row['name'] for kind in ('projects', 'tasks') for row in ledger.records[kind]}
     names[SEVERAL] = 'Several projects'
     increment = _increment(ledger.policy)
-    totals = dict.fromkeys(('actual', 'rounded', 'unassigned', 'conflict', 'excluded', 'unclaimed'), 0.0)
+    totals = dict.fromkeys(('actual', 'rounded', 'elapsed', 'unassigned', 'conflict', 'excluded', 'unclaimed'), 0.0)
     rows: dict[tuple, _Row] = {}
     # Rounded time regardless of any filters, except that unclaimed time is not rounded.
     by_project: dict[str, float] = defaultdict(float)
@@ -265,6 +265,8 @@ def report(ledger: Ledger, query: Query) -> dict:
             totals[status(session, increment)] += length * overlap
             if session.excluded or query.project is None:
                 continue
+        # Without the overlap between parts, but never more than the selected ones.
+        totals['elapsed'] += min(length, sum(part.elapsed for part, _ in parts)) * overlap
         labels = {name: _raw_label(ledger, session, name) for name in query.groups if name in _RAW}
         for part, time in parts:
             actual, billed = part.elapsed * overlap, time * overlap

@@ -32,6 +32,13 @@ class OverviewTest(unittest.TestCase):
         self.assertEqual(self.rows({'date': '2026-02', 'group_by': 'day'}, *work), [('2026-02-01', 30, 30)])
         self.assertEqual(self.rows({'date': 'all', 'project': 'B', 'group_by': 'project'}, *work), [('B', 20, 30)])
 
+    def test_elapsed_time_counts_parallel_work_once(self):
+        work = [('01-01T10:00', 60, 'a', 'pi'), ('01-01T10:30', 30, 'b', 'git')]
+        for params, actual, elapsed in (({}, 5400, 3600), ({'project': 'B'}, 1800, 1800)):
+            with self.subTest(params=params):
+                totals = self.report({'date': 'all'} | params, *work)['summary']['totals']
+                self.assertEqual((totals['actual_seconds'], totals['elapsed_seconds']), (actual, elapsed))
+
     def test_a_session_counts_even_if_none_of_its_parts_would(self):
         for minutes, expected in ((10, [30, 0]), (5, [0, 0])):
             work = [('01-01T10:00', minutes, 'a', 'pi'), (f'01-01T10:{minutes:02}', minutes, 'b', 'git')]
@@ -54,7 +61,7 @@ class OverviewTest(unittest.TestCase):
         work = [('01-01T10:00', 60, 'a', 'pi'), ('01-01T12:00', 60, 'a', 'pi')]
         result = self.report({'date': 'all'}, *work, sessions=[dict(cover, id='x', excluded=True)])
         self.assertEqual(result['summary']['totals'], {
-            'actual_seconds': 3600, 'rounded_seconds': 3600, 'unassigned_seconds': 3600,
+            'actual_seconds': 3600, 'rounded_seconds': 3600, 'elapsed_seconds': 3600, 'unassigned_seconds': 3600,
             'conflict_seconds': 0, 'excluded_seconds': 3600, 'unclaimed_seconds': 0})
         self.assertEqual([s['status'] for s in result['sessions']], ['excluded', 'unassigned'])
 
