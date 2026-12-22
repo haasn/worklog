@@ -2,7 +2,7 @@
 
 from bisect import bisect_left
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Literal
@@ -70,16 +70,21 @@ class _Boundary:
 
 def _point_sessions(boundary: _Boundary, active: dict[Kind, _Active]) -> Iterable[tuple[Session, bool]]:
     exact = [claim for claim in boundary.points if claim.kind in ('assign', 'exclude')]
+    points = defaultdict(list)
     for point in boundary.points:
-        if point.kind not in ('work', 'edit'):
-            continue
-        targeted = [claim for claim in exact if any(ref in claim.refs for ref in point.refs)]
+        if point.kind in ('work', 'edit'):
+            points[point.refs].append(point)
+    for refs, support in points.items():
+        targeted = [claim for claim in exact if any(ref in claim.refs for ref in refs)]
         tasks = frozenset(active['assign'].tasks) | frozenset(
             task for claim in targeted for task in claim.tasks)
         excluded = bool(active['exclude'].count or any(claim.kind == 'exclude' for claim in targeted))
         manual = bool(tasks or excluded)
-        result = Session(point.start, point.end, label(tasks if manual else point.tasks, excluded))
-        result.include(point)
+        start = support[0].start
+        implicit = frozenset(task for claim in support for task in claim.tasks)
+        result = Session(start, start, label(tasks if manual else implicit, excluded))
+        for claim in support:
+            result.include(claim)
         if manual:
             for kind in ('assign', 'exclude'):
                 result.reasons.update(active[kind].reasons)
@@ -87,8 +92,9 @@ def _point_sessions(boundary: _Boundary, active: dict[Kind, _Active]) -> Iterabl
         yield result, bool(targeted)
 
 
-def consolidate(claims: Iterable[Claim], splits: Iterable[datetime] = ()) -> list[Session]:
-    splits = set(splits)
+def consolidate(claims: Iterable[Claim],
+                splits: Mapping[datetime, set[str]] | None = None) -> list[Session]:
+    splits = splits or {}
     boundaries = defaultdict(_Boundary, {stamp: _Boundary() for stamp in splits})
     for claim in claims:
         if claim.start == claim.end:
@@ -104,12 +110,16 @@ def consolidate(claims: Iterable[Claim], splits: Iterable[datetime] = ()) -> lis
     effective: tuple[Kind, ...] = ()
     for index, start in enumerate(stamps):
         boundary = boundaries[start]
+        if current is not None and start in splits:
+            current.reasons.update(splits[start])
         for claim in boundary.ends:
             active[claim.kind].change(claim, -1)
         for claim in boundary.starts:
             active[claim.kind].change(claim, 1)
         if boundary.points:
-            points.extend(_point_sessions(boundary, active))
+            for point, manual in _point_sessions(boundary, active):
+                point.reasons.update(splits.get(start, ()))
+                points.append((point, manual))
         if index + 1 == len(stamps):
             break
         coverage: tuple[Kind, ...] = ('edit',) if active['mask'].count else ('work', 'edit')
@@ -125,6 +135,7 @@ def consolidate(claims: Iterable[Claim], splits: Iterable[datetime] = ()) -> lis
         kinds = (*coverage, 'assign', 'exclude')
         if current is None or start in splits or current.label != classification:
             current = Session(start, end, classification)
+            current.reasons.update(splits.get(start, ()))
             sessions.append(current)
             effective = ()
         current.end = end

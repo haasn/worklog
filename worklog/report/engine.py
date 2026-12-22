@@ -11,6 +11,7 @@ from typing import TypedDict
 from zoneinfo import ZoneInfo
 
 from ..model import Event
+from ._decisions import apply
 from ._evidence import Observation, claims, observations, rules
 from ._timeline import Status, Session, consolidate
 
@@ -83,6 +84,8 @@ def _result(session: Session, events: list[Observation], nearby: set[int],
     reasons = set(session.reasons)
     if nearby:
         reasons.add('nearby local activity (context only)')
+    if candidates and not any(reason.startswith('decision assign:') for reason in reasons):
+        reasons.add('matched task rules')
     if status == 'conflict':
         reasons.add('conflicting classifications')
     return {'id': identity, 'start': start, 'end': end, 'actual_seconds': actual.total_seconds(),
@@ -97,13 +100,16 @@ def build(events: Iterable[Event], policy: dict, records: dict) -> Report:
     """Account in UTC; timezone affects date-bounded rules, not rounding.
 
     Return whole sessions so consumers can allocate time to calendar periods
-    without rerounding. Nearby evidence is never used to assign a task.
+    without rerounding. Nearby evidence never assigns a task. Exclusions retain
+    elapsed and measured time but no rounded work. Ranges are half-open; an
+    exact assignment or exclusion labels a review point, not elapsed time.
     """
     grace = _duration(policy['inactivity_grace'])
     rounding = _duration(policy['rounding'])
     zone = ZoneInfo(policy['timezone'])
     evidence = observations(events)
-    sessions = consolidate(claims(evidence, rules(records, zone), grace))
+    supported = list(claims(evidence, rules(records, zone), grace))
+    sessions, stale = apply(supported, consolidate(supported), evidence, records)
     return {'sessions': [_result(session, evidence, nearby, rounding)
                          for session, nearby in zip(sessions, _nearby(sessions, evidence, grace))],
-            'stale': []}
+            'stale': stale}

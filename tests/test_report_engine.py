@@ -97,3 +97,90 @@ class ReportEngineTests(unittest.TestCase):
         result = build([longer, first, dict(first, machine='laptop')], POLICY, records())
         self.assertEqual(spans(result), [('unassigned', None, 55, 55, 900)])
         self.assertIs(result['sessions'][0]['evidence'][0], longer)
+
+
+def decision(identity, action, start, end, *ids, **fields):
+    return {'id': identity, 'action': action, 'refs': [['pi', ref] for ref in ids],
+            'start': (DAY + timedelta(minutes=start)).isoformat(),
+            'end': (DAY + timedelta(minutes=end)).isoformat(), **fields}
+
+
+class ReportDecisionTests(unittest.TestCase):
+    def test_build_bounds_overrides_and_surfaces_contradictions_and_stale_anchors(self):
+        a = event('first', 0, project='a', duration=600)
+        tail = event('touching', 10, machine='laptop', project='a', duration=120)
+        decisions = [decision('assign', 'assign', 2, 6, 'first', task_id='b'),
+                     decision('exclude', 'exclude', 4, 8, 'first'),
+                     decision('missing', 'exclude', 0, 10, 'first', 'vanished'),
+                     decision('moved', 'exclude', 11, 12, 'first'),
+                     decision('deleted', 'exclude', 0, 10, 'vanished', deleted=True)]
+        result = build([a, tail], POLICY, records(decisions=decisions))
+        self.assertEqual(spans(result), [('assigned', 'a', 120, 120, 900),
+                                        ('assigned', 'b', 120, 120, 900),
+                                        ('conflict', None, 120, 120, 900),
+                                        ('excluded', None, 120, 120, 0),
+                                        ('assigned', 'a', 240, 240, 900)])
+        self.assertEqual(result['stale'], ['missing', 'moved'])
+        self.assertEqual(result['sessions'][2]['candidates'], ['b'])
+        self.assertEqual(result, build([a, tail], POLICY, records(decisions=list(reversed(decisions)))))
+
+    def test_build_treats_exact_assign_and_split_as_point_boundaries(self):
+        a = event('first', 0, project='a', duration=300)
+        p = event('point', 5, project='a')
+        b = event('next', 8, project='a', duration=120)
+        result = build([a, p, b], POLICY, records(decisions=[
+            decision('point-only', 'assign', 5, 5, 'point', task_id='b'),
+            decision('cut', 'split', 6, 6, 'next'),
+        ]))
+        self.assertEqual(result['stale'], [])
+        self.assertEqual(spans(result), [('assigned', 'a', 360, 300, 900),
+                                        ('assigned', 'b', 0, 0, 0),
+                                        ('assigned', 'a', 240, 120, 900)])
+        self.assertIn('decision split: cut', result['sessions'][2]['reasons'])
+
+    def test_build_coalesces_competing_exact_overrides_into_one_review_point(self):
+        a = event('first', 0, project='a', duration=600)
+        result = build([a], POLICY, records(decisions=[
+            decision('assign', 'assign', 5, 5, 'first', task_id='b'),
+            decision('exclude', 'exclude', 5, 5, 'first'),
+        ]))
+        self.assertEqual(spans(result), [('assigned', 'a', 600, 600, 900),
+                                        ('conflict', None, 0, 0, 0)])
+
+    def test_build_merges_a_requested_gap_without_hiding_classification_boundaries(self):
+        a = event('first', 0, project='a', duration=60)
+        b = event('other-machine', 4, machine='laptop', project='a', duration=60)
+        c = event('other-task', 7, project='b', duration=60)
+        merged = build([a, b], POLICY, records(decisions=[decision('join', 'merge', 0, 5, 'first', 'other-machine')]))
+        self.assertEqual(spans(merged), [('assigned', 'a', 300, 120, 900)])
+        merge = decision('mixed', 'merge', 0, 8, 'first', 'other-task')
+        mixed = build([a, c], POLICY, records(decisions=[merge]))
+        self.assertEqual(spans(mixed), [('assigned', 'a', 60, 60, 900),
+                                       ('unassigned', None, 360, 0, 900),
+                                       ('assigned', 'b', 60, 60, 900)])
+        resolution = decision('resolve-gap', 'assign', 1, 7, 'first', 'other-task', task_id='a')
+        resolved = build([a, c], POLICY, records(decisions=[resolution, merge]))
+        self.assertEqual(resolved['stale'], [])
+        self.assertEqual(spans(resolved), [('assigned', 'a', 420, 60, 900),
+                                          ('assigned', 'b', 60, 60, 900)])
+
+    def test_build_adjusts_one_bound_and_reunions_with_untouched_time(self):
+        a = event('first', 0, project='a', duration=240)
+        b = event('other', 5, machine='laptop', project='b', duration=180)
+        result = build([a, b], POLICY, records(decisions=[
+            decision('extend', 'adjust', 0, 4, 'first', new_end=event('', 6)['ts']),
+        ]))
+        self.assertEqual(spans(result), [('assigned', 'a', 300, 240, 900),
+                                        ('conflict', None, 60, 60, 900),
+                                        ('assigned', 'b', 120, 120, 900)])
+        cropped = build([a], POLICY, records(decisions=[
+            decision('crop', 'adjust', 0, 4, 'first', new_start=event('', 2)['ts']),
+        ]))
+        self.assertEqual(spans(cropped), [('assigned', 'a', 120, 120, 900)])
+
+    def test_build_ignores_archived_rules_but_keeps_existing_explicit_assignment(self):
+        a = event('first', 0, project='a', duration=60)
+        catalog = records(tasks=[{'id': 'a', 'archived': True}, {'id': 'b', 'deleted': True}])
+        self.assertEqual(build([a], POLICY, catalog)['sessions'][0]['status'], 'unassigned')
+        catalog['decisions'] = [decision('explicit', 'assign', 0, 1, 'first', task_id='a')]
+        self.assertEqual(build([a], POLICY, catalog)['sessions'][0]['task_id'], 'a')
