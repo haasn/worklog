@@ -1,0 +1,53 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from worklog.importers.fish import Fish
+
+
+def entry(command, seconds=100):
+    return f'- cmd: {command}\n  when: {seconds}\n'.encode()
+
+
+class FishTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / 'history'
+        self.fish = Fish(str(self.path))
+
+    def poll(self, cursor=None):
+        return list(self.fish.poll('desktop', cursor))
+
+    def test_partial_tail_and_metadata(self):
+        data = entry(r'git diff private\nmore') + b'  paths:\n    - private\n'
+        self.path.write_bytes(data + entry('private')[:-1])
+        first, = self.poll()
+        event, = first.events
+        self.assertEqual(event['data'], {'program': 'git'})
+        self.assertEqual(event['ts'], '1970-01-01T00:01:40+00:00')
+        self.assertEqual(self.poll(first.cursor), [])
+        self.path.write_bytes(data + entry('private') + entry('/private/bin/git'))
+        second, = self.poll(first.cursor)
+        self.assertEqual(len(second.events), 2)
+        self.assertTrue(all('data' not in e for e in second.events))
+        self.assertNotIn('private', repr((first, second)))
+
+    def test_ties_resume_and_rewrite(self):
+        repeated = entry('make test') * 513
+        self.path.write_bytes(entry('git status', 99) + repeated)
+        first, second = self.poll()
+        self.assertEqual(self.poll(first.cursor), [second])
+        self.assertEqual(self.poll(second.cursor), [])
+        ids = {e['id'] for e in first.events + second.events}
+        self.assertEqual(len(ids), 514)
+        # Same inode, longer file, older timestamp appended after compaction.
+        self.path.write_bytes(repeated + entry('git status', 99) + entry('ls', 90))
+        replay = [e for batch in self.poll(second.cursor) for e in batch.events]
+        self.assertEqual({e['id'] for e in replay[:-1]}, ids)
+        self.assertNotIn(replay[-1]['id'], ids)
+
+    def test_malformed_interior(self):
+        self.path.write_bytes(b'- cmd: private\n' + entry('git'))
+        with self.assertRaisesRegex(ValueError, 'timestamp at byte 0'):
+            self.poll()

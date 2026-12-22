@@ -1,0 +1,98 @@
+"""Read modern fish history without executing or retaining shell input."""
+
+import os
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+
+from ..model import Event
+from . import Batch, Cursor
+
+# A syntactically valid command name can also be a pasted secret. Only publish
+# known, literal first words, never arbitrary tokens or resolved executable paths.
+PROGRAMS = frozenset('''
+    bash cargo cat cd clang cmake cp curl diff dnf docker echo emacs fd find fish
+    gcc gh git go grep hg less ls make man meson mkdir mv ninja node npm nvim
+    patch pip podman popd pushd pwd pytest python python3 rg rm rsync rustc sh
+    ssh sudo systemctl tar tmux vi vim wget yarn zsh
+'''.split())
+
+
+def history_path() -> Path:
+    base = Path(os.environ.get('XDG_DATA_HOME', ''))
+    if not base.is_absolute():
+        base = Path.home() / '.local/share'
+    return base / 'fish/fish_history'
+
+
+def entries(stream: BytesIO) -> Iterator[tuple[int, str]]:
+    # Fish escapes newlines in the command itself. Only the following `when`
+    # line is required; optional path annotations can arrive later.
+    for line in stream:
+        if not line.endswith(b'\n'):
+            return
+        if line.startswith((b'  paths:', b'    - ')) or not line.strip():
+            continue
+        start = stream.tell() - len(line)
+        if not line.startswith(b'- cmd: '):
+            raise ValueError(f'invalid fish history entry at byte {start}')
+        when = stream.readline()
+        if not when.endswith(b'\n'):
+            return
+        if not when.startswith(b'  when: ') or not when[8:-1].isdigit():
+            raise ValueError(f'invalid fish history timestamp at byte {start}')
+        words = line[7:].split(None, 1)
+        word = words[0].decode('ascii', 'replace') if words else ''
+        yield int(when[8:-1]), word if word in PROGRAMS else ''
+
+
+@dataclass
+class Fish:
+    path: str | None = None
+
+    def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
+        path = Path(self.path).expanduser() if self.path else history_path()
+        snapshot = path.read_bytes()
+        offset = 0
+        digest = sha256()
+        if cursor:
+            end = cursor['offset']
+            prefix = sha256(snapshot[:end])
+            if end <= len(snapshot) and prefix.hexdigest() == cursor['digest']:
+                offset = end
+                digest = prefix
+        if offset == len(snapshot):
+            return
+        if offset and all(line.startswith((b'  paths:', b'    - '))
+                          for line in snapshot[offset:].splitlines()):
+            return
+
+        # Fish can compact, reorder or merge histories from concurrent shells.
+        # Rebuild tie counts on changed snapshots, but emit only the new suffix
+        # unless the checkpointed prefix changed. Never hash arguments into IDs.
+        counts = Counter()
+        stream = BytesIO(snapshot)
+        events = []
+        for seconds, program in entries(stream):
+            key = (seconds, program)
+            counts[key] += 1
+            end = stream.tell()
+            if end <= offset:
+                continue
+            ts = datetime.fromtimestamp(seconds, UTC).isoformat()
+            event = Event(v=1, machine=machine, source='fish', type='shell.command', ts=ts,
+                          id=f'{machine}:{seconds}:{program}:{counts[key]}')
+            if program:
+                event['data'] = {'program': program}
+            events.append(event)
+            digest.update(snapshot[offset:end])
+            offset = end
+            if len(events) == 512:
+                yield Batch(events, {'offset': offset, 'digest': digest.hexdigest()})
+                events = []
+        if events:
+            yield Batch(events, {'offset': offset, 'digest': digest.hexdigest()})
