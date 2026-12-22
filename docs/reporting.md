@@ -11,7 +11,7 @@ Tasks have the same patterns, but the dashboard stores them as records.
 - A match of free text only (window titles, command lines, prompts, subjects and titles) gives way to any other match. A prompt can mention another project.
 
 - An entry belongs to one project. If several match equally well, choose which one wins, either always (`over`) or only for some entries.
-- A session has one task but can involve several projects. A task can be linked to any number of projects, and then only matches within them.
+- A session is divided into parts, one for each task within a project. A task can be linked to any number of projects, and then only matches within them.
 - The ID of a project identifies it in tasks and edits. Change the `name` instead of the ID to rename one.
 - Archived projects and tasks are no longer offered, but still match.
 
@@ -19,28 +19,33 @@ The detected project (`project`) is the one recorded with the observation. Other
 
 ## Sessions
 
-- A session ends after a gap longer than the inactivity grace, or once activity moves to another task, or outside all projects, for 15 minutes. Work without a task also ends once it moves to another project for that long. Shorter switches stay in the session, and so does unmatched activity of less than 30 minutes between matches of the same task or project. Tasks which overlap or alternate for 15 minutes conflict until you choose one.
+- A session ends after a gap longer than the inactivity grace, or once activity moves to another task, or outside all projects, for 15 minutes. Work without a task also ends once it moves to another project for that long. Shorter switches stay in the session, and so does unmatched activity of less than 30 minutes between matches of the same task or project.
 - Opening a session within a project shows its agent prompts in full, as recorded. Outside your projects, they are only listed shortened among the other entries.
 - Overlapping activity counts once, across sources and machines. Recorded desktop idle time ends measured activity on that machine; forge events and other single points are unaffected.
 - An edited session replaces detection in the time it covers. It keeps growing with matching activity, except at an edge you moved. It is never split automatically. **Back to automatic** drops the edit.
-- A session outside all projects without a task is **unclaimed** as a whole. Otherwise, all of its time counts towards its projects.
+- Work without a task belongs to the previous task of its project in the session, or else to the next one. Only entries which match several tasks conflict until you choose one.
+- Choosing a task for a part applies to all work on that project in the session. If the session has a single project, or for edits made by older versions, it applies to the whole session as far as the task is linked to its projects.
+- A session outside all projects without a task is **unclaimed** as a whole. Otherwise, all of its time counts towards its parts.
 
 ## Accounting
 
-- Each session is rounded once to the nearest increment, halves rounding up, so sessions shorter than half an increment count as zero. `0m` disables rounding. The defaults are `15m` rounding, a `10m` grace and the system timezone.
-- Rounded time is divided by elapsed time between projects and between local dates. Parts of a session therefore need not be multiples of the increment.
+- A session is divided into blocks from its start. A part gets every block in which any of its entries match, so parallel work counts for each part. Blocks without a match are divided in proportion. For example, if 2 blocks match A, 5 match B, 3 match both and others neither, A gets 50% of the session and B 80%.
+- Work in the background only counts where something was recorded.
+- Entries matching several projects or tasks only count as such in blocks without a clear match.
+- Each part is rounded to the nearest increment, halves rounding up. If all parts of a session round to zero, the longest gets the rounded time of the whole session. `0m` disables rounding. The defaults are `5m` blocks (`block`), `15m` rounding, a `10m` grace and the system timezone.
+- Rounded time is divided by elapsed time between local dates. Parts of a session therefore need not be multiples of the increment.
 - Totals include sessions without a task or with conflicting ones. They leave out excluded sessions, and unclaimed ones unless filtered for.
-- The project filter selects the time spent on that project. Any other filter selects whole sessions with a matching entry. Its value is exact, except that a directory includes everything below it and `*` matches anything. Different filters must match the same entry.
+- The project and task filters select matching parts. Any other filter selects whole sessions with a matching entry. Its value is exact, except that a directory includes everything below it and `*` matches anything. Different filters must match the same entry.
 
 ## JSON summaries
 
 The dashboard download and `worklog report --json` use the same format. The CLI defaults to the current month grouped by project and task. Use `--date YYYY`, `YYYY-MM`, `YYYY-MM-DD` or `all`, or `--after` (inclusive) and `--before` (exclusive). Group by any of `year`, `month`, `day`, `project`, `task`, `source`, `machine`, `repository` and `branch`. Use `--task` and `--where project=` with a name, an ID or `none`, and `--where FIELD=VALUE` for other attributes.
 
-In version 2:
+In version 3:
 
 - `period` contains `start`, `end_exclusive` and `timezone`; an open bound is `null`. `policy` contains the settings used, and `group_by` the grouping.
-- Each of the `rows` contains its `group` labels, `actual_seconds`, `rounded_seconds` and `session_count`, along with `project_id` and `task_id` when grouped by those. Missing labels are `null`, and several repositories, sources or machines in one session are `(multiple)`. Time matching several projects has the `project_id` `several`. A session can count in several rows.
-- `totals` contains `actual_seconds` and `rounded_seconds`, and the actual `unassigned_seconds` and `conflict_seconds` they include. `excluded_seconds` and `unclaimed_seconds` are separate.
+- Each of the `rows` contains its `group` labels, `actual_seconds`, `rounded_seconds` and `session_count`, along with `project_id` and `task_id` when grouped by those. Rows can add up to more than the elapsed time. Missing labels are `null`, and several repositories, sources or machines in one session are `(multiple)`. Time matching several projects has the `project_id` `several`. A session can count in several rows.
+- `totals` contains `actual_seconds` and `rounded_seconds`, `elapsed_seconds` which counts parallel work once, and the actual `unassigned_seconds` and `conflict_seconds` they include. `excluded_seconds` and `unclaimed_seconds` are separate.
 
 ## Storage and sync
 
