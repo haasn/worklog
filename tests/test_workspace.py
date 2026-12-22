@@ -127,8 +127,9 @@ class WorkspaceTest(unittest.TestCase):
         api = self.workspace
         result += [api.report(DATE), *(api.session(row['id']) for row in api.report(DATE)['sessions']), api.fields(),
                    api.suggestions(), api.match({'patterns': {'window_title': ['sentinel']}}),
+                   api.branches(), api.evidence({'ids': [row['id'] for row in api.report(DATE)['sessions']], 'patterns': {}}),
                    *(api.values(row['field']) for row in api.fields()['fields'])]
-        self.assertEqual(result[-1 - len(api.fields()['fields'])]['count'], 1)
+        self.assertEqual(result[-3 - len(api.fields()['fields'])]['count'], 1)
         self.assertNotIn('SENTINEL', json.dumps(result))
         self.assertIn('Demo', json.dumps(result))
 
@@ -151,6 +152,18 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual([(row['branch'], row['count'], row['projects'], row['task']) for row in rows],
                          [('old', 2, ['work'], False), ('new', 1, [], False), ('new_v2', 1, ['work'], True)])
         self.assertEqual([row['branch'] for row in self.workspace.branches('work', '^N')['branches']], ['new_v2'])
+
+    def test_evidence_is_limited_to_the_sessions_and_projects(self):
+        self.journal.append([{'v': 1, 'source': 'git', 'id': branch, 'machine': 'machine', 'type': 'git.commit',
+                              'ts': f'2026-03-0{day}T10:0{minute}:00Z', 'project': project, 'branch': branch}
+                             for day, minute, project, branch in ((4, 0, 'work', 'one'), (4, 1, 'work', 'two'),
+                                                                  (4, 2, 'other', 'three'), (5, 0, 'work', 'four'))])
+        ids = [row['id'] for row in self.workspace.report({'date': '2026-03-04'})['sessions']]
+        def values(**body):
+            return [(row['field'], row['value']) for row in self.workspace.evidence({'ids': ids, **body})['attributes']]
+        self.assertEqual(values(patterns={'branch': ['^one$']}, projects=['work']), [('branch', 'two')])
+        self.assertEqual(values(patterns={}), [('project', 'work'), ('project', 'other'), ('branch', 'one'),
+                                               ('branch', 'two'), ('branch', 'three')])
 
     def test_attribute_values_and_draft_matches(self):
         self.journal.append([{'v': 1, 'source': 'pi', 'id': name, 'machine': 'machine', 'type': 'agent.prompt',

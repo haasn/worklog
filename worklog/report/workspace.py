@@ -16,7 +16,7 @@ from ..model import Event
 from . import matching, overview, sessions, settings, store
 from .matching import SECOND, Entry, Owners
 from .overview import Ledger, stamp
-from .patterns import Patterns, Titles, parse_projects
+from .patterns import TITLE, UNSPECIFIC, Patterns, Titles, parse_projects
 from .projects import git_projects
 
 Records = dict[str, list[dict]]
@@ -192,10 +192,7 @@ class Workspace:
 
     def match(self, body: dict) -> dict:
         """Count what a draft project or task would match, and which other projects also match."""
-        if body.keys() - {'id', 'patterns', 'projects'}:
-            raise ValueError('expected patterns and optional projects')
-        draft = store.validate_record('tasks', {'name': 'draft', 'patterns': body.get('patterns'),
-                                                'projects': body.get('projects', [])})
+        draft = _draft(body, 'id')
         matcher = Patterns([dict(draft, id='draft')])
         scope = set(draft['projects'])
         with self._lock:
@@ -215,6 +212,29 @@ class Workspace:
                     shared.update(other.strong if own.strong else () if other.strong else other.weak)
             return {'count': count, 'last': stamp(last) if last is not None else None,
                     'shared': [{'project_id': project, 'count': number} for project, number in shared.most_common()]}
+
+    def evidence(self, body: dict) -> dict:
+        """List attributes of sessions which could identify a draft task, but do not yet match it."""
+        draft = _draft(body, 'ids')
+        if not isinstance(body.get('ids'), list):
+            raise ValueError('choose a session')
+        matcher = Patterns([dict(draft, id='draft')])
+        scope = set(draft['projects'])
+        skipped = UNSPECIFIC | ({'project', 'repository'} if scope else set())
+        counts: dict[str, Counter[str]] = {}
+        with self._lock:
+            ledger = self._ledger()
+            found = {item.index: item.owners for identity in body['ids'] for item in _session(ledger, identity).items}
+            for index, owner in found.items():
+                if scope and not scope & owner.projects:
+                    continue
+                entry = ledger.entries[index]
+                for field, value in entry.attributes:
+                    name = TITLE if field == 'data.title_matches' else field
+                    if field not in skipped and not matcher(entry.event['source'], ((name, value),)).best:
+                        counts.setdefault(field, Counter())[value] += 1
+        return {'attributes': [{'field': field, 'value': value, 'count': count} for field, values in counts.items()
+                               for value, count in values.most_common(10)]}
 
     def suggestions(self) -> dict:
         """Find common attributes of recent entries which no project claims."""
@@ -258,6 +278,13 @@ class Workspace:
                 saved, undo = _save(edits[action](ledger, body, action))
                 result = {'saved': saved, 'undo': {'action': 'undo', 'body': {'changes': undo}}}
             return result | {'report': self._report(params)}
+
+
+def _draft(body: dict, *others: str) -> dict:
+    if body.keys() - {'patterns', 'projects', *others}:
+        raise ValueError('expected patterns and optional projects')
+    return store.validate_record('tasks', {'name': 'draft', 'patterns': body.get('patterns'),
+                                           'projects': body.get('projects', [])})
 
 
 def _compile(regex: str) -> re.Pattern[str]:

@@ -34,6 +34,8 @@ def dispatch(method: str, path: str, query: dict[str, str], body: dict) -> dict:
             return result
         if method == 'POST' and name == 'match':
             return _workspace.match(body)
+        if method == 'POST' and name == 'evidence':
+            return _workspace.evidence(body)
         if method == 'POST' and name.startswith('edit/'):
             return _workspace.change(name.removeprefix('edit/'), body, query)
         raise ValueError('unknown report endpoint')
