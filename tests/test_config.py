@@ -19,7 +19,9 @@ class ConfigTest(unittest.TestCase):
         self.file.write_text("[importers.pi]\npath = 'old#path' # keep\n[importers.claude]")
         path = 'example #1 "sessions"'
         set_enabled('pi', False)
-        self.assertEqual(Config.load().enabled, {'claude': {}})
+        config = Config.load()
+        self.assertEqual(config.enabled, {'claude': {}})
+        self.assertEqual(config.options['pi'], {'path': 'old#path'})
         set_enabled('pi', True, path)
         self.assertIn('# keep', self.file.read_text())
         self.assertEqual(Config.load().enabled['pi'], {'path': str(Path(path).absolute())})

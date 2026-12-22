@@ -5,7 +5,7 @@ import re
 import socket
 import tempfile
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .importers.activitywatch import ActivityWatch
@@ -126,7 +126,12 @@ def set_enabled(name: str, active: bool, path: str | None = None) -> None:
 class Config:
     root: Path
     machine: str
-    enabled: dict[str, dict]
+    options: dict[str, dict]
+    disabled: set[str] = field(default_factory=set)
+
+    @property
+    def enabled(self) -> dict[str, dict]:
+        return {name: opts for name, opts in self.options.items() if name not in self.disabled}
 
     @classmethod
     def load(cls):
@@ -139,13 +144,13 @@ class Config:
         sources = config.get('importers', {})
         if not isinstance(sources, dict) or config.keys() - {'importers'}:
             raise ValueError('expected [importers.NAME] sections')
-        enabled = {}
+        disabled = set()
         for name, options in sources.items():
             if name not in SOURCES or not isinstance(options, dict):
                 raise ValueError(f'invalid importer: {name}')
             active = options.pop('enabled', True)
             if not isinstance(active, bool):
                 raise ValueError(f'{name}.enabled must be boolean')
-            if active:
-                enabled[name] = options
-        return cls(xdg('XDG_DATA_HOME', '.local/share'), socket.gethostname(), enabled)
+            if not active:
+                disabled.add(name)
+        return cls(xdg('XDG_DATA_HOME', '.local/share'), socket.gethostname(), sources, disabled)
