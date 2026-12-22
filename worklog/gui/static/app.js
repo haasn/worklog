@@ -28,6 +28,8 @@ let lastRequestedQuery = activeQuery;
 let pending;
 let drill;
 let timelineStatus = '';
+const timelineVisibility = {};
+const reviewVisibility = {};
 const openEditor = createEditor(byId('editor'), (query, success, undo) => {
   notify(success, undo);
   load(query);
@@ -98,7 +100,7 @@ function showDrill(row) {
 function timeline() {
   const included = drill && new Set(drill.session_ids);
   const sessions = state.sessions.filter(session => (!included || included.has(session.id)) && (!timelineStatus || session.status === timelineStatus));
-  const count = `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}`;
+  const count = `${sessions.length.toLocaleString()} ${sessions.length === 1 ? 'session' : 'sessions'}`;
   return panel('Work sessions', `${count} · ${state.policy.timezone}`,
     el('div', {class: 'list-controls'},
       el('label', {class: 'field inline'}, el('span', null, 'Status'), el('select', {onchange: event => {
@@ -108,8 +110,8 @@ function timeline() {
       }}, option('', 'All statuses', !timelineStatus), Object.entries(statuses).map(([key, label]) => option(key, label, key === timelineStatus)))),
       drill && el('div', {class: 'drill'}, el('span', null, `Summary row: ${Object.values(drill.group).join(' / ')}`),
         el('button', {class: 'small', type: 'button', onclick: () => { drill = undefined; render(); content.querySelector('select').focus(); }}, 'Clear')),
-    ), sessionList(state, sessions, inspect),
-    el('p', {class: 'panel-note'}, 'Timeline durations show whole sessions. The summary allocates their time to report dates.'));
+    ), sessionList(state, sessions, inspect, {visibility: timelineVisibility, tracks: true}),
+    el('p', {class: 'panel-note'}, 'Tracks show elapsed time since the start of each local day and stop at its end. Text durations show whole sessions.'));
 }
 
 function render() {
@@ -139,11 +141,11 @@ function render() {
   const reviewCount = byId('review-count');
   const count = state?.sessions.filter(session => session.status === 'unassigned' || session.status === 'conflict').length ?? 0;
   reviewCount.hidden = !count;
-  reviewCount.textContent = count;
+  reviewCount.textContent = count.toLocaleString();
   if (state) {
     const nodes = {
       overview: () => overview(state, showDrill), timeline: () => [timeline()],
-      review: () => review(state, inspect, correct, edit), tasks: () => manage(state, edit), settings: () => settings(state),
+      review: () => review(state, inspect, correct, edit, reviewVisibility), tasks: () => manage(state, edit), settings: () => settings(state),
     };
     content.replaceChildren(...nodes[view]());
   }
@@ -173,7 +175,8 @@ async function load(query) {
     const task = fields.task.value;
     const options = taskOptions(result.records.tasks, task, 'Any task');
     if (task && !result.records.tasks.some(record => record.id === task)) options.push(option(task, 'Unavailable task', true));
-    fields.task.replaceChildren(...options);
+    fields.task.replaceChildren();
+    for (const item of options) fields.task.append(item);
     updateControlCounts();
     render();
   } catch (error) {
