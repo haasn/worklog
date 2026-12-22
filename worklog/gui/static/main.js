@@ -125,17 +125,25 @@ function breakdown() {
       el('td', {class: 'number muted'}, hours(row.actual_seconds)), el('td', {class: 'number muted'}, row.session_count))))));
 }
 
+/** Edit the project and task on screen. */
+function editButtons() {
+  return Object.entries({project, task}).map(([key, find]) => {
+    const row = query().has(key) && find(query().get(key));
+    return row && el('button', {type: 'button', 'data-focus': `edit-${key}`, title: `Edit ${row.name}`, onclick: () => editLabel(`${key}s`, row)}, `${groupings[key]} settings`);
+  });
+}
+
 function reportPage() {
   const {projects, summary, sessions} = state.report;
   if (!projects.length) return [toolbar(), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
   const outside = query().get('project') === 'none';
   const visible = outside || sessions.some(item => item.status !== 'unclaimed');
-  return [toolbar(el('button', {type: 'button', class: 'quiet', onclick: () => downloadSummary(summary)}, 'Download JSON')), totals(),
+  return [toolbar(el('button', {type: 'button', class: 'quiet', onclick: () => downloadSummary(summary)}, 'Download JSON'), editButtons()), totals(),
     outside && suggestionPanel(), visible && chart(), visible && summary.rows.length > 0 && breakdown(),
     visible ? sessionDays() : el('p', {class: 'card empty'}, 'Nothing here. Try another period or remove a filter.')];
 }
 
-const toolbar = (...extra) => el('div', {class: 'toolbar'}, periodBar(), filterBar(), extra);
+const toolbar = (...extra) => el('div', {class: 'toolbar'}, periodBar(), filterBar(), extra.length > 0 && el('div', {class: 'actions'}, extra));
 
 function reviewPage() {
   const {conflicts, ambiguous, unassigned, count} = pending();
