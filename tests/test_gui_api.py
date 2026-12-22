@@ -73,9 +73,11 @@ class GuiApiTest(unittest.TestCase):
         self.assertEqual(json.loads(cli.stdout), expected['summary'])
 
     def test_settings_keep_the_rest_of_the_config(self):
-        policy = self.request('report?date=all')['policy']
-        settings = {'policy': dict(policy, rounding='0m'), 'expected': policy}
-        changed = self.request('edit/settings?date=all', settings)
-        self.assertEqual(changed['report']['policy'], settings['policy'])
+        before = self.request('report?date=all')['config']['report']
+        body = {'changes': [{'table': ['report'], 'value': dict(before, rounding='0m'), 'expected': before}]}
+        changed = self.request('edit/config?date=all', body)
+        self.assertEqual(changed['report']['policy']['rounding'], '0m')
         self.assertIn(b'# preserve the config', self.config.read_bytes())
-        self.assertIn('has changed', self.request('edit/settings', settings, status=400)['error'])
+        self.assertIn('has changed', self.request('edit/config', body, status=400)['error'])
+        undone = self.request('edit/config?date=all', changed['undo']['body'])
+        self.assertEqual(undone['report']['config']['report'], before)

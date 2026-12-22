@@ -152,14 +152,14 @@ function reviewPage() {
 }
 
 function settingsPage() {
-  const {policy} = state.report;
+  const {policy, config} = state.report;
   const minutes = {'0m': 'Off', '5m': '5 minutes', '10m': '10 minutes', '15m': '15 minutes', '20m': '20 minutes', '30m': '30 minutes', '45m': '45 minutes', '60m': '1 hour'};
   const row = (key, title, hint, values, name = value => value) => el('div', {class: 'setting'},
     el('div', null, el('strong', null, title), el('p', {class: 'hint'}, hint)),
     el('button', {type: 'button', 'data-focus': key, 'aria-label': `${title}: ${name(policy[key])}`, 'aria-haspopup': 'listbox', onclick: event => openPicker(event.currentTarget, {
       label: title, placeholder: `${title}…`,
       items: [...new Set([...values, policy[key]])].map(value => ({label: name(value), checked: value === policy[key],
-        pick: () => edit(`${title}: ${name(value)}`, ['settings', {policy: {...policy, [key]: value}, expected: policy}]).catch(() => {})})),
+        pick: () => edit(`${title}: ${name(value)}`, ['config', {changes: [{table: ['report'], value: {...config.report, [key]: value}, expected: config.report}]}]).catch(() => {})})),
     })}, name(policy[key]), ' ▾'));
   const label = value => minutes[value] ?? value;
   return [el('header', {class: 'page-header'}, el('h1', null, 'Settings')), el('section', {class: 'card'},

@@ -109,7 +109,7 @@ export function edit(message, ...steps) {
     if (results.length) {
       const undos = results.map(result => result.undo).reverse();
       const undo = undos.length === 1 ? undos[0] :
-        {action: 'undo', body: {changes: undos.flatMap(item => item.body.changes)}};
+        {action: undos[0].action, body: {changes: undos.flatMap(item => item.body.changes)}};
       toast = {message, undo: message ? () => edit('', [undo.action, undo.body]) : null};
       if (search === location.search && !request) {
         state.report = results.at(-1).report;

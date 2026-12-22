@@ -70,6 +70,18 @@ def source_table(config: dict, name: str) -> tuple[str, str]:
     return next((section for section in _SECTIONS if name in config.get(section, {})), 'source'), name
 
 
+def check_source(name: str, options: dict) -> None:
+    settings = dict(options)
+    if not isinstance(settings.pop('enabled', True), bool):
+        raise ValueError(f'{name}.enabled must be boolean')
+    if 'interval' in settings:
+        _interval_seconds(name, settings.pop('interval'))
+    try:
+        SOURCES[name](**settings)
+    except TypeError:
+        raise ValueError(f'invalid settings for {name}') from None
+
+
 def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
     config = tomllib.loads(text)
     table = source_table(config, name)
@@ -82,19 +94,13 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
         changes = {'enabled': False, **changes}
     if create:
         settings = options | changes
-        settings.pop('enabled', None)
-        if 'interval' in settings:
-            _interval_seconds(name, settings.pop('interval'))
         if issubclass(SOURCES[name], PublicForge):
             if 'username' not in settings:
                 raise ValueError(f'{name} requires username=NAME')
             if 'instance' in changes and 'instances' in options:
                 settings.pop('instances')
                 changes = {**changes, 'instances': None}
-        try:
-            SOURCES[name](**settings)
-        except TypeError:
-            raise ValueError(f'invalid settings for {name}') from None
+        check_source(name, settings)
 
     return _update_table(text, table, changes)
 

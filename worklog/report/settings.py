@@ -6,7 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
-from ..config import _add_table, _edit_config, _read_config, _update_table, config_path
+from ..config import Table, _read_config, check_source, config_path, edit_tables, sources
 
 
 def duration(value: str) -> timedelta:
@@ -59,21 +59,31 @@ def validate_policy(policy: dict) -> dict:
     return result
 
 
+def load_config() -> dict:
+    return tomllib.loads(_read_config(config_path()))
+
+
 def load_policy() -> dict:
-    return validate_policy(tomllib.loads(_read_config(config_path())).get('report', {}))
+    return validate_policy(load_config().get('report', {}))
 
 
-def save_policy(policy: dict, expected: dict) -> dict:
-    policy = validate_policy(policy)
-    expected = validate_policy(expected)
+def check_table(config: dict, table: Table) -> None:
+    """Validate one table of an edited config."""
+    if table == ('report',):
+        policy = validate_policy(config.get('report', {}))
+        duration(policy['inactivity_grace'])
+        duration(policy['rounding'])
+    elif len(table) == 2 and table[0] in ('source', 'importers'):
+        if table[1] in (profiles := sources(config)):
+            check_source(table[1], profiles[table[1]])
+    else:
+        raise ValueError('expected the report or a source')
 
-    def update(text: str) -> str:
-        config = tomllib.loads(text)
-        if validate_policy(config.get('report', {})) != expected:
-            raise ValueError('report policy has changed; reload settings before saving')
-        if 'report' not in config:
-            text = _add_table(text, ('report',))
-        return _update_table(text, ('report',), policy)
 
-    _edit_config(update)
-    return policy
+def save_tables(changes: list[tuple[Table, dict | None, dict | None]]) -> None:
+    """Replace tables, given their new and current content, or None for no table."""
+    def validate(config: dict) -> None:
+        for table, _, _ in changes:
+            check_table(config, table)
+
+    edit_tables(changes, validate)

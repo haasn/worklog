@@ -20,6 +20,7 @@ from .projects import git_projects
 
 Records = dict[str, list[dict]]
 Change = tuple[str, dict]
+ConfigChange = tuple[tuple[str, ...], dict | None, dict | None]
 _DAY = re.compile(r'\d{4}-\d{2}-\d{2}')
 _FIELDS = {'projects': ('name', 'color', 'archived', 'match', 'over'),
            'tasks': ('name', 'color', 'archived', 'match', 'projects')}
@@ -122,7 +123,8 @@ class Workspace:
     def _report(self, params: Mapping[str, str]) -> dict:
         ledger = self._ledger()
         result = overview.report(ledger, overview.parse(params, ledger.records, ledger.policy))
-        return result | {'policy': ledger.policy, 'projects': ledger.records['projects'],
+        return result | {'config': {'report': settings.load_config().get('report')},
+                         'policy': ledger.policy, 'projects': ledger.records['projects'],
                          'tasks': ledger.records['tasks']}
 
     def session(self, identity: str) -> dict:
@@ -218,14 +220,8 @@ class Workspace:
         with self._lock:
             ledger = self._ledger()
             overview.parse(params, ledger.records, ledger.policy)
-            if action == 'settings':
-                if body.keys() != {'policy', 'expected'}:
-                    raise ValueError('expected policy and expected policy values')
-                policy = settings.validate_policy(body['policy'])
-                settings.duration(policy['inactivity_grace'])
-                settings.duration(policy['rounding'])
-                settings.save_policy(policy, body['expected'])
-                result = {'undo': {'action': 'settings', 'body': {'policy': body['expected'], 'expected': policy}}}
+            if action == 'config':
+                result = _save_config(_config_changes(body))
             else:
                 edits = {'projects': _record, 'tasks': _record, 'session': _session_edit,
                          'entries': _entry_edit, 'prefer': _prefer_edit, 'undo': _undo}
@@ -262,6 +258,23 @@ def _save(changes: list[Change]) -> tuple[list[dict], list[list]]:
         restored = before if before is not None else {'id': after['id'], 'deleted': True}
         undo.append([kind, restored | {'revision': after['revision']}])
     return saved, undo[::-1]
+
+
+def _config_changes(body: dict) -> list[ConfigChange]:
+    changes = body.get('changes')
+    if (body.keys() != {'changes'} or not isinstance(changes, list) or not changes or not all(
+            isinstance(item, dict) and item.keys() == {'table', 'value', 'expected'}
+            and isinstance(item['table'], list) and item['table'] and all(isinstance(part, str) for part in item['table'])
+            and all(item[key] is None or isinstance(item[key], dict) for key in ('value', 'expected'))
+            for item in changes)):
+        raise ValueError('expected tables with their new and expected values')
+    return [(tuple(item['table']), item['value'], item['expected']) for item in changes]
+
+
+def _save_config(changes: list[ConfigChange]) -> dict:
+    settings.save_tables(changes)
+    undo = [{'table': list(table), 'value': before, 'expected': after} for table, after, before in reversed(changes)]
+    return {'undo': {'action': 'config', 'body': {'changes': undo}}}
 
 
 def _undo(ledger: Ledger, body: dict, _: str) -> list[Change]:
