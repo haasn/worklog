@@ -77,15 +77,13 @@ Use `--source`, `--type`, `--machine`, `--project`, `--branch`, `--device`, `--c
 
 Run `worklog gui` to open the dashboard. It prints a loopback URL and opens it in your browser. Use `--no-browser` to open the URL yourself, `--port PORT` to choose a port, and Ctrl+C to stop the server. Reports read existing journal data; they do not run importers or rewrite observations.
 
-- **Projects:** The sidebar starts with **All projects**. Click **+ New**, search detected project names and select one to save it to the sidebar and scope the report and **Tasks & rules**. Click **×** beside a project to remove the shortcut without deleting activity, tasks or rules. **All projects** clears just the project scope.
-- **Overview:** Choose a local period, grouping and filters, then click **Apply**. Pick observed filter values for exact matches, type case-sensitive patterns, or add a filter for a `data.*` key. Click a row's session count to drill down into **Timeline**, where **Inspect** explains how a session was formed.
-- **Tasks & rules:** Create tasks with or without a project, then add matching rules. A project task's rules only match evidence from that project. Archiving hides a task from new assignments and rules without disabling its existing rules or assignments.
-- **Review:** On unmatched or conflicting sessions, use **Create rule** to start a reusable rule from the session's evidence, or **Resolve** to correct just the session. Use **Decision history** to inspect and undo manual decisions.
-- **Settings:** Edit the report timezone, inactivity grace and rounding. Changes save when you leave a field or press Enter, then the report refreshes.
+- **Projects** claim activity by its attributes, such as a detected project, directory, app or window title. Any one match is enough. With no projects yet, the dashboard suggests some from recent activity.
+- **Tasks** are labels for sessions. Click a session's label to choose or create one, or give a task attributes to have it detected.
+- **Report** covers one period. Click its title for a calendar, and add filters next to it. Open a session to split it, change its times, merge it with another or exclude it. Every change applies at once and can be undone.
+- **Review** lists sessions without a task or with several possible ones, and activity matching several projects.
+- **Settings** has the timezone, rounding and the gap which ends a session.
 
-For rules and manual decisions, save directly or use **Preview changes** to check the effect on the last applied report first. A saved edit can also affect work outside that report.
-
-**Download JSON** in Overview exports the applied summary. To get the same format from the CLI:
+**Download JSON** exports the summary on screen. To get the same format from the CLI:
 
 ```sh
 worklog report --date 2026-06 --group-by task --json
@@ -212,12 +210,12 @@ Each recorded submission produces one `agent.prompt` or `agent.command` point. C
 ```text
 ~/.local/share/worklog/
 ├── activity/<hostname>/<YYYY-MM-DD>   UTC start date, one JSON object per line
-├── reporting/{projects,tasks,rules,decisions}/  reporting records (beside the resolved activity directory)
+├── reporting/{projects,tasks,sessions,entries}/  reporting records (beside the resolved activity directory)
 ├── state/<importer>.json               private checkpoint and poll status
 └── import.lock                         local writer lock
 ```
 
-`XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the respective base directories. Sync `activity/` and, if sharing the curated project list, tasks, rules and decisions, its `reporting/` sibling. Keep checkpoints, locks and credentials local. Each journal writer needs a unique hostname. `events` reads all machines, collapses duplicate observations and duration updates, and sorts by timestamp. `--source` selects the observation's producer, not necessarily its importer.
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the respective base directories. Sync `activity/` and, if sharing projects, tasks and edits, its `reporting/` sibling. Keep checkpoints, locks and credentials local. Each journal writer needs a unique hostname. `events` reads all machines, collapses duplicate observations and duration updates, and sorts by timestamp. `--source` selects the observation's producer, not necessarily its importer.
 
 ## Development
 
