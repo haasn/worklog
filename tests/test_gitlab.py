@@ -32,3 +32,17 @@ class GitLabTests(unittest.TestCase):
         self.assertEqual(replay.events, batch.events)
         self.assertEqual(checkpoint.cursor, {'checked': {instance: now.date().isoformat()}})
         self.assertNotEqual(cursor, checkpoint.cursor)
+
+    def test_authenticated_feed_has_its_own_backfill(self):
+        api = 'https://gitlab.example.org/api/v4'
+        importer = SOURCES['gitlab'](username='alice', instances=[api], backfill_days=7,
+                                     token_files={api: '/unused/test-token'})
+        today = datetime.now(UTC).date()
+        cursor = {'checked': {'gitlab.example.org/alice': today.isoformat()}}
+        auth = {'Authorization': 'Bearer fixture'}
+        with (patch.object(importer, 'auth', return_value=auth),
+              patch.object(importer, 'request', side_effect=[({'username': 'alice'}, {}), ([], {})]) as request):
+            checkpoint, = importer.poll('desk', cursor)
+        request.assert_called_with(api, 'events', auth, after=(today - timedelta(days=9)).isoformat(),
+                                   sort='desc', per_page=100, page=1, scope='all')
+        self.assertIn('gitlab.example.org/alice:private', checkpoint.cursor['checked'])

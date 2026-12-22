@@ -1,4 +1,4 @@
-"""Import anonymous GitLab user contribution events."""
+"""Import GitLab user contribution events."""
 
 from datetime import timedelta
 from itertools import count
@@ -20,14 +20,17 @@ class GitLab(PublicForge):
     domain = 'gitlab.com'
     api_path = '/api/v4'
     windowed = True
+    auth_scheme = 'Bearer'
+    login_field = 'username'
 
     def pages(self, url, since, auth):
         # GitLab's exclusive date filter uses the instance's time zone, not UTC.
         after = (since - timedelta(days=2)).isoformat()
-        resource = f'users/{self.username}/events'
+        resource = 'events' if auth else f'users/{self.username}/events'
+        query = {'scope': 'all'} if auth else {}
         for page in count(1):
             rows, headers = self.page(url, resource, auth=auth, after=after, sort='desc',
-                                      per_page=100, page=page)
+                                      per_page=100, page=page, **query)
             if rows:
                 yield rows
             if not has_next(headers) and not headers.get('X-Next-Page'):

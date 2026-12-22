@@ -129,6 +129,15 @@ The instance list and initial backfill are optional; the example shows their def
 
 The [user contribution feed](https://docs.gitlab.com/api/events/#retrieve-contribution-events-for-a-user) only exposes events available to anonymous visitors. Worklog keeps selected push, issue, merge request, approval and comment events, with the numeric project ID when present. It omits titles, contents, usernames and repository names from the journal. GitLab may omit some merge request or discussion activity. Subsequent polls catch up from the last successful poll on each instance, overlapping by two UTC days; they cannot recover events the feed no longer exposes.
 
+For authenticated GitLab activity, create a personal access token with the **`read_user`** scope. Save it as one line in a regular file owned by you with mode `0600` and add a table such as:
+
+```toml
+[importers.gitlab.token_files]
+"gitlab.com" = "~/.config/worklog/tokens/gitlab"
+```
+
+The key must match a configured HTTPS instance. Worklog checks the account, then reads its authenticated Events feed. Keep tokens out of TOML and use an unsynced journal for private activity metadata. Activities missing from the Events API still cannot be imported.
+
 ## Fish history
 
 `worklog enable fish` reads from `$XDG_DATA_HOME/fish/fish_history` on the next import (default `~/.local/share/fish/fish_history`). For a named history, pass its file explicitly. No shell hooks are required.
