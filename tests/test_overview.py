@@ -65,20 +65,20 @@ class OverviewTest(unittest.TestCase):
         self.assertEqual(self.rows({'date': 'all', 'group_by': 'project'}, ('01-01T10:00', 40, 'x', 'pi'),
                                    projects=both), [('Several projects', 40, 30)])
 
-    def test_time_per_project_ignores_the_project_filter(self):
+    def test_time_per_project_ignores_filters(self):
         work = [('01-31T23:40', 30, 'a', 'pi'), ('02-01T00:10', 10, 'b', 'pi'), ('02-02T10:00', 40, 'c', 'pi')]
-        for project in ({}, {'project': 'B'}, {'project': 'none'}):
-            with self.subTest(project=project):
-                result = self.report({'date': '2026-02', **project}, *work)
+        for params in ({}, {'project': 'B'}, {'project': 'none'}, {'task': 'none'}, {'source': 'git'}):
+            with self.subTest(params=params):
+                result = self.report({'date': '2026-02', **params}, *work)
                 self.assertEqual(result['project_seconds'], {'a': 675, 'b': 225, 'none': 2400})
 
-    def test_time_per_task_ignores_the_task_filter(self):
+    def test_time_per_task_ignores_filters(self):
         task = {'id': 't', 'name': 'T', 'projects': [], 'patterns': {'source': ['^git$']}}
         work = [('01-01T10:00', 60, 'a', 'git'), ('01-01T12:00', 30, 'a', 'pi'), ('01-01T14:00', 30, 'b', 'pi')]
-        for params, expected in (({}, {'t': 3600, 'none': 3600}), ({'task': 'T'}, {'t': 3600, 'none': 3600}),
-                                 ({'task': 'none', 'project': 'A'}, {'t': 3600, 'none': 1800})):
+        for params in ({}, {'task': 'T'}, {'task': 'none', 'project': 'A'}, {'source': 'git'}):
             with self.subTest(params=params):
-                self.assertEqual(self.report({'date': 'all', **params}, *work, tasks=[task])['task_seconds'], expected)
+                self.assertEqual(self.report({'date': 'all', **params}, *work, tasks=[task])['task_seconds'],
+                                 {'t': 3600, 'none': 3600})
 
     def test_chart_adds_up_to_the_total(self):
         work = [('01-31T23:40', 30, 'a', 'pi'), ('02-01T00:10', 10, 'b', 'pi'), ('02-02T10:00', 40, 'c', 'pi')]
