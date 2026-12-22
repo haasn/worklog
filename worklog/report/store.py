@@ -17,6 +17,8 @@ _FIELDS = {
     'tasks': {'name', 'color', 'archived', 'project', 'projects', 'match'},
     'rules': {'task_id', 'match', 'after', 'before'},
     'decisions': {'start', 'end', 'refs', 'action', 'task_id', 'new_start', 'new_end'},
+    'sessions': {'start', 'end', 'cover_start', 'cover_end', 'task_id', 'excluded'},
+    'entries': {'ref', 'project_id'},
 }
 _METADATA = {'v', 'id', 'revision', 'deleted'}
 _ID = re.compile(r'[0-9a-f]{32}')
@@ -137,10 +139,32 @@ def _validate_decision(record: dict) -> None:
     record['refs'] = [list(ref) for ref in refs]
 
 
+def _validate_session(record: dict) -> None:
+    for key in ('start', 'end'):
+        record[key] = _timestamp(record.get(key))
+        if f'cover_{key}' in record:
+            record[f'cover_{key}'] = _timestamp(record[f'cover_{key}'])
+    if (not record['start'] < record['end']
+            or record.get('cover_start', record['start']) > record.get('cover_end', record['end'])):
+        raise ValueError('session end must follow its start')
+    if record.get('task_id') is not None and not _id(record['task_id']):
+        raise ValueError('expected a task ID or null for the session')
+    if type(record.setdefault('excluded', False)) is not bool:
+        raise ValueError('excluded must be boolean')
+
+
+def _validate_entry(record: dict) -> None:
+    ref = record.get('ref')
+    if not isinstance(ref, list) or len(ref) != 2 or not all(map(_text, ref)):
+        raise ValueError('expected a [source, id] reference')
+    if 'project_id' not in record or record['project_id'] is not None and not _id(record['project_id']):
+        raise ValueError('expected a project ID or null for the entry')
+
+
 def validate_record(kind: str, record: dict) -> dict:
     """Validate and normalize a record without reading or writing storage."""
     if not isinstance(kind, str) or kind not in _FIELDS:
-        raise ValueError('expected projects, tasks, rules or decisions')
+        raise ValueError('expected projects, tasks, rules, decisions, sessions or entries')
     if not isinstance(record, dict) or record.keys() - (_FIELDS[kind] | _METADATA):
         raise ValueError(f'invalid fields for {kind} record')
     result = {'v': 1, **record}
@@ -155,7 +179,8 @@ def validate_record(kind: str, record: dict) -> dict:
     if {'id', 'revision', 'deleted'} <= result.keys() <= _METADATA:
         return result  # A delete or restore can keep the currently stored fields.
     validators = {'projects': _validate_project, 'tasks': _validate_task,
-                  'rules': _validate_rule, 'decisions': _validate_decision}
+                  'rules': _validate_rule, 'decisions': _validate_decision,
+                  'sessions': _validate_session, 'entries': _validate_entry}
     validators[kind](result)
     return result
 

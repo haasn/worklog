@@ -19,7 +19,8 @@ class ReportStoreTest(unittest.TestCase):
         self.reporting = activity.parent / 'reporting'
 
     def test_round_trip_in_resolved_activity_sibling(self):
-        self.assertEqual(load_records(self.root), {'projects': [], 'tasks': [], 'rules': [], 'decisions': []})
+        self.assertEqual(load_records(self.root), {'projects': [], 'tasks': [], 'rules': [], 'decisions': [],
+                                                  'sessions': [], 'entries': []})
         self.assertFalse(self.reporting.exists())
         project = save_record(self.root, 'projects', {'name': 'work[1]'})
         task = save_record(self.root, 'tasks', {'name': 'Maintenance', 'color': '#a0B1c2', 'project': 'work[1]'})
@@ -34,7 +35,8 @@ class ReportStoreTest(unittest.TestCase):
         })
         self.assertEqual(decision['start'], '2025-01-01T10:00:00.000000Z')
         self.assertEqual(load_records(self.root), {'projects': [project], 'tasks': [task],
-                                                  'rules': [rule], 'decisions': [decision]})
+                                                  'rules': [rule], 'decisions': [decision],
+                                                  'sessions': [], 'entries': []})
         for kind, record in zip(('projects', 'tasks', 'rules', 'decisions'), (project, task, rule, decision)):
             self.assertRegex(record['id'], r'^[0-9a-f]{32}$')
             path = self.reporting / kind / f'{record["id"]}.json'
@@ -122,6 +124,9 @@ class ReportStoreTest(unittest.TestCase):
             ('decisions', dict(decision, action='adjust', new_end='2025-01-01T09:00:00Z')),
             ('decisions', dict(decision, start='2025-01-01T10:00:00+01:00')),
             ('decisions', dict(decision, refs=[['git']])),
+            ('sessions', {'start': decision['start'], 'end': decision['start']}),
+            ('sessions', {'start': decision['start'], 'end': decision['end'], 'task_id': 'Task'}),
+            ('entries', {'ref': ['git', 'item']}),
         ):
             with self.subTest(kind=kind, record=record):
                 with self.assertRaises(ValueError):
