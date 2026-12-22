@@ -35,20 +35,23 @@ export function nextColor(records) {
   return palette.reduce((best, color) => used(color) < used(best) ? color : best);
 }
 
-/** Choose one of the values of an attribute. */
-export function pickValue(anchor, {field, projects = '', custom = false, onpick}) {
+/** Choose one of the values of an attribute. With `onregex`, what is typed is a regular expression to use instead. */
+export function pickValue(anchor, {field, projects = '', onpick, onregex}) {
   openPicker(anchor, {
-    label: fieldName(field), placeholder: `${fieldName(field)}…`,
-    items: async search => (await api(`/api/values?${new URLSearchParams({field, search, projects})}`)).values
-      .map(({value, count}) => ({label: value, detail: count.toLocaleString(), pick: () => onpick(field, value)})),
-    create: text => custom || text.includes('*') ? {label: `Use “${text}”`, pick: () => onpick(field, text)} : null,
+    label: fieldName(field), placeholder: onregex ? `${fieldName(field)} or regular expression…` : `${fieldName(field)}…`,
+    items: async text => {
+      const {values, total} = await api(`/api/values?${new URLSearchParams({field, [onregex ? 'regex' : 'search']: text, projects})}`);
+      return [...(onregex && text ? [{label: text, code: true, detail: `matches ${total.toLocaleString()}`, pick: () => onregex(field, text)}] : []),
+        ...values.map(({value, count}) => ({label: value, detail: count.toLocaleString(), heading: onregex && text ? 'Exactly' : null, pick: () => onpick(field, value)}))];
+    },
+    create: text => !onregex && text.includes('*') ? {label: `Use “${text}”`, pick: () => onpick(field, text)} : null,
   });
 }
 
 /** Choose an attribute, then one of its values. */
-export function pickAttribute(anchor, {extra = [], exclude = [], projects = '', custom = false, placeholder = 'Attribute…', onpick}) {
+export function pickAttribute(anchor, {extra = [], exclude = [], projects = '', placeholder = 'Attribute…', onpick, onregex}) {
   const loading = api('/api/fields');
-  const next = field => pickValue(anchor, {field, projects, custom, onpick});
+  const next = field => pickValue(anchor, {field, projects, onpick, onregex});
   openPicker(anchor, {
     label: 'Attribute', placeholder,
     items: async search => [...extra, ...(await loading).fields.filter(({field}) => !hidden.includes(field) && !exclude.includes(field))

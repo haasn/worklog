@@ -1,7 +1,7 @@
 import {api} from './api.js';
 import {el} from './dom.js';
 import {fieldName, nextColor, patternName, pickAttribute} from './fields.js';
-import {addRegex, addValue, listPatterns, projectId, removeRegex, saveProjects} from './patterns.js';
+import {addRegex, addValue, listPatterns, patternKey, projectId, removeRegex, saveProjects} from './patterns.js';
 import {dot, openPicker} from './picker.js';
 import {edit, project, state, timezone} from './state.js';
 import {timeLabel} from './time.js';
@@ -89,7 +89,8 @@ export function editLabel(kind, record = {}) {
       }}, patternText(item));
       return chip(text, `${patternName(item.key)} ${item.regex}`, remove);
     }), el('button', {type: 'button', class: 'label empty-label', onclick: event => pickAttribute(event.currentTarget, {
-      custom: true, placeholder: 'Match by…', projects: kind === 'tasks' ? draft.projects.join() : '', onpick: add,
+      placeholder: 'Match by…', projects: kind === 'tasks' ? draft.projects.join() : '', onpick: add,
+      onregex: (field, text) => { draft.patterns = addRegex(draft.patterns, patternKey(field), text); render(); },
     })}, '+ Recorded value'));
     if (kind === 'tasks') linked.replaceChildren(...draft.projects.map(id => chip([dot(project(id)?.color), project(id)?.name ?? 'Deleted project'], project(id)?.name, () => {
       draft.projects = draft.projects.filter(other => other !== id);

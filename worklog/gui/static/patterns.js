@@ -2,11 +2,14 @@
 const directories = ['data.cwd', 'data.directory'];
 const quote = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** The key of patterns for an attribute. */
+export const patternKey = field => field === 'data.title_matches' ? 'window_title' : field.replace(/^data\./, '');
+
 /** Add a pattern which matches exactly one value of an attribute, or everything below a directory. */
 export function addValue(patterns, field, value) {
-  if (field === 'data.title_matches') return addRegex(patterns, 'window_title', quote(value));
+  if (field === 'data.title_matches') return addRegex(patterns, patternKey(field), quote(value));
   const regex = directories.includes(field) ? `^${quote(value.replace(/\/$/, ''))}(/|$)` : `^${quote(value)}$`;
-  return addRegex(patterns, field.replace(/^data\./, ''), regex);
+  return addRegex(patterns, patternKey(field), regex);
 }
 
 export function addRegex(patterns, key, regex) {
