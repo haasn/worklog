@@ -72,6 +72,36 @@ class GuiApiTest(unittest.TestCase):
         self.assertIn('invalid report group_by', self.request('state?group_by=unknown', status=400)['error'])
         self.assertFalse((self.root / 'reporting').exists())
 
+    def test_selectors_use_full_journal_and_scope_values_by_literal_project(self):
+        data = {'cwd': '/home/user/dev/example/src', 'repository': 'team/example',
+                'ui': {'tags': ['Linux', 2, True, None, {'ignored': 'value'}]},
+                'large': 'x' * 257, 'many': list(range(101))}
+        Journal(self.activity, 'two').append([
+            {'v': 1, 'source': 'claude', 'id': 'historic', 'machine': 'two', 'type': 'agent.prompt',
+             'ts': '2024-01-01T00:00:00Z', 'branch': 'main', 'data': data},
+            {'v': 1, 'source': 'pi', 'id': 'literal', 'machine': 'two', 'type': 'agent.prompt',
+             'ts': '2024-01-01T00:00:01Z', 'project': 'example[1]', 'branch': 'topic'},
+        ])
+        with patch('worklog.report.service.ReportService._account', side_effect=AssertionError):
+            full = self.request('selectors')['values']
+            scoped = self.request('selectors?project=example&date=2099&source=fish')['values']
+            literal = self.request('selectors?project=example%5B1%5D')['values']
+            glob = self.request('selectors?project=ex%2A')['values']
+        self.assertEqual(full['project'], ['example', 'example[1]', 'other'])
+        self.assertEqual(full['branch'], ['main', 'topic'])
+        self.assertEqual(full['source'], ['claude', 'fish', 'git', 'pi'])
+        self.assertEqual(scoped, {
+            'project': full['project'], 'branch': ['main'], 'repository': ['team/example'],
+            'machine': ['one', 'two'], 'source': ['claude', 'git'], 'type': ['agent.prompt', 'git.commit'],
+            'data.cwd': [data['cwd']], 'data.repository': ['team/example'],
+            'data.ui.tags': ['2', 'Linux', 'True'], 'data.large': [],
+            'data.many': sorted(map(str, range(100))),
+        })
+        self.assertEqual(literal['branch'], ['topic'])
+        self.assertEqual(glob, dict.fromkeys(('branch', 'repository', 'machine', 'source', 'type'), [])
+                         | {'project': full['project']})
+        self.assertFalse((self.root / 'reporting').exists())
+
     def test_cli_and_http_export_the_same_summary(self):
         expected = self.request('state?after=2025-02-01&before=2025-02-02&group_by=day,source&project=ex*')
         command = [sys.executable, '-m', 'worklog', 'report', '--after', '2025-02-01', '--before', '2025-02-02',

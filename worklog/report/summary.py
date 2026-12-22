@@ -9,10 +9,10 @@ from fractions import Fraction
 from zoneinfo import ZoneInfo
 
 from ..model import Event
-from .projects import scalar_values, selector_path, selector_value
+from .projects import SELECTORS, scalar_values, selector_path, selector_value
 
 _CALENDAR = {'year': 4, 'month': 7, 'day': 10}
-_RAW = {'project', 'branch', 'repository', 'source', 'machine'}
+_RAW = set(SELECTORS) - {'type'}
 _DAY = timedelta(days=1)
 _TICK = timedelta(microseconds=1)
 
@@ -60,7 +60,7 @@ def _parse_query(query: Mapping[str, str], policy: dict) -> _Query:
     for key, pattern in query.items():
         if key in {'date', 'after', 'before', 'group_by', 'task'}:
             continue
-        if key in _RAW or key == 'type' or (key.startswith('data.') and all(key.split('.'))):
+        if key in SELECTORS or (key.startswith('data.') and all(key.split('.'))):
             filters.append((selector_path(key), pattern))
         else:
             raise ValueError(f'unknown report filter: {key!r}')

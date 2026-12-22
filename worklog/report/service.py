@@ -124,6 +124,14 @@ class ReportService:
         with self._lock:
             return summary.summarize(*self._read(query))
 
+    def selectors(self, project: str | None = None) -> dict[str, list[str]]:
+        from .projects import discover_selectors
+
+        with self._lock:
+            root = xdg('XDG_DATA_HOME', '.local/share')
+            snapshot = self._snapshot(root)
+            return discover_selectors(snapshot.observations, project)
+
     def change_policy(self, policy: dict, expected: dict, *, preview: Mapping[str, str] | None = None) -> dict:
         policy = settings.validate_policy(policy)
         expected = settings.validate_policy(expected)

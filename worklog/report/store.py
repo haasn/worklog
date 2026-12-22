@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from ..journal import sync_dir
+from .projects import SELECTORS
 
 _FIELDS = {
     'tasks': {'name', 'color', 'archived'},
@@ -17,7 +18,6 @@ _FIELDS = {
     'decisions': {'start', 'end', 'refs', 'action', 'task_id', 'new_start', 'new_end'},
 }
 _METADATA = {'v', 'id', 'revision', 'deleted'}
-_SELECTORS = {'project', 'branch', 'repository', 'source', 'machine', 'type'}
 _ID = re.compile(r'[0-9a-f]{32}')
 _TIMESTAMP = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}'
                         r'(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|\+00:00)')
@@ -50,7 +50,7 @@ def _validate_task(record: dict) -> None:
 def _selector(key: object) -> bool:
     if not isinstance(key, str):
         return False
-    return key in _SELECTORS or (key.startswith('data.') and all(map(_text, key.split('.')[1:])))
+    return key in SELECTORS or (key.startswith('data.') and all(map(_text, key.split('.')[1:])))
 
 
 def _validate_rule(record: dict) -> None:

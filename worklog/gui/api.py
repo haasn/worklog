@@ -10,6 +10,8 @@ def dispatch(method: str, path: str, query: dict[str, str], body: dict) -> dict:
     try:
         if method in ('GET', 'HEAD') and path == '/api/state':
             return _service.state(query)
+        if method in ('GET', 'HEAD') and path == '/api/selectors':
+            return {'values': _service.selectors(query.get('project'))}
         if method != 'POST' or (path != '/api/settings' and path not in _RECORD_PATHS):
             raise ValueError('unknown report endpoint')
         preview = None
