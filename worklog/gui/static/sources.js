@@ -1,7 +1,7 @@
 import {el} from './dom.js';
 import {sourceName} from './fields.js';
 import {edit, state} from './state.js';
-import {showDialog} from './ui.js';
+import {showSheet} from './ui.js';
 
 const path = {key: 'path', label: 'Path', placeholder: 'Default location'};
 const account = [{key: 'username', label: 'Username'}, {key: 'instance', label: 'Instance', placeholder: 'Default instance'}];
@@ -46,9 +46,12 @@ function editSource({name, value, token}) {
     return {option, input, node: el('label', {class: 'field'}, el('span', null, option.label), input, option.hint && el('small', null, option.hint))};
   });
   const problem = el('p', {class: 'problem', role: 'alert', hidden: true});
-  const submit = el('button', {type: 'submit', class: 'primary'}, 'Save changes');
-  const form = el('form', {onsubmit: async event => {
-    event.preventDefault();
+  showSheet({label, className: 'source-editor', action: 'Save changes', cancelAttrs: {class: 'quiet'}, content: [
+    el('label', {class: 'row source-automatic'}, enabled, 'Import automatically'), fields.map(({node}) => node),
+    token !== undefined && el('p', {class: 'hint source-token'}, token === null ? 'The file with your tokens is invalid.' : token ? 'An API token is saved. ' : 'Without an API token, only public activity is imported. ',
+      token !== null && ['Set one with ', el('code', null, `worklog auth ${name}`), '.']),
+    problem,
+  ], onsubmit: async (dialog, submit) => {
     const result = {...old, enabled: enabled.checked};
     for (const {option, input} of fields) {
       const entered = readOption(option, input.value);
@@ -66,15 +69,7 @@ function editSource({name, value, token}) {
     } finally {
       submit.disabled = false;
     }
-  }},
-  el('header', {class: 'dialog-header'}, el('h2', null, label)),
-  el('div', {class: 'dialog-body'},
-    el('label', {class: 'row source-automatic'}, enabled, 'Import automatically'), fields.map(({node}) => node),
-    token !== undefined && el('p', {class: 'hint source-token'}, token === null ? 'The file with your tokens is invalid.' : token ? 'An API token is saved. ' : 'Without an API token, only public activity is imported. ',
-      token !== null && ['Set one with ', el('code', null, `worklog auth ${name}`), '.']),
-    problem),
-  el('footer', {class: 'dialog-footer'}, el('span', {class: 'spacer'}), el('button', {type: 'button', class: 'quiet', onclick: () => dialog.close()}, 'Cancel'), submit));
-  const dialog = showDialog({label, content: form, className: 'sheet source-editor'});
+  }});
 }
 
 export const sourceList = () => el('ul', {class: 'card source-list'}, state.report.config.sources.map(source => {
