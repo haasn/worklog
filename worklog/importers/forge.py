@@ -75,18 +75,12 @@ class PublicForge:
     auth_scheme = None
     login_field = 'login'
 
-    def __init__(self, *, username: str, instance: str | None = None, instances: list[str] | None = None,
+    def __init__(self, *, username: str, instance: str | None = None,
                  backfill_days: int | None = None, token_files: dict[str, str] | None = None):
         if not isinstance(username, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', username):
             raise ValueError(f'{self.source}.username must be a forge username')
         self.username = quote(username, safe='')
-        if instances is not None:
-            if not isinstance(instances, list) or len(instances) != 1:
-                raise ValueError(f'{self.source}.instances must contain exactly one URL or domain; use instance instead')
-            if instance is not None:
-                raise ValueError(f'{self.source}: use instance or legacy instances, not both')
-            instance = instances[0]
-        elif instance is None:
+        if instance is None:
             instance = self.domain
         self.origin, self.api_url = self.parse_instance(instance)
         self.web_url = f'{urlsplit(self.api_url).scheme}://{self.origin}'

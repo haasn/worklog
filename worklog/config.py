@@ -102,9 +102,6 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
         if issubclass(SOURCES[name], PublicForge):
             if 'username' not in settings:
                 raise ValueError(f'{name} requires username=NAME')
-            if 'instance' in changes and 'instances' in options:
-                settings.pop('instances')
-                changes = {**changes, 'instances': None}
         check_source(name, settings)
 
     return _update_table(text, table, changes)
@@ -277,8 +274,6 @@ def configure(name: str, assignments: list[str]) -> None:
     changes = {}
     for assignment in assignments:
         key, sep, value = assignment.partition('=')
-        if key == 'instances':
-            key = 'instance'
         if not sep or not value or key in changes:
             raise ValueError('expected distinct KEY=VALUE assignments')
         if key == 'enabled':

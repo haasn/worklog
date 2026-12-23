@@ -42,7 +42,7 @@ class AuthTest(unittest.TestCase):
 
     def test_copy_for_configured_instance_and_reject_open_permissions(self):
         self.config.write_text('[source.forgejo]\nusername = "alice"\n'
-                               'instances = ["forge.example.org"]\nenabled = false\n')
+                               'instance = "forge.example.org"\nenabled = false\n')
         token = Path(self.config.parent, 'existing-token')
         token.write_text('fixture\n')
         token.chmod(0o644)
@@ -68,12 +68,3 @@ class AuthTest(unittest.TestCase):
                     self.assertEqual(main(['import', 'forgejo', '--dry-run']), 0)
                 request.assert_called_once_with(f'{url}/api/v1', 'users/alice/activities/feeds', None,
                                                 page=1, limit=50, **{'only-performed-by': 'true'})
-
-    def test_auth_rejects_multiple_legacy_instances_before_prompting(self):
-        self.config.write_text('[source.forgejo]\nusername = "alice"\n'
-                               'instances = ["one.example.org", "two.example.org"]\n')
-        with redirect_stderr(io.StringIO()) as errors, patch('worklog.credentials.getpass') as prompt:
-            self.assertEqual(main(['auth', 'forgejo']), 1)
-        self.assertIn('must contain exactly one', errors.getvalue())
-        prompt.assert_not_called()
-        self.assertFalse(self.secrets.exists())

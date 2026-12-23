@@ -7,7 +7,7 @@ from worklog.config import SOURCES
 
 class GitLabTests(unittest.TestCase):
     def test_failed_page_leaves_the_instance_checkpoint_unchanged(self):
-        importer = SOURCES['gitlab'](username='alice', instances=['gitlab.example.org'])
+        importer = SOURCES['gitlab'](username='alice', instance='gitlab.example.org')
         now = datetime.now(UTC)
         key = 'gitlab.example.org/alice'
         previous = (now.date() - timedelta(days=4)).isoformat()

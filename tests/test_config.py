@@ -34,7 +34,7 @@ class ConfigTest(unittest.TestCase):
         self.assertNotIn('claude', Config.load().enabled)
 
     def test_configure_manual_profile_and_validate_before_saving(self):
-        configure('gitlab', ['username=alice', 'instances=one.example'])
+        configure('gitlab', ['username=alice', 'instance=one.example'])
         self.assertNotIn('gitlab', Config.load().enabled)
         self.assertEqual(Config.load().options['gitlab']['instance'], 'one.example')
         configure('gitlab', ['instance=three.example', 'backfill_days=60'])
@@ -73,19 +73,11 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'github.interval'):
             Config.load()
 
-    def test_configure_instance_replaces_legacy_list(self):
-        self.file.write_text('[source.gitlab]\nusername = "alice"\n'
-                             'instances = ["old.example", "new.example"] # keep\n')
-        configure('gitlab', ['instance=new.example'])
-        self.assertEqual(Config.load().enabled['gitlab'], {'username': 'alice', 'instance': 'new.example'})
-        self.assertIn('# keep', self.file.read_text())
-
     def test_cli_rejects_multiple_instances_without_saving(self):
-        for key in ('instance', 'instances'):
-            with self.subTest(key=key), redirect_stderr(io.StringIO()) as errors:
-                self.assertEqual(main(['config', 'gitlab', 'username=alice', f'{key}=one.example,two.example']), 1)
-                self.assertIn('only one instance', errors.getvalue())
-                self.assertFalse(self.file.exists())
+        with redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(main(['config', 'gitlab', 'username=alice', 'instance=one.example,two.example']), 1)
+        self.assertIn('only one instance', errors.getvalue())
+        self.assertFalse(self.file.exists())
 
     def test_configure_adds_missing_sections(self):
         self.file.write_text('[source.claude]\n')
