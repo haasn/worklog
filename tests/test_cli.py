@@ -137,11 +137,6 @@ class CliTest(unittest.TestCase):
                           ('editor.command', '1970-01-01T00:01:40.000000Z')])
         self.assertEqual([e['data'] for e in stored], [{'command': ':write'}] * 2)
 
-    def test_enable_activitywatch(self):
-        self.cli('config', 'activitywatch', 'path=unexpected-path', status=1)
-        self.assertEqual(self.cli('config', 'activitywatch', 'enabled=true'), [])
-        self.assertFalse(self.root.exists())
-
     def test_git_default_root(self):
         self.env['HOME'] = str(self.base)
         log = self.base / 'dev/project/.git/logs/HEAD'

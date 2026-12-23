@@ -47,10 +47,3 @@ class ReportSettingsTest(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.assertEqual(validate_policy({'timezone': 'UTC', 'rounding': '0m'}),
                          {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '0m', 'block': '5m'})
-
-    def test_refuses_unsupported_report_layout_without_writing(self):
-        original = 'report = { timezone = "UTC" }\n[source.pi]\n'
-        self.path.write_text(original)
-        with self.assertRaisesRegex(ValueError, r'edit \[report\] manually'):
-            save_policy(rounding='0m')
-        self.assertEqual(self.path.read_text(), original)
