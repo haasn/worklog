@@ -78,7 +78,11 @@ class GitLab(PublicForge):
                 data['url'] += f"#note_{note['id']}"
         if kind == 'comment.created':
             data['text'] = note.get('body')
-        elif kind in ('issue.opened', 'pull_request.opened') and 'item_number' in data:
-            resource = 'issues' if item == 'issue' else 'merge_requests'
-            data['text'] = self.lookup(url, f'projects/{repository_id}/{resource}/{number}', auth).get('description')
+        elif kind == 'issue.opened' and 'item_number' in data:
+            data['text'] = self.lookup(url, f'projects/{repository_id}/issues/{number}', auth).get('description')
+        if item == 'pull_request' and 'item_number' in data:
+            request = self.lookup(url, f'projects/{repository_id}/merge_requests/{number}', auth)
+            data['branch'] = request.get('source_branch')
+            if kind == 'pull_request.opened':
+                data['text'] = request.get('description')
         return data

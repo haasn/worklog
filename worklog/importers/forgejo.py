@@ -89,11 +89,16 @@ class Forgejo(PublicForge):
                 number = content.partition('|')[0]
         if isinstance(number, str) and len(number) <= 19 and number.isascii() and number.isdecimal():
             number = int(number)
-        data = reference(repository, item, number, title)
+        data = reference(repository, item, number)
         if repository and 'item_number' in data:
             page = 'pulls' if item == 'pull_request' else 'issues'
+            found = self.lookup(url, f'repos/{repository}/{page}/{number}', auth)
+            data = reference(repository, item, number, title or found.get('title'))
+            head = found.get('head') or {}
+            # The ref of a deleted branch is `refs/pull/N/head`, but the label keeps its name.
+            data['branch'] = head.get('label' if str(head.get('ref')).startswith('refs/') else 'ref')
             data['url'] = comment.get('html_url') or f'{self.web_url}/{repository}/{page}/{number}'
             data['text'] = comment.get('body')
             if kind in ('issue.opened', 'pull_request.opened'):
-                data['text'] = self.lookup(url, f'repos/{repository}/{page}/{number}', auth).get('body')
+                data['text'] = found.get('body')
         return data

@@ -221,6 +221,7 @@ class PublicForge:
         return None
 
     def details(self, row, kind, repository_id, url, auth):
+        """Return what to record as `data`, and the source `branch` of a pull request."""
         return {}
 
     def poll(self, machine, cursor):
@@ -264,6 +265,9 @@ class PublicForge:
                     text = details.pop('text', None)
                     if isinstance(text, str) and text.strip():
                         details['text'] = text.replace('\r\n', '\n').strip()
+                    branch = details.pop('branch', None)
+                    if isinstance(branch, str) and branch:
+                        event['branch'] = branch
                     if details:
                         event.setdefault('data', {}).update(details)
                     ref = self.pushed_ref(row) if kind == 'git.push' else None

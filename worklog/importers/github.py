@@ -44,7 +44,8 @@ class GitHub(PublicForge):
         # Rate limits are low without a token. Polls replay the whole feed, so a later one can fill the gaps.
         if resource not in self._found and not self._limited:
             try:
-                self._found[resource], _ = self.request(url, resource, auth)
+                found, _ = self.request(url, resource, auth)
+                self._found[resource] = found if isinstance(found, dict) else {}
             except ForgeHTTPError as exc:
                 self._limited = exc.status in (403, 429)
                 self._found[resource] = {}
@@ -78,15 +79,19 @@ class GitHub(PublicForge):
         if event_type in ('PullRequestEvent', 'PullRequestReviewEvent', 'PullRequestReviewCommentEvent'):
             pull = payload.get('pull_request') or {}
             number = pull.get('number') or payload.get('number')
+            # The feed only has an excerpt.
+            pull = pull | self.lookup(url, f'repos/{repository}/pulls/{number}', auth)
             data = reference(repository, 'pull_request', number, pull.get('title'))
-            text = written.get('body')
-            if kind == 'pull_request.opened':
-                text = self.lookup(url, f'repos/{repository}/pulls/{number}', auth).get('body')
+            data['branch'] = (pull.get('head') or {}).get('ref')
+            text = pull.get('body') if kind == 'pull_request.opened' else written.get('body')
             return data | {'url': written.get('html_url') or f'{self.web_url}/{repository}/pull/{number}', 'text': text}
         if event_type in ('IssuesEvent', 'IssueCommentEvent'):
             issue = payload.get('issue') or {}
             item = 'pull_request' if isinstance(issue.get('pull_request'), dict) else 'issue'
             data = reference(repository, item, issue.get('number'), issue.get('title'))
+            if item == 'pull_request':
+                pull = self.lookup(url, f"repos/{repository}/pulls/{issue.get('number')}", auth)
+                data['branch'] = (pull.get('head') or {}).get('ref')
             text = issue.get('body') if kind == 'issue.opened' else written.get('body')
             return data | {'url': written.get('html_url') or issue.get('html_url'), 'text': text}
         return reference(repository) | {'url': written.get('html_url'), 'text': written.get('body')}
