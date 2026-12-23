@@ -700,7 +700,14 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {focus
   node.addEventListener('lostpointercapture', cancel);
   select(selectedIds, false);
   if (!positions.has(selection.anchor)) selection.anchor = selectedIds.values().next().value ?? null;
-  return {node, scroll, evidence};
+  /** Scroll only the list, and only if needed. */
+  function reveal() {
+    const row = rows.get(selectedIds.values().next().value)?.row;
+    if (!row) return;
+    const {top, bottom} = row.getBoundingClientRect(), view = scroll.getBoundingClientRect();
+    if (top < view.top || bottom > view.bottom) scroll.scrollTop += (top + bottom - view.top - view.bottom) / 2;
+  }
+  return {node, scroll, evidence, reveal};
 }
 
 /** All sessions of the report by day, the latest day first. */
@@ -775,6 +782,7 @@ export function sessionDays() {
   const shownDates = [...new Set([...dates.slice(0, browser.shownDays), ...retained.keys()])].sort().reverse();
   const observer = observeEvidence();
   const cards = new Map();
+  const chosen = [];
   const title = el('header', {class: 'session-browser-header'},
     heading('Sessions', null,
       shortCount > 0 && action(browser.showShort ? 'Hide sessions that round to zero' : `Show ${countSessions(shortCount)} that round to zero`, () => {
@@ -789,7 +797,8 @@ export function sessionDays() {
     const previousSelection = browser.selections.get(date);
     const selection = previousSelection ?? {selected: [], anchor: null};
     const selectedIds = retained.get(date) ?? new Set();
-    if (!selectedIds.size && items.length && (!previousSelection || selection.selected.length)) {
+    const preselected = !selectedIds.size && items.length > 0 && (!previousSelection || selection.selected.length > 0);
+    if (preselected) {
       selectedIds.add((items.find(slot => slot.pending) ?? items[0]).session.id);
       // Stay there after a decision, rather than moving on to the next one.
       browser.selections.set(date, selection);
@@ -808,6 +817,7 @@ export function sessionDays() {
       onSelect: () => browser.selections.set(date, selection),
     });
     cards.set(date, view);
+    if (preselected) chosen.push(view);
     node.append(el('section', {class: 'card session-browser session-browser-day', 'data-date': date},
       el('header', {class: 'session-day-header'}, heading(dayLabel(date), hours(total))),
       view.node));
@@ -820,5 +830,6 @@ export function sessionDays() {
 
   browser.view = {query: browser.query, report: state.report, days: browser.shownDays, short: browser.showShort, observer, cards, node};
   restoreScroll(browser.view);
+  queueMicrotask(() => chosen.forEach(view => view.reveal()));
   return node;
 }
