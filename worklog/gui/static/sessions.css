@@ -28,18 +28,19 @@
   .session-tick:nth-child(even) { display: none; }
 }
 .session-axis small { font-size: .7rem; }
-.session-browser-row { padding-block: 1px; }
+.session-browser-row + .session-browser-row { margin-top: .35rem; }
 .session-browser .session-select {
   display: grid;
   grid-template-columns: 8.75rem minmax(0, 1fr) auto;
   align-items: start;
-  gap: .8rem;
+  gap: 1rem;
   width: 100%;
+  min-height: 6.15rem;
   text-align: left;
   border: 1px solid transparent;
   background: transparent;
   border-radius: 8px;
-  padding: .6rem .8rem;
+  padding: .8rem .9rem;
   font-weight: 500;
   overflow-wrap: anywhere;
   touch-action: pan-y;
@@ -47,9 +48,13 @@
 .session-browser .session-select:hover { background: var(--hover); }
 .session-browser .session-select[aria-pressed=true] { background: var(--bg-3); }
 .session-browser .session-select:focus-visible { outline-offset: -2px; }
-.session-select .session-clock { white-space: nowrap; font-size: .86rem; }
-.session-select small { display: block; font-size: .78rem; font-weight: 400; }
-.session-select .session-prompt-count { color: var(--primary); margin-top: .15rem; }
+.session-select > span { min-width: 0; }
+.session-select .session-clock { white-space: nowrap; font-size: .93rem; }
+.session-select small { display: block; font-size: .85rem; font-weight: 400; }
+.session-select .session-row-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-select .session-row-more { display: inline; }
+.session-select small.session-row-line, .session-select .session-prompt-count { margin-top: .25rem; }
+.session-select .session-prompt-count { color: var(--primary); }
 .session-row-duration { text-align: right; white-space: nowrap; }
 .session-browser .session-actions { flex-wrap: wrap; gap: .25rem .5rem; padding: .65rem 0; border-top: 1px solid var(--border); background: var(--bg); }
 .session-actions :is(b, button, a) { font-size: .9rem; line-height: 21px; }

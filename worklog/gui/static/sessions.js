@@ -134,7 +134,7 @@ const describe = session => [
 
 function taskButton(session, part, focusPrefix) {
   const chosen = task(part.task_id);
-  const names = part.candidates.map(id => task(id)?.name).filter(Boolean).join(' or ');
+  const names = candidateNames(part);
   const label = chosen?.name ?? (names ? `${names}?` : '+ Task');
   return el('button', {type: 'button', 'data-focus': `${focusPrefix}task-${session.start}-${part.project_id}-${part.task_id}`,
     'aria-label': session.parts.length > 1 ? `${label}, ${partName(part)}` : null, 'aria-haspopup': 'listbox',
@@ -402,22 +402,36 @@ function retainedSelection(previous, byId, inTimeOrder) {
   return ids;
 }
 
+/** The part to show for a session: one with several possible tasks, or else the longest. */
+function mainPart(parts) {
+  const undecided = parts.filter(part => !part.task_id && part.candidates.length);
+  const counted = parts.filter(part => part.project_id !== 'excluded');
+  return [undecided, counted, parts].find(list => list.length).reduce((longest, part) => part.actual_seconds > longest.actual_seconds ? part : longest);
+}
+
+const candidateNames = part => part.candidates.map(id => task(id)?.name).filter(Boolean).join(' or ');
+const more = (values, shown = 1) => new Set(values).size > shown && el('small', {class: 'session-row-more'}, ` +${new Set(values).size - shown}`);
+
 function rowButton(slot, focusPrefix = '') {
-  const {session, parts, actual, rounded: counted} = slot;
-  const times = sessionTimes(session, timezone());
-  const tasks = [...new Set(parts.map(part => task(part.task_id)?.name).filter(Boolean))];
-  const candidates = [...new Set(parts.flatMap(part => part.candidates).map(id => task(id)?.name).filter(Boolean))];
-  const suggested = candidates.length ? `${candidates.join(' or ')}?` : '';
-  const tags = session.tags.map(tag => tag['data.item_number'] ? `${tag['data.item_kind'] === 'pull_request' ? '!' : '#'}${tag['data.item_number']}` : tag.branch).filter(Boolean);
-  const context = tags.join(' · ');
-  const assigned = session.status === 'excluded' ? 'Excluded' : tasks.join(' · ');
-  return el('button', {type: 'button', class: 'session-select', 'data-session': session.id, 'data-focus': `${focusPrefix}session-${session.start}`, 'aria-pressed': 'false'},
-    el('span', null, el('span', {class: 'session-clock'}, times), el('small', null,
-      parts.map((part, index) => [index > 0 && ' · ', projectName(session, part)]))),
-    el('span', {class: 'session-row-context'}, assigned || suggested || context || (session.status === 'unclaimed' ? 'Outside your projects' : 'Unassigned'),
-      context && el('small', null, assigned || suggested ? context : 'Unassigned'),
-      session.prompt_count > 0 && el('small', {class: 'session-prompt-count'}, `◫  ${plural(session.prompt_count, 'prompt', 'prompts')}`)),
-    el('span', {class: 'session-row-duration'}, el('small', null, hours(actual)), counted !== actual && el('small', {title: 'Rounded time'}, `${hours(counted)} rounded`)));
+  const {session, parts, actual} = slot;
+  const main = mainPart(parts);
+  const suggested = candidateNames(main);
+  const items = Map.groupBy(session.tags, tag => !!tag['data.item_number']);
+  const tags = [...(items.get(true) ?? []).map(tag => `${tag['data.item_kind'] === 'pull_request' ? '!' : '#'}${tag['data.item_number']}`),
+    ...(items.get(false) ?? []).map(tag => tag.branch)].filter(Boolean);
+  const context = tags.length > 0 && [tags.slice(0, 2).join(' · '), more(tags, 2)];
+  const assigned = session.status === 'excluded' ? 'Excluded' : task(main.task_id)?.name;
+  const title = [...parts.map(part => [partName(part), task(part.task_id)?.name, `${hours(part.actual_seconds)} (${hours(part.rounded_seconds)} rounded)`].filter(Boolean).join(' · ')),
+    tags.join(' · ')].filter(Boolean).join('\n');
+  return el('button', {type: 'button', class: 'session-select', title, 'data-session': session.id, 'data-focus': `${focusPrefix}session-${session.start}`, 'aria-pressed': 'false'},
+    el('span', null, el('span', {class: 'session-clock'}, sessionTimes(session, timezone())),
+      el('small', {class: 'session-row-line'}, projectName(session, main), more(parts.map(part => part.project_id)))),
+    el('span', {class: 'session-row-context'},
+      el('span', {class: 'session-row-line'}, assigned || suggested && `${suggested}?` || context || (session.status === 'unclaimed' ? 'Outside your projects' : 'Unassigned'),
+        assigned && session.status !== 'excluded' && more(parts.map(part => part.task_id).filter(Boolean))),
+      context && el('small', {class: 'session-row-line'}, assigned || suggested ? context : 'Unassigned'),
+      session.prompt_count > 0 && el('small', {class: 'session-row-line session-prompt-count'}, `◫  ${plural(session.prompt_count, 'prompt', 'prompts')}`)),
+    el('small', {class: 'session-row-duration'}, hours(actual)));
 }
 
 function dayTimeline({slots, start, end, zone}, register, focusPrefix) {
