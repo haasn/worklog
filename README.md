@@ -175,7 +175,7 @@ For private GitHub events, use a fine-grained personal access token with the **E
 
 ## Git reflogs
 
-`worklog import git` looks for repositories directly inside `~/dev`. Set a different parent directory or a single repository with `worklog config git path=PATH`. Linked worktrees are included even outside that directory. Only file-backed `HEAD` reflogs are read, not branch logs. Commits are looked up with the `git` executable. Reftable is not supported.
+Set the directory of your repositories, or a single repository, with `worklog config git path=PATH`. `worklog import git` looks for repositories directly inside it. Linked worktrees are included even outside that directory. Only file-backed `HEAD` reflogs are read, not branch logs. Commits are looked up with the `git` executable. Reftable is not supported.
 
 Repositories converted from another VCS can contain reflog entries written under the original authors' names and dates. To keep only your own ref updates, list your emails, or full `Name <email>` identities, with `worklog config git identities=me@example.org,old@example.org`. Without this setting, every entry is kept.
 

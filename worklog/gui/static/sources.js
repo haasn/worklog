@@ -12,7 +12,7 @@ const options = {
     {key: 'window_id', label: 'Show full titles of these apps', lines: true, regex: true, hint: 'Regular expressions, one per line.'},
   ],
   claude: [path], fish: [path], pi: [path], zed: [path],
-  git: [{...path, placeholder: '~/dev'}, {key: 'identities', label: 'Only updates by', lines: true, hint: 'Your email addresses, one per line. Leave empty for everyone.'}],
+  git: [{...path, placeholder: 'The directory of your repositories'}, {key: 'identities', label: 'Only updates by', lines: true, hint: 'Your email addresses, one per line. Leave empty for everyone.'}],
   github: account, gitlab: [...account, backfill], forgejo: [...account, backfill],
 };
 const interval = {key: 'interval', label: 'At most every', placeholder: 'Every import, or for example 12h'};

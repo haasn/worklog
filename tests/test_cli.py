@@ -137,9 +137,10 @@ class CliTest(unittest.TestCase):
                           ('editor.command', '1970-01-01T00:01:40.000000Z')])
         self.assertEqual([e['data'] for e in stored], [{'command': ':write'}] * 2)
 
-    def test_git_default_root(self):
-        self.env['HOME'] = str(self.base)
-        log = self.base / 'dev/project/.git/logs/HEAD'
+    def test_git_requires_a_path(self):
+        self.cli('import', 'git', status=1)
+        self.cli('config', 'git', f'path={self.base}')
+        log = self.base / 'project/.git/logs/HEAD'
         log.parent.mkdir(parents=True)
         log.write_text(f'{"0" * 40} {"1" * 40} A <a@example.org> 100 +0000\tcheckout: moving from main to example\n')
         self.assertEqual(self.cli('import', 'git')[0]['new'], 1)

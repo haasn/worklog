@@ -209,13 +209,15 @@ class Git(FileSource):
 
     def __post_init__(self):
         super().__post_init__()
+        if self.path is None:
+            raise ValueError('set the directory of your repositories with worklog config git path=PATH')
         if self.identities is not None and (
                 not isinstance(self.identities, list)
                 or not all(isinstance(i, str) and i.strip() for i in self.identities)):
             raise ValueError('git identities must be a list of names or emails')
 
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
-        root = Path(self.path or '~/dev').expanduser()
+        root = Path(self.path).expanduser()
         positions = dict(cursor or {})
         identities = None if self.identities is None else frozenset(self.identities)
         events = []
