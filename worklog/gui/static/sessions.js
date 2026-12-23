@@ -132,11 +132,11 @@ const describe = session => [
   session.status === 'unclaimed' ? 'Outside your projects' : session.parts.map(partName).filter((name, index, all) => all.indexOf(name) === index).join(', '),
 ].filter(Boolean).join(' · ');
 
-function taskButton(session, part) {
+function taskButton(session, part, focusPrefix) {
   const chosen = task(part.task_id);
   const names = part.candidates.map(id => task(id)?.name).filter(Boolean).join(' or ');
   const label = chosen?.name ?? (names ? `${names}?` : '+ Task');
-  return el('button', {type: 'button', 'data-focus': `task-${session.start}-${part.project_id}-${part.task_id}`,
+  return el('button', {type: 'button', 'data-focus': `${focusPrefix}task-${session.start}-${part.project_id}-${part.task_id}`,
     'aria-label': session.parts.length > 1 ? `${label}, ${partName(part)}` : null, 'aria-haspopup': 'listbox',
     class: `add label ${chosen ? '' : names ? 'warning' : 'empty-label'}`, disabled: session.start === session.end,
     onclick: event => pickTask(event.currentTarget, {sessions: [session], owner: part.project_id})},
@@ -151,7 +151,7 @@ function projectName(session, part) {
   return row ? el('span', {class: 'project-name'}, dot(row.color), row.name) : el('span', {class: 'muted'}, partName(part));
 }
 
-const ownerButtons = session => session.ambiguous.map(ids => el('button', {type: 'button', class: 'label warning', 'data-focus': `owner-${session.start}-${ids}`, 'aria-haspopup': 'listbox',
+const ownerButtons = (session, focusPrefix) => session.ambiguous.map(ids => el('button', {type: 'button', class: 'label warning', 'data-focus': `${focusPrefix}owner-${session.start}-${ids}`, 'aria-haspopup': 'listbox',
   onclick: event => pickOwner(event.currentTarget, session, ids)}, `${names(ids)}?`));
 
 function tagLink({title, ...tag}) {
@@ -203,29 +203,29 @@ const action = (label, run, attrs) => el('button', {type: 'button', onclick: eve
 const time = value => el('time', {datetime: value}, timeLabel(value, timezone()));
 const hasDuration = session => session.start !== session.end;
 
-function excludeAction(session) {
+function excludeAction(session, focusPrefix) {
   if (isRuledOut(session)) return link({}, 'settings', 'Excluded by your rules');
   if (!hasDuration(session)) return null;
   const excluded = session.status === 'excluded';
   return action(excluded ? 'Include' : 'Exclude', anchor => excluded ?
     change('Included the session', ['session', {op: 'exclude', ids: [session.id], excluded: false}]) : exclude(anchor, session),
-  {class: 'quiet', 'data-focus': `exclude-${session.start}`});
+  {class: 'quiet', 'data-focus': `${focusPrefix}exclude-${session.start}`});
 }
 
-function sessionPanel(session, owner, showDate) {
+function sessionPanel(session, owner, showDate, focusPrefix) {
   const zone = timezone();
   const inProject = session.parts.some(part => part.project_id != null && part.project_id !== 'excluded');
   const panel = el('article', {class: 'session-evidence', 'aria-label': `Evidence for ${timeLabel(session.start, zone, true)}`});
   const controls = el('header', {class: 'session-evidence-header'},
     el('div', {class: 'row session-evidence-controls'},
       action([sessionTimes(session, zone), ' ', el('small', null, hours(session.actual_seconds)), el('span', {'aria-hidden': 'true'}, '✎')],
-        anchor => adjustTime(anchor, session), {class: 'quiet session-adjust', title: 'Adjust start and end', 'data-focus': `time-${session.start}`}),
+        anchor => adjustTime(anchor, session), {class: 'quiet session-adjust', title: 'Adjust start and end', 'data-focus': `${focusPrefix}time-${session.start}`}),
       el('span', {class: 'spacer'}),
-      session.status !== 'excluded' && session.parts.filter(part => part.project_id !== 'excluded').map(part => taskButton(session, part))),
+      session.status !== 'excluded' && session.parts.filter(part => part.project_id !== 'excluded').map(part => taskButton(session, part, focusPrefix))),
     el('small', {class: 'session-evidence-date', hidden: !showDate}, formatDate(localDate(new Date(session.start), zone), {weekday: 'short', day: 'numeric', month: 'short'})),
     el('div', {class: 'row session-evidence-context'},
       session.parts.length > 1 && session.parts.map(part => el('small', null, projectName(session, part), ' · ', hours(part.rounded_seconds), ' rounded / ', hours(part.actual_seconds), ' actual')),
-      ownerButtons(session), session.tags.map(tagLink)),
+      ownerButtons(session, focusPrefix), session.tags.map(tagLink)),
     session.edited && action('Back to automatic', () => reset(session), {class: 'quiet'}));
   const evidence = el('section', {class: 'session-evidence-body'});
   panel.append(controls, evidence);
@@ -370,7 +370,7 @@ function recordedDetails(entries, groups, inProject) {
 }
 
 const dayLabel = date => formatDate(date, {weekday: 'long', day: 'numeric', month: 'long'});
-const browser = {shownDays: DAYS, showShort: false, selected: [], anchor: null};
+const browser = {shownDays: DAYS, showShort: false, selections: new Map()};
 
 // The report is chronologically ordered. Seek to each displayed day rather than scanning the report per day.
 function firstAtEnd(slots, time) {
@@ -420,27 +420,28 @@ function rowButton(slot, focusPrefix = '') {
     el('span', {class: 'session-row-duration'}, el('small', null, hours(actual)), counted !== actual && el('small', {title: 'Rounded time'}, `${hours(counted)} rounded`)));
 }
 
-function dayTimeline(slots, start, end, zone, register, tracks) {
+function dayTimeline({slots, start, end, zone}, register, focusPrefix) {
   if (!slots.length) return null;
   const first = Math.max(start, slots[0].start), last = Math.min(end, slots.at(-1).end);
   const min = start + Math.floor((first - start) / HOUR) * HOUR;
   const max = Math.min(end, Math.max(min + HOUR, start + Math.ceil((last - start) / HOUR) * HOUR));
   const pct = elapsed => `${100 * elapsed / (max - min)}%`;
   const rail = el('div', {class: 'session-rail', role: 'group', 'aria-label': 'Session timeline'});
-  tracks.set(rail, {slots, min, max});
   for (const slot of slots) {
     const {session} = slot;
     const from = Math.max(start, slot.start), to = Math.min(end, slot.end);
     const title = describe(session);
     const button = el('button', {type: 'button', class: `session-segment ${session.status}`, 'data-session': session.id,
-      title, 'aria-label': `Select ${title}`, 'aria-pressed': 'false'});
+      title, 'data-focus': `${focusPrefix}segment-${session.start}`, 'aria-label': `Select ${title}`, 'aria-pressed': 'false'});
     button.style.left = pct(from - min);
     button.style.width = pct(to - from);
     if (session.status !== 'excluded') button.style.background = fill(session);
     register(session.id, button);
     rail.append(button);
   }
-  return el('div', null, rail, el('div', {class: 'row session-axis'}, el('small', null, timeLabel(min, zone)), el('small', null, timeLabel(max, zone))));
+  const node = el('div', {class: 'session-timeline'}, rail,
+    el('div', {class: 'row session-axis'}, el('small', null, timeLabel(min, zone)), el('small', null, timeLabel(max, zone))));
+  return {node, min, max, slots};
 }
 
 function openInReport(session) {
@@ -452,7 +453,7 @@ function openInReport(session) {
   return node;
 }
 
-function selectionActions(selected, review) {
+function selectionActions(selected, review, focusPrefix) {
   const sessions = selected.map(({session}) => session);
   const [session] = sessions;
   const total = sessions.reduce((sum, item) => sum + item.actual_seconds, 0);
@@ -463,40 +464,63 @@ function selectionActions(selected, review) {
     el('span', {class: 'spacer'}),
     one ? action('Split', anchor => splitSession(anchor, session), {class: 'accent', disabled: !hasDuration(session)}) :
       action('Merge', anchor => mergeSessions(anchor, sessions), {class: 'accent', disabled: !merge, title: merge ? null : 'Select consecutive sessions to merge'}),
-    one ? excludeAction(session) : action('Exclude', anchor => excludeSessions(anchor, sessions),
+    one ? excludeAction(session, focusPrefix) : action('Exclude', anchor => excludeSessions(anchor, sessions),
       {class: 'quiet', disabled: !batch, title: batch ? null : 'Select sessions with duration that are not already excluded'}),
     review && one && openInReport(session)].filter(Boolean) : [];
 }
 
-function sessionSelection(slotById, selection, selectedIds, owner, review = false) {
+function observeEvidence(root = null) {
+  const renderers = new WeakMap();
+  const observer = new IntersectionObserver(records => {
+    for (const {target, isIntersecting} of records) {
+      if (!isIntersecting || !target.isConnected) continue;
+      observer.unobserve(target);
+      renderers.get(target)?.();
+      renderers.delete(target);
+    }
+  }, {root});
+  return {
+    observe(holder, render) {
+      renderers.set(holder, render);
+      observer.observe(holder);
+    },
+    unobserve(holder) {
+      observer.unobserve(holder);
+      renderers.delete(holder);
+    },
+    disconnect: () => observer.disconnect(),
+  };
+}
+
+function sessionSelection(slotById, slots, selection, selectedIds, owner, {review = false, focusPrefix = '', timeline, observer, onSelect} = {}) {
   const scroll = el('div', {class: 'session-list-scroll', tabindex: 0, 'aria-label': 'Session list'});
   const bar = el('div', {class: 'row session-actions'});
   const evidence = el('div', {class: 'session-evidence-scroll', tabindex: 0, 'aria-label': 'Selected session evidence'});
-  const loaded = new Map();
-  const observer = new IntersectionObserver(records => {
-    for (const record of records) {
-      if (!record.isIntersecting) continue;
-      observer.unobserve(record.target);
-      if (record.target.isConnected) record.target.replaceChildren(sessionPanel(slotById.get(record.target.dataset.evidence).session, owner, selectedIds.size > 1));
-    }
-  }, {root: evidence});
+  observer ??= observeEvidence(evidence);
+  const holders = new Map();
+  const list = el('ul');
+  scroll.append(list);
+  const evidenceFocus = review ? '' : focusPrefix;
+  const listed = new Set(slots.map(slot => slot.session.id));
   const buttons = new Map();
-  const tracks = new Map();
-  const lists = new Map();
   const rows = new Map();
   function register(id, button) {
     if (!buttons.has(id)) buttons.set(id, new Set());
     buttons.get(id).add(button);
   }
-  function addRow(slot, list) {
+  function addRow(slot) {
     const id = slot.session.id;
-    const button = rowButton(slot, review ? `review-${selection.key ?? ''}-` : '');
+    const button = rowButton(slot, focusPrefix);
     const row = el('li', {class: 'session-browser-row'}, button);
-    rows.set(id, {row, button, slot});
+    rows.set(id, {row, button});
     register(id, button);
-    const after = slot.listed ? null : Array.from(list.children).find(child => slotById.get(child.firstChild.dataset.session).index > slot.index);
-    list.insertBefore(row, after ?? null);
+    const after = !listed.has(id) && [...list.children].find(child => slotById.get(child.firstChild.dataset.session).index > slot.index);
+    list.insertBefore(row, after || null);
   }
+  for (const slot of slots) addRow(slot);
+  const track = timeline && dayTimeline(timeline, register, focusPrefix);
+  const layout = el('div', {class: 'session-browser-layout'}, el('div', {class: 'session-browser-list'}, scroll, bar), evidence);
+  const node = track ? el('div', null, track.node, layout) : layout;
   let painted = new Set();
   let ordered = [];
   let positions = new Map();
@@ -515,42 +539,44 @@ function sessionSelection(slotById, selection, selectedIds, owner, review = fals
   }
   const chronological = ids => [...ids].map(id => slotById.get(id)).sort((a, b) => a.index - b.index);
   function actions(selected) {
-    bar.replaceChildren(...selectionActions(selected, review));
+    bar.replaceChildren(...selectionActions(selected, review, evidenceFocus));
     bar.hidden = !selected.length;
   }
-  function select(ids, date, resetScroll = true) {
+  function select(ids, resetScroll = true) {
     const selected = chronological(ids);
     selection.selected = selected.map(({session}) => session);
-    const old = new Set(selectedIds);
-    selectedIds.clear();
-    for (const id of ids) selectedIds.add(id);
-    for (const id of old) {
-      const row = rows.get(id);
-      if (ids.has(id) || !row || row.slot.listed) continue;
+    for (const id of selectedIds) {
+      if (ids.has(id)) continue;
+      const holder = holders.get(id);
+      if (holder) observer.unobserve(holder);
+      holders.delete(id);
+      if (listed.has(id)) continue;
+      const {row, button} = rows.get(id);
+      buttons.get(id).delete(button);
+      row.remove();
       rows.delete(id);
-      buttons.get(id).delete(row.button);
-      row.row.remove();
     }
+    selectedIds = ids;
     for (const slot of selected) {
       const id = slot.session.id;
-      const list = lists.get(slot.date) ?? lists.get(date);
-      if (!rows.has(id) && list) {
-        addRow(slot, list);
+      if (!rows.has(id)) {
+        addRow(slot);
         rows.get(id).button.setAttribute('aria-pressed', 'true');
       }
     }
-    ordered = [...scroll.querySelectorAll('.session-select')].map(button => button.dataset.session);
+    ordered = [...list.children].map(row => row.firstChild.dataset.session);
     positions = new Map(ordered.map((id, index) => [id, index]));
     paint(ids);
     actions(selected);
-    observer.disconnect();
-    for (const id of loaded.keys()) if (!ids.has(id)) loaded.delete(id);
     const stack = document.createDocumentFragment();
     for (const {session} of selected) {
-      if (!loaded.has(session.id)) loaded.set(session.id, el('div', {class: 'session-evidence-slot', 'data-evidence': session.id}));
-      const holder = loaded.get(session.id);
-      if (!holder.hasChildNodes()) observer.observe(holder);
-      else holder.querySelector('.session-evidence-date').hidden = ids.size === 1;
+      if (!holders.has(session.id)) {
+        const holder = el('div', {class: 'session-evidence-slot'});
+        holders.set(session.id, holder);
+        observer.observe(holder, () => holder.replaceChildren(sessionPanel(session, owner, selectedIds.size > 1, evidenceFocus)));
+      }
+      const holder = holders.get(session.id);
+      if (holder.hasChildNodes()) holder.querySelector('.session-evidence-date').hidden = ids.size === 1;
       stack.append(holder);
     }
     evidence.replaceChildren(stack);
@@ -562,8 +588,14 @@ function sessionSelection(slotById, selection, selectedIds, owner, review = fals
     if (first === undefined || last === undefined) return new Set([to]);
     return new Set(ordered.slice(Math.min(first, last), Math.max(first, last) + 1));
   }
-  function toggle(id, event, date) {
-    selection.automatic = false;
+  function setSelection(ids) {
+    onSelect?.();
+    select(ids);
+  }
+  function selectTarget(event) {
+    const button = event.target.closest('[data-session]');
+    if (!button) return;
+    const id = button.dataset.session;
     let ids = new Set([id]);
     if (event.shiftKey && selection.anchor !== null) ids = rowRange(selection.anchor, id);
     else {
@@ -573,61 +605,54 @@ function sessionSelection(slotById, selection, selectedIds, owner, review = fals
         if (!ids.delete(id)) ids.add(id);
       }
     }
-    select(ids, date);
-    if (event.target.closest('.session-rail')) rows.get(id)?.row.scrollIntoView({block: 'nearest'});
+    setSelection(ids);
+    if (button.matches('.session-segment')) rows.get(id)?.row.scrollIntoView({block: 'nearest'});
   }
-  const selectTarget = event => {
-    const id = event.target.closest('[data-session]')?.dataset.session;
-    if (id) toggle(id, event, event.target.closest('[data-date]')?.dataset.date);
-  };
-  scroll.addEventListener('click', event => {
+  node.addEventListener('click', event => {
     if (!suppressClick || event.detail === 0) selectTarget(event);
   });
-  scroll.addEventListener('keydown', event => {
+  node.addEventListener('keydown', event => {
     if (!event.target.matches('[data-session]') || !['Enter', ' '].includes(event.key) || !(event.shiftKey || event.ctrlKey || event.metaKey)) return;
     event.preventDefault();
     if (!event.repeat) selectTarget(event);
   });
-  const at = (track, rail, x) => {
+  const at = (rail, x) => {
     const {left, width} = rail.getBoundingClientRect();
     return track.min + Math.max(0, Math.min(1, (x - left) / width)) * (track.max - track.min);
   };
-  scroll.addEventListener('pointerdown', event => {
+  node.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0) return;
     suppressClick = false;
     const rail = event.target.closest('.session-rail');
     const row = event.target.closest('.session-select');
     if (!rail && (!row || event.pointerType === 'touch')) return;
-    const track = tracks.get(rail);
     const capture = event.target.closest('button') ?? rail;
     capture.setPointerCapture(event.pointerId);
-    drag = {pointer: event.pointerId, rail, track, id: row?.dataset.session, x: event.clientX, y: event.clientY,
-      date: event.target.closest('[data-date]')?.dataset.date, start: rail && at(track, rail, event.clientX)};
+    drag = {pointer: event.pointerId, rail, id: row?.dataset.session, x: event.clientX, y: event.clientY,
+      start: rail && at(rail, event.clientX)};
   });
-  scroll.addEventListener('pointermove', event => {
+  node.addEventListener('pointermove', event => {
     if (event.pointerId !== drag?.pointer) return;
     const distance = drag.rail ? Math.abs(event.clientX - drag.x) : Math.hypot(event.clientX - drag.x, event.clientY - drag.y);
     if (!drag.ids && distance < 5) return;
-    const under = document.elementFromPoint(event.clientX, event.clientY);
     if (drag.rail) {
-      const end = at(drag.track, drag.rail, event.clientX);
+      const end = at(drag.rail, event.clientX);
       const left = Math.min(drag.start, end), right = Math.max(drag.start, end);
-      drag.ids = new Set(drag.track.slots.filter(slot => slot.start < right && slot.end > left).map(slot => slot.session.id));
+      drag.ids = new Set(track.slots.filter(slot => slot.start < right && slot.end > left).map(slot => slot.session.id));
     } else {
-      const id = under?.closest('.session-select')?.dataset.session;
-      if (!id || id === drag.end) return;
-      drag.end = id;
-      drag.ids = rowRange(drag.id, id);
+      const under = document.elementFromPoint(event.clientX, event.clientY)?.closest('.session-select');
+      if (!under || !scroll.contains(under) || under.dataset.session === drag.end) return;
+      drag.end = under.dataset.session;
+      drag.ids = rowRange(drag.id, drag.end);
     }
     if (paint(drag.ids)) actions(chronological(drag.ids));
   });
-  scroll.addEventListener('pointerup', event => {
+  node.addEventListener('pointerup', event => {
     if (event.pointerId !== drag?.pointer) return;
     if (drag.ids) {
       suppressClick = true;
-      selection.automatic = false;
       selection.anchor = drag.id ?? drag.ids.values().next().value ?? null;
-      select(drag.ids, drag.date);
+      setSelection(drag.ids);
     }
     drag = null;
   });
@@ -636,14 +661,11 @@ function sessionSelection(slotById, selection, selectedIds, owner, review = fals
     drag = null;
     if (paint(new Set(selectedIds))) actions(chronological(selectedIds));
   };
-  scroll.addEventListener('pointercancel', cancel);
-  scroll.addEventListener('lostpointercapture', cancel);
-  const initialize = () => {
-    select(new Set(selectedIds), null, false);
-    if (!positions.has(selection.anchor)) selection.anchor = selectedIds.values().next().value ?? null;
-  };
-  const layout = el('div', {class: 'session-browser-layout'}, el('div', {class: 'session-browser-list'}, scroll, bar), evidence);
-  return {layout, scroll, evidence, observer, tracks, lists, rows, register, addRow, initialize};
+  node.addEventListener('pointercancel', cancel);
+  node.addEventListener('lostpointercapture', cancel);
+  select(selectedIds, false);
+  if (!positions.has(selection.anchor)) selection.anchor = selectedIds.values().next().value ?? null;
+  return {node, scroll, evidence, observer, rows};
 }
 
 const reviewSelections = new Map();
@@ -669,15 +691,12 @@ export function sessionRows(sessions, owner, key) {
     const parts = partsFor(session).filter(part => owner === undefined || part.project_id === owner);
     const start = ms(session.start), end = ms(session.end);
     return {session, start, end, index: session.order ?? start, parts: parts.length ? parts : session.parts.slice(0, 1),
-      actual: actualTime(session, parts, scoped), rounded: rounded(parts), listed: true};
+      actual: actualTime(session, parts, scoped), rounded: rounded(parts)};
   });
   const byId = new Map(slots.map(slot => [slot.session.id, slot]));
   const selectedIds = retainedSelection(selection.selected, byId, () => [...slots].sort((a, b) => a.index - b.index));
-  const {layout, scroll, observer, addRow, initialize} = sessionSelection(byId, selection, selectedIds, owner, true);
-  const list = el('ul');
-  for (const slot of slots) addRow(slot, list);
-  scroll.append(list);
-  initialize();
+  const {node: layout, observer} = sessionSelection(byId, slots, selection, selectedIds, owner,
+    {review: true, focusPrefix: `review-${key ?? ''}-`});
   const node = el('div', {class: 'session-browser session-review-browser'}, layout);
   queueMicrotask(() => {
     if (!node.isConnected) return observer.disconnect();
@@ -696,15 +715,24 @@ export function sessionRows(sessions, owner, key) {
 /** All sessions of the report by day, the latest day first. */
 export function sessionDays() {
   const previous = browser.view;
-  if (browser.query !== location.search) Object.assign(browser, {query: location.search, shownDays: DAYS, selected: [], anchor: null, automatic: true});
-  const sameQuery = previous?.query === browser.query;
-  const listTop = sameQuery ? previous.scroll.scrollTop : 0;
-  const evidenceTop = sameQuery ? previous.evidence.scrollTop : 0;
-  const restoreScroll = ({scroll, evidence}) => queueMicrotask(() => {
-    scroll.scrollTop = listTop;
-    evidence.scrollTop = evidenceTop;
+  if (browser.query !== location.search) Object.assign(browser, {
+    query: location.search, shownDays: DAYS, selections: new Map(), activeDate: null,
   });
-  if (sameQuery && !browser.jumpTo && previous.report === state.report && previous.days === browser.shownDays && previous.short === browser.showShort) {
+  const sameQuery = previous?.query === browser.query;
+  const scrollPositions = sameQuery && new Map([...previous.cards].map(([date, {scroll, evidence}]) => [date, [scroll.scrollTop, evidence.scrollTop]]));
+  const restoreScroll = ({cards}, skip) => {
+    if (!scrollPositions) return;
+    queueMicrotask(() => {
+      for (const [date, [listTop, evidenceTop]] of scrollPositions) {
+        if (date === skip || !cards.has(date)) continue;
+        const {scroll, evidence} = cards.get(date);
+        scroll.scrollTop = listTop;
+        evidence.scrollTop = evidenceTop;
+      }
+    });
+  };
+  if (sameQuery && previous.node.isConnected && !browser.jumpTo && previous.report === state.report &&
+      previous.days === browser.shownDays && previous.short === browser.showShort) {
     restoreScroll(previous);
     return previous.node;
   }
@@ -727,65 +755,90 @@ export function sessionDays() {
       rounded: rounded(parts), listed: relevant && (browser.showShort || !short)};
   });
   const slotById = new Map(slots.map(slot => [slot.session.id, slot]));
-  const selectedIds = retainedSelection(browser.selected, slotById, () => slots);
-  const jump = slotById.has(browser.jumpTo) && browser.jumpTo;
-  browser.jumpTo = null;
-  if (jump) {
-    selectedIds.clear();
-    selectedIds.add(jump);
-    browser.anchor = jump;
-  }
-  const dates = [...new Set(slots.filter(slot => slot.listed).map(slot => slot.date))].reverse();
-  const shownDates = [...new Set([...dates.slice(0, browser.shownDays), ...[...selectedIds].map(id => slotById.get(id).date)])].sort().reverse();
-  const groups = new Map(shownDates.map(date => [date, []]));
+  const groups = new Map();
   let shortCount = 0;
   for (const slot of slots) {
     if (slot.short) shortCount++;
-    if (slot.listed || selectedIds.has(slot.session.id)) groups.get(slot.date)?.push(slot);
+    if (!slot.listed) continue;
+    if (!groups.has(slot.date)) groups.set(slot.date, []);
+    groups.get(slot.date).push(slot);
   }
-  const initial = groups.get(shownDates[0])?.[0];
-  if (!selectedIds.size && initial && (browser.automatic || browser.selected.length)) selectedIds.add(initial.session.id);
-
-  const view = sessionSelection(slotById, browser, selectedIds, owner?.id);
-  const {layout, scroll, evidence, observer, tracks, lists, register, addRow} = view;
-  for (const [date, items] of groups) {
-    const list = el('ul');
-    lists.set(date, list);
-    for (const slot of items) addRow(slot, list);
-    const start = dayStart(ms(date), zone), end = dayStart(ms(addDays(date, 1)), zone);
+  const dates = [...groups.keys()].reverse();
+  const bounds = new Map();
+  function dayBounds(date) {
+    if (!bounds.has(date)) bounds.set(date, [dayStart(ms(date), zone), dayStart(ms(addDays(date, 1)), zone)]);
+    return bounds.get(date);
+  }
+  const retained = new Map();
+  for (const [date, selection] of browser.selections) {
+    if (!selection.selected.length) continue;
+    const [start, end] = dayBounds(date);
+    const ids = retainedSelection(selection.selected, slotById, () => slots);
+    for (const id of ids) {
+      const slot = slotById.get(id);
+      if (slot.date !== date && !(slot.start < end && slot.end > start && slot.end > slot.start)) ids.delete(id);
+    }
+    if (ids.size) retained.set(date, ids);
+  }
+  const jump = slotById.get(browser.jumpTo);
+  browser.jumpTo = null;
+  if (jump) {
+    browser.activeDate = jump.date;
+    browser.selections.set(jump.date, {selected: [], anchor: jump.session.id});
+    retained.set(jump.date, new Set([jump.session.id]));
+  }
+  const shownDates = [...new Set([...dates.slice(0, browser.shownDays), ...retained.keys()])].sort().reverse();
+  const observer = observeEvidence();
+  const cards = new Map();
+  const title = el('header', {class: 'session-browser-header'},
+    heading(owner ? [dot(owner.color), owner.name, ' · Sessions'] : 'Sessions', null,
+      shortCount > 0 && action(browser.showShort ? 'Hide sessions that round to zero' : `Show ${countSessions(shortCount)} that round to zero`, () => {
+        browser.showShort = !browser.showShort;
+        update();
+      }, {class: 'quiet session-more', 'data-focus': 'short'}),
+      action('+ Session', anchor => addSession(anchor, shownDates.includes(browser.activeDate) ? browser.activeDate : shownDates[0] ?? localDate(Date.now(), zone), pickTask),
+        {class: 'accent', 'data-focus': 'add-session'})));
+  const node = el('section', {class: 'session-days'}, title);
+  for (const date of shownDates) {
+    const items = groups.get(date) ?? [];
+    const previousSelection = browser.selections.get(date);
+    const selection = previousSelection ?? {selected: [], anchor: null};
+    const selectedIds = retained.get(date) ?? new Set();
+    if (!selectedIds.size && items.length && (!previousSelection || selection.selected.length)) selectedIds.add(items[0].session.id);
+    const [start, end] = dayBounds(date);
     const segments = [];
     let total = 0;
     for (let i = firstAtEnd(slots, start); i < slots.length && slots[i].start < end; i++) {
       const slot = slots[i];
       if (slot.end <= start || !hasDuration(slot.session)) continue;
       segments.push(slot);
-      if (slot.relevant && slot.end > slot.start) total += slot.rounded * (Math.min(slot.end, end) - Math.max(slot.start, start)) / (slot.end - slot.start);
+      if (slot.relevant) total += slot.rounded * (Math.min(slot.end, end) - Math.max(slot.start, start)) / (slot.end - slot.start);
     }
-    scroll.append(el('section', {class: 'session-browser-day', 'data-date': date},
-      heading(dayLabel(date), hours(total), action('+ Session', anchor => addSession(anchor, date, pickTask), {class: 'quiet session-day-add', 'data-focus': `add-${date}`})),
-      dayTimeline(segments, start, end, zone, register, tracks), list));
+    const view = sessionSelection(slotById, items, selection, selectedIds, owner?.id, {
+      focusPrefix: `${date}-`, timeline: {slots: segments, start, end, zone}, observer,
+      onSelect: () => {
+        browser.activeDate = date;
+        browser.selections.set(date, selection);
+      },
+    });
+    cards.set(date, view);
+    node.append(el('section', {class: 'card session-browser session-browser-day', 'data-date': date},
+      el('header', {class: 'session-day-header'}, heading(dayLabel(date), hours(total),
+        action('+ Session', anchor => addSession(anchor, date, pickTask), {class: 'quiet session-day-add', 'data-focus': `add-${date}`}))),
+      view.node));
   }
-  if (!shownDates.length) scroll.append(el('p', {class: 'hint session-empty'}, 'No sessions to show.'));
-  if (dates.length > browser.shownDays) scroll.append(action(`Show ${dates.length - browser.shownDays} more days`, () => {
+  if (!shownDates.length) node.append(el('p', {class: 'card hint session-empty'}, 'No sessions to show.'));
+  if (dates.length > browser.shownDays) node.append(action(`Show ${dates.length - browser.shownDays} more days`, () => {
     browser.shownDays += DAYS;
     update();
   }, {class: 'accent session-more', 'data-focus': 'more-days'}));
-  if (shortCount) scroll.append(action(browser.showShort ? 'Hide sessions that round to zero' : `Show ${countSessions(shortCount)} that round to zero`, () => {
-    browser.showShort = !browser.showShort;
-    update();
-  }, {class: 'quiet session-more', 'data-focus': 'short'}));
 
-  view.initialize();
-  const node = el('section', {class: 'card session-browser'}, el('header', {class: 'session-browser-header'},
-    heading(owner ? [dot(owner.color), owner.name, ' · Sessions'] : 'Sessions', null,
-      action('+ Session', anchor => addSession(anchor, slotById.get(browser.selected.at(-1)?.id)?.date ?? shownDates[0] ?? localDate(Date.now(), zone), pickTask),
-        {class: 'accent', 'data-focus': 'add-session'}))), layout);
-  browser.view = {query: browser.query, report: state.report, days: browser.shownDays, short: browser.showShort, observer, scroll, evidence, node};
+  browser.view = {query: browser.query, report: state.report, days: browser.shownDays, short: browser.showShort, observer, cards, node};
+  restoreScroll(browser.view, jump?.date);
   if (jump) queueMicrotask(() => {
-    const target = view.rows.get(jump)?.button;
+    const target = cards.get(jump.date)?.rows.get(jump.session.id)?.button;
     target?.focus({preventScroll: true});
     target?.scrollIntoView({block: 'nearest'});
   });
-  else if (sameQuery) restoreScroll(browser.view);
   return node;
 }
