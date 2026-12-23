@@ -1,11 +1,12 @@
 /** Rules for activity which is not work. */
-import {post} from './api.js';
+import {api, post} from './api.js';
 import {el} from './dom.js';
-import {pickAttribute, patternName} from './fields.js';
-import {addRegex, addValue, listPatterns, patternKey, patternTable, removeRegex} from './patterns.js';
-import {closePopover, openPopover} from './picker.js';
+import {patternName} from './fields.js';
+import {addRegex, addValue, listPatterns, patternTable, removeRegex} from './patterns.js';
+import {pickRule, regexText} from './rule-picker.js';
 import {edit, project, state} from './state.js';
 import {describeMatches} from './text.js';
+import {heading, showDialog} from './ui.js';
 
 /** Save all rules as a single edit. */
 export const saveExclusions = patterns => ['config', {changes: [
@@ -22,51 +23,42 @@ export function describeLoss({claimed}) {
 export const excludeValue = (field, value) =>
   edit(`Never counting ${value}`, saveExclusions(addValue(state.report.exclude, field, value))).catch(() => {});
 
-/** Edit a rule, or add one if `old` is missing. */
-function ruleForm(anchor, {key = '', regex = '', old}) {
-  const attribute = el('input', {class: 'pattern-key', value: key === 'match' ? '' : key, placeholder: 'Anything', 'aria-label': 'Attribute, such as cwd or git.branch',
-    spellcheck: 'false', autocomplete: 'off', oninput: () => preview()});
-  const expression = el('input', {class: 'pattern-regex', value: regex, required: true, placeholder: 'Regular expression', 'aria-label': 'Regular expression',
-    spellcheck: 'false', autocomplete: 'off', oninput: () => preview()});
-  const matches = el('p', {class: 'hint', 'aria-live': 'polite'});
-  const others = old ? removeRegex(state.report.exclude, old.key, old.regex) : state.report.exclude;
-  const add = patterns => addRegex(patterns, attribute.value.trim() || 'match', expression.value);
-  let generation = 0;
-  let timer;
-  function preview() {
-    const request = ++generation;
-    clearTimeout(timer);
-    matches.textContent = '';
-    if (expression.value) timer = setTimeout(async () => {
-      const text = await post('/api/match', {patterns: add({})}).then(
-        result => describeMatches(result) + describeLoss(result), error => error.message);
-      if (request === generation) matches.textContent = text;
-    }, 150);
-  }
-  const save = (message, patterns) => {
-    closePopover();
-    edit(message, saveExclusions(patterns)).catch(() => {});
-  };
-  openPopover(anchor, el('form', {class: 'rules', onsubmit: event => {
+function confirmRule(key, regex, old) {
+  const matches = el('p', {class: 'hint', 'aria-live': 'polite'}, 'Checking what this matches…');
+  const submit = el('button', {class: 'primary'}, 'Save rule');
+  const content = el('form', {onsubmit: event => {
     event.preventDefault();
-    save('Saved what is never counted', add(others));
-  }}, el('strong', null, 'Never count'), el('div', {class: 'pattern-form'}, attribute, expression), matches,
-  el('div', {class: 'editor-actions'}, old && el('button', {type: 'button', class: 'danger', onclick: () => save('Removed the rule', others)}, 'Remove'),
-    el('span', {class: 'spacer'}), el('button', {type: 'button', onclick: closePopover}, 'Cancel'), el('button', {class: 'primary'}, 'Save'))),
-  {label: 'Never count'});
-  preview();
-  expression.focus();
+    const base = state.report.exclude;
+    const others = old ? removeRegex(base, old.key, old.regex) : base;
+    dialog.close();
+    edit('Saved what is never counted', saveExclusions(addRegex(others, key, regex))).catch(() => {});
+  }}, el('header', {class: 'dialog-header'}, el('h2', null, 'Never count')),
+  el('div', {class: 'dialog-body'}, el('div', {class: 'exclusion-pattern'}, el('small', {class: 'muted'}, patternName(key)), regexText(regex)), matches),
+  el('footer', {class: 'dialog-footer'}, el('span', {class: 'spacer'}),
+    el('button', {type: 'button', onclick: () => dialog.close()}, 'Cancel'), submit));
+  const dialog = showDialog({label: 'Never count', className: 'sheet exclusion-confirm', content});
+  post('/api/match', {patterns: addRegex({}, key, regex)}).then(result => {
+    if (dialog.open) matches.textContent = describeMatches(result) + describeLoss(result);
+  }, error => {
+    if (dialog.open) matches.textContent = error.message;
+  });
 }
 
 /** All rules, each of which can be edited. */
 export function exclusionList() {
-  return el('section', {class: 'card padded'}, el('div', {class: 'chips'},
-    listPatterns(state.report.exclude).map(rule => el('button', {type: 'button', class: 'label', 'data-focus': `exclude-${rule.key}-${rule.regex}`, 'aria-haspopup': 'dialog',
-      onclick: event => ruleForm(event.currentTarget, {...rule, old: rule})}, el('span', {class: 'muted'}, patternName(rule.key)), el('code', null, rule.regex))),
-    el('button', {type: 'button', class: 'label empty-label', 'data-focus': 'exclude-value', 'aria-haspopup': 'listbox', onclick: event => {
-      const anchor = event.currentTarget;
-      pickAttribute(anchor, {placeholder: 'Never count by…', onpick: (field, value) => ruleForm(anchor, listPatterns(addValue({}, field, value))[0]),
-        onregex: (field, regex) => ruleForm(anchor, {key: patternKey(field), regex})});
-    }}, '+ Recorded value'),
-    el('button', {type: 'button', class: 'label empty-label', 'data-focus': 'exclude-pattern', 'aria-haspopup': 'dialog', onclick: event => ruleForm(event.currentTarget, {})}, '+ Pattern')));
+  const rules = listPatterns(state.report.exclude);
+  const add = el('button', {type: 'button', class: 'add', 'data-focus': 'exclude-pattern', 'aria-haspopup': 'dialog', onclick: async () => {
+    add.disabled = true;
+    const {suggestions} = await api('/api/suggestions').catch(() => ({suggestions: []}));
+    add.disabled = false;
+    if (add.isConnected) pickRule(add, {suggestions, onpick: (key, regex) => confirmRule(key, regex)});
+  }}, '＋ Rule');
+  return el('section', {class: 'card padded exclusion-list'}, heading('Rules', rules.length, add),
+    rules.length ? el('ul', {class: 'exclusion-rows'}, rules.map(rule => el('li', {class: 'row'},
+      el('button', {type: 'button', class: 'exclusion-pattern', 'data-focus': `exclude-${rule.key}-${rule.regex}`, 'aria-haspopup': 'dialog',
+        onclick: event => pickRule(event.currentTarget, {...rule, onpick: (key, regex) => confirmRule(key, regex, rule)})},
+      el('small', {class: 'muted'}, patternName(rule.key)), regexText(rule.regex)),
+      el('button', {type: 'button', class: 'quiet danger', 'aria-label': `Remove ${patternName(rule.key)} ${rule.regex}`,
+        onclick: () => edit('Removed the rule', saveExclusions(removeRegex(state.report.exclude, rule.key, rule.regex))).catch(() => {})}, '×'))))
+      : el('p', {class: 'muted'}, 'No rules yet.'));
 }

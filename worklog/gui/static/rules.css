@@ -13,3 +13,11 @@
 .rule-options button > small:last-child { white-space: nowrap; }
 .rule-options .rule-attribute::after { content: '›'; margin-left: auto; color: var(--muted); }
 .rule-options .rule-hint { margin: .4rem .65rem; }
+
+.exclusion-list .exclusion-rows { margin: 0; padding: 0 .65rem; border: 1px solid var(--line); border-radius: 10px; background: var(--well); }
+.exclusion-rows li + li { border-top: 1px solid var(--line); }
+.exclusion-rows .exclusion-pattern { flex: 1; border-color: transparent; background: transparent; text-align: left; }
+.exclusion-rows .exclusion-pattern:hover { color: var(--mint); }
+.exclusion-pattern { display: grid; gap: .15rem; min-width: 0; padding-block: .4rem; }
+.exclusion-confirm .exclusion-pattern { padding: .6rem .75rem; border-radius: 8px; background: var(--well); }
+.exclusion-confirm .hint { margin-top: .65rem; }
