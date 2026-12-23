@@ -841,7 +841,11 @@ export function sessionDays() {
     const previousSelection = browser.selections.get(date);
     const selection = previousSelection ?? {selected: [], anchor: null};
     const selectedIds = retained.get(date) ?? new Set();
-    if (!selectedIds.size && items.length && (!previousSelection || selection.selected.length)) selectedIds.add(items[0].session.id);
+    if (!selectedIds.size && items.length && (!previousSelection || selection.selected.length)) {
+      selectedIds.add((items.find(slot => slot.pending) ?? items[0]).session.id);
+      // Stay there after a decision, rather than moving on to the next one.
+      browser.selections.set(date, selection);
+    }
     const [start, end] = dayBounds(date);
     const segments = [];
     let total = 0;
