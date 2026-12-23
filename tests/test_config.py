@@ -47,7 +47,7 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(self.file.read_bytes(), before)
 
     def test_source_settings_are_checked(self):
-        for name, options in (('fish', {'path': 5}), ('git', {'path': ''}), ('activitywatch', {'port': '5600'}),
+        for name, options in (('fish', {'path': 5}), ('git', {'path': ''}), ('git', {'path': '/', 'trailers': ['subject']}), ('activitywatch', {'port': '5600'}),
                               ('activitywatch', {'port': 0}), ('pi', {'port': 5600})):
             with self.subTest(name=name, options=options), self.assertRaises(ValueError):
                 check_source(name, options)

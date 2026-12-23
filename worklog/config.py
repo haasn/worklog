@@ -292,10 +292,10 @@ def configure(name: str, assignments: list[str]) -> None:
             value = value.strip()
         elif key in ('port', 'backfill_days'):
             value = int(value)
-        elif key == 'identities':
+        elif key in ('identities', 'trailers'):
             value = [part.strip() for part in value.split(',')]
             if not all(value):
-                raise ValueError('expected identities=EMAIL[,EMAIL...]')
+                raise ValueError(f'expected {key}=VALUE[,VALUE...]')
         elif key not in ('username', 'interval', *SHOWN_TITLES):
             raise ValueError(f'unsupported setting for {name}; use worklog auth for API tokens')
         changes[key] = value

@@ -4,8 +4,8 @@ import os
 import re
 import subprocess
 from collections import Counter
-from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Container, Iterable, Iterator
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
 from io import BytesIO
@@ -102,7 +102,9 @@ def branches(messages: list[bytes], branch: bytes | None, rebasing: bool) -> lis
 # These create a commit, rather than move to one.
 COMMITS = {'git.commit', 'git.amend', 'git.cherry-pick', 'git.revert', 'git.am', 'git.merge', 'git.rebase.step'}
 COMPONENT = re.compile(r'(?:(?:fixup|squash|amend)! )*([^:]{1,60}): ')
-TRAILERS = {'sponsored-by', 'fixes', 'closes', 'see-also'}
+TRAILERS = ('fixes', 'closes', 'see-also')
+# Other details, which would have the same name.
+RESERVED = {'subject', 'component', 'files', 'worktree'}
 MAX_FILES = 64
 FORMAT = '%x01%H%x02%s%x02%(trailers:only,unfold)'
 
@@ -119,7 +121,7 @@ def run_git(git: Path, *args: str, stdin: Iterable[str]) -> str:
     return result.stdout.decode('utf-8', 'replace')
 
 
-def describe(git: Path, commits: Iterable[str]) -> dict[str, dict[str, object]]:
+def describe(git: Path, commits: Iterable[str], wanted: Container[str]) -> dict[str, dict[str, object]]:
     """Read the subject, trailers and changed files of commits which still exist."""
     checked = run_git(git, 'cat-file', '--batch-check', stdin=dict.fromkeys(commits))
     present = [line.split()[0] for line in checked.splitlines() if line.split()[1] == 'commit']
@@ -137,7 +139,7 @@ def describe(git: Path, commits: Iterable[str]) -> dict[str, dict[str, object]]:
             details['component'] = [part.strip() for part in match[1].split(',') if part.strip()]
         for line in trailers.splitlines():
             key, _, value = line.partition(':')
-            if key.lower() in TRAILERS and value.strip():
+            if key.lower() in wanted and value.strip():
                 details.setdefault(key.lower(), []).append(value.strip())
         if names := [name for name in files.removeprefix('\n').split('\0') if name]:
             details['files'] = names[:MAX_FILES]
@@ -206,6 +208,7 @@ class Git(FileSource):
     revision = 3
     # Reflog identities to keep, as `Name <email>` or a bare email; None keeps all.
     identities: list[str] | None = None
+    trailers: list[str] = field(default_factory=lambda: list(TRAILERS))
 
     def __post_init__(self):
         super().__post_init__()
@@ -215,18 +218,23 @@ class Git(FileSource):
                 not isinstance(self.identities, list)
                 or not all(isinstance(i, str) and i.strip() for i in self.identities)):
             raise ValueError('git identities must be a list of names or emails')
+        if (not isinstance(self.trailers, list)
+                or not all(isinstance(i, str) and re.fullmatch(r'[A-Za-z0-9-]+', i) for i in self.trailers)
+                or RESERVED & {i.lower() for i in self.trailers}):
+            raise ValueError('git trailers must be a list of names, such as see-also')
 
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
         root = Path(self.path).expanduser()
         positions = dict(cursor or {})
         identities = None if self.identities is None else frozenset(self.identities)
+        trailers = {name.lower() for name in self.trailers}
         events = []
         pending = False
         for project, path in reflogs(root):
             key = sha256(os.fsencode(path)).hexdigest()
             found = list(changes(path, machine, project, key, positions.get(key), identities))
             commits = [commit for _, _, commit in found if commit is not None]
-            details = describe(path.parent.parent, commits) if commits else {}
+            details = describe(path.parent.parent, commits, trailers) if commits else {}
             for event, position, commit in found:
                 if commit in details:
                     event['data'] = event.get('data', {}) | details[commit]
