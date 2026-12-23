@@ -49,7 +49,7 @@ python3 -m worklog status
 python3 -m worklog events --date 2026-03-01 --source claude --json
 ```
 
-`worklog config SOURCE` shows the settings saved in `[source.SOURCE]` in `~/.config/worklog/config.toml`. Add `KEY=VALUE` arguments to edit them. Successful edits print nothing. New profiles start with `enabled = false` unless specified. Editing an existing profile keeps its selection. For compatibility, a section without `enabled` counts as automatic. Relative paths are saved as absolute paths.
+`worklog config SOURCE` shows the settings saved in `[source.SOURCE]` in `~/.config/worklog/config.toml`. Add `KEY=VALUE` arguments to edit them. New profiles start with `enabled = false` unless specified. Editing an existing profile keeps its selection. A section without `enabled` counts as automatic. Relative paths are saved as absolute paths.
 
 `worklog disable pi` and `worklog enable pi` only set `enabled = false` or `true` on an existing profile. They never add or remove a profile, poll a source, or reset its checkpoint. Manual and automatic imports share the same checkpoint.
 
@@ -57,7 +57,7 @@ To poll an API less often, run `worklog config github interval=12h`. This sets `
 
 Importer and journal commands support `--json` for JSON Lines on stdout. Errors go to stderr. Import exits nonzero if any importer failed, after trying the others. Run it manually or from a scheduler. A missed run delays collection only while the upstream history is retained.
 
-After an update which records more, the next import of a source replays its retained history once to add the new details to old entries. **Update all machines sharing a journal and config together**: older versions reject both. Use `worklog import fish --rescan --dry-run` to preview replaying a named source from the start of its retained history. Omit `--dry-run` to import. A rescan ignores the saved checkpoint for that run without deleting old observations. Unchanged event IDs are deduplicated; if IDs changed, both versions can remain (for example, Fish commands newly labeled `zed`).
+After an update which records more, the next import of a source replays its retained history once to add the new details to old entries. **Update all machines sharing a journal and config together**: older versions reject both. Use `worklog import fish --rescan --dry-run` to preview replaying a named source from the start of its retained history. Omit `--dry-run` to import. A rescan ignores the saved checkpoint for that run without deleting old observations. Unchanged event IDs are deduplicated; if IDs changed, both versions can remain.
 
 ## Filtering events
 
