@@ -13,7 +13,7 @@ from .patterns import validate_patterns
 
 _FIELDS = {
     'tasks': {'name', 'color', 'archived', 'projects', 'patterns'},
-    'sessions': {'start', 'end', 'cover_start', 'cover_end', 'task_id', 'tasks', 'excluded'},
+    'sessions': {'start', 'end', 'cover_start', 'cover_end', 'task_id', 'tasks', 'excluded', 'merged_from'},
     'entries': {'ref', 'project_id'},
 }
 _METADATA = {'v', 'id', 'revision', 'deleted'}
@@ -76,6 +76,30 @@ def _validate_session(record: dict) -> None:
         raise ValueError('expected a task ID or null for each project')
     if type(record.setdefault('excluded', False)) is not bool:
         raise ValueError('excluded must be boolean')
+    if 'merged_from' in record:
+        sources = record['merged_from']
+        if not isinstance(sources, list) or len(sources) < 2:
+            raise ValueError('expected at least two merge sources')
+        sources = [_merge_source(source) for source in sources]
+        if (sources[0]['start'] != record['start'] or sources[-1]['end'] != record['end']
+                or any(left['end'] > right['start'] for left, right in zip(sources, sources[1:]))):
+            raise ValueError('merge sources must be ordered within the session')
+        record['merged_from'] = sources
+
+
+def _merge_source(source: object) -> dict:
+    if not isinstance(source, dict):
+        raise ValueError('expected a session merge source')
+    if source.keys() == {'start', 'end'}:
+        result = {key: _timestamp(value) for key, value in source.items()}
+        if result['start'] <= result['end']:
+            return result
+    elif ('excluded' in source and source.keys() <= _FIELDS['sessions'] | {'id'}
+          and ('id' not in source or _id(source['id']))):
+        result = dict(source)
+        _validate_session(result)
+        return result
+    raise ValueError('invalid session merge source')
 
 
 def _validate_entry(record: dict) -> None:

@@ -6,7 +6,7 @@ import {exclusionList} from './exclude.js';
 import {fieldName, pickAttribute, pickValue} from './fields.js';
 import {ambiguityButton, branchReview, editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
-import {closePopover, dot, openPicker, popoverOpen} from './picker.js';
+import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {isShort, pickTask, preferProject, sessionDays, sessionRows} from './sessions.js';
 import {sourceList} from './sources.js';
 import {currentToast, dismiss, edit, link, load, navigate, onChange, page, project, query, refresh, state, task} from './state.js';
@@ -34,7 +34,7 @@ function pending() {
   const ambiguous = sessions.filter(item => item.ambiguous.length).sort((a, b) => b.rounded_seconds - a.rounded_seconds);
   const unassigned = longestFirst(sessions.flatMap(item => item.parts.filter(part => part.rounded_seconds && !part.task_id && !part.candidates.length && !part.labelled)
     .map(part => ({item, part}))));
-  return {sessions, conflicts, ambiguous, unassigned, count: sessions.filter(item => item.needs_review).length};
+  return {conflicts, ambiguous, unassigned, count: sessions.filter(item => item.needs_review).length};
 }
 
 function filterBar() {
@@ -56,7 +56,7 @@ function filterBar() {
     owner && (owner === 'excluded' ? chip('project', 'Excluded', 'Excluded') : named('project', owner, 'Outside your projects')), label && named('task', label, 'No task'),
     [...params].filter(([key]) => !reserved.includes(key)).map(([key, value]) =>
       chip(key, [el('span', {class: 'muted'}, fieldName(key)), ` ${value}`], `${fieldName(key)} ${value}`)),
-    el('button', {type: 'button', class: 'label empty-label', 'data-focus': 'filter', 'aria-haspopup': 'listbox', onclick: event => {
+    el('button', {type: 'button', class: 'add', 'data-focus': 'filter', 'aria-haspopup': 'listbox', onclick: event => {
       const anchor = event.currentTarget;
       const projects = project(owner)?.id ?? '';
       const onpick = (field, value) => navigate({[field]: value});
@@ -82,8 +82,8 @@ function totals() {
     node.className = 'stat';
     return node;
   };
-  return el('div', {class: 'stats'},
-    el('div', {class: 'stat', title: 'Work on several projects or tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
+  return el('section', {class: 'stats', 'aria-label': 'Work totals'},
+    el('div', {class: 'stat', title: 'Work on several projects or tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total time', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
     !outside && sums.unclaimed_seconds > 0 && tileLink({project: 'none', task: null}, 'report', tile('Outside your projects', hours(sums.unclaimed_seconds), 'Not in the total')),
     count > 0 && tileLink({}, 'review', tile('To review', count, count === 1 ? 'session' : 'sessions')),
     sums.excluded_seconds > 0 && tileLink({project: 'excluded', task: null}, 'report', tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
@@ -92,7 +92,8 @@ function totals() {
 function breakdown() {
   const {summary} = state.report;
   const groups = summary.group_by;
-  const choose = (position, optional) => el('button', {type: 'button', 'data-focus': `group-${position}`, 'aria-haspopup': 'listbox', class: 'quiet group', onclick: event => {
+  const choose = position => el('button', {type: 'button', 'data-focus': `group-${position}`, 'aria-haspopup': 'listbox', class: 'report-select',
+    'aria-label': `${position ? 'Then by' : 'Group by'}${groups[position] ? `: ${groupings[groups[position]]}` : '…'}`, onclick: event => {
     const set = name => {
       const next = [...groups];
       if (name) next[position] = name;
@@ -102,8 +103,8 @@ function breakdown() {
     openPicker(event.currentTarget, {label: 'Group by', placeholder: 'Group by…', items: [
       ...Object.entries(groupings).filter(([key]) => key === groups[position] || !groups.includes(key))
         .map(([key, label]) => ({label, checked: key === groups[position], pick: () => set(key)})),
-      ...(optional && groups[position] ? [{label: 'Nothing else', heading: ' ', pick: () => set(null)}] : [])]});
-  }}, groupings[groups[position]] ?? 'then by…', ' ▾');
+      ...(position > 0 && groups[position] ? [{label: 'Nothing else', pick: () => set(null)}] : [])]});
+  }}, groupings[groups[position]] ?? 'Then by…');
   const cell = (row, key) => {
     const value = row.group[key];
     const record = {project, task}[key]?.(row[`${key}_id`]);
@@ -116,137 +117,216 @@ function breakdown() {
   };
   const calendar = groups.some(key => ['day', 'month', 'year'].includes(key));
   const rows = calendar ? summary.rows : [...summary.rows].sort((a, b) => b.rounded_seconds - a.rounded_seconds);
-  const longest = Math.max(...rows.map(row => row.rounded_seconds), 1);
+  const longest = rows.reduce((max, row) => Math.max(max, row.rounded_seconds), 1);
+  const colorBy = groups.findLast(key => key === 'project' || key === 'task');
   const bar = row => {
-    const node = el('span', {class: 'bar', 'aria-hidden': 'true'});
+    if (!row.rounded_seconds) return null;
+    const node = el('span', {class: 'bar'});
     node.style.width = `${100 * row.rounded_seconds / longest}%`;
-    const color = {project, task}[groups.findLast(key => key === 'project' || key === 'task')]?.(row[`${groups.findLast(key => key === 'project' || key === 'task')}_id`])?.color;
+    const color = {project, task}[colorBy]?.(row[`${colorBy}_id`])?.color;
     node.style.background = color ? shade(color) : 'var(--primary)';
     return node;
   };
-  return el('section', {class: 'card breakdown'}, el('table', null,
-    el('thead', null, el('tr', null, groups.map((_, position) => el('th', {scope: 'col'}, choose(position, position > 0), position === groups.length - 1 && groups.length < 2 && choose(1, true))),
-      el('th', {class: 'bar-cell'}, el('span', {class: 'visually-hidden'}, 'Share')), el('th', {scope: 'col', class: 'number'}, 'Rounded'), el('th', {scope: 'col', class: 'number'}, 'Actual'),
-      el('th', {scope: 'col', class: 'number'}, 'Sessions'))),
-    el('tbody', null, rows.map(row => el('tr', null, groups.map(key => el('td', null, cell(row, key))),
-      el('td', {class: 'bar-cell'}, bar(row)), el('td', {class: 'number'}, el('strong', null, hours(row.rounded_seconds))),
-      el('td', {class: 'number muted'}, hours(row.actual_seconds)), el('td', {class: 'number muted'}, row.session_count))))));
+  return el('section', {class: 'card breakdown', 'aria-labelledby': 'breakdown-title'},
+    el('header', {class: 'breakdown-header'}, el('h2', {id: 'breakdown-title'}, 'Time breakdown'),
+      el('div', {class: 'actions', role: 'group', 'aria-label': 'Group by'}, el('span', {class: 'muted'}, 'Group by'),
+        Array.from({length: Math.max(groups.length, 2)}, (_, position) => choose(position)))),
+    el('div', {class: 'breakdown-scroll'}, el('table', null,
+      el('thead', null, el('tr', null, groups.map(key => el('th', {scope: 'col'}, groupings[key])),
+        el('th', {class: 'bar-cell', 'aria-hidden': 'true'}), el('th', {scope: 'col', class: 'number'}, 'Rounded'), el('th', {scope: 'col', class: 'number'}, 'Actual'),
+        el('th', {scope: 'col', class: 'number'}, 'Sessions'))),
+      el('tbody', null, rows.map(row => el('tr', null, groups.map(key => el('td', null, cell(row, key))),
+        el('td', {class: 'bar-cell', 'aria-hidden': 'true'}, bar(row)), el('td', {class: 'number'}, el('strong', null, hours(row.rounded_seconds))),
+        el('td', {class: 'number muted'}, hours(row.actual_seconds)), el('td', {class: 'number muted'}, row.session_count)))))));
 }
 
-/** Edit the project and task on screen. */
-function editButtons() {
-  return Object.entries({project, task}).map(([key, find]) => {
-    const row = query().has(key) && find(query().get(key));
-    return row && el('button', {type: 'button', 'data-focus': `edit-${key}`, title: `Edit ${row.name}`, onclick: () => editLabel(`${key}s`, row)}, `${groupings[key]} settings`);
+/** The project and task on screen, which a report is named after. */
+function reportSubjects() {
+  const none = {project: 'Outside your projects', task: 'No task'};
+  return Object.entries({project, task}).filter(([key]) => query().get(key)).map(([key, find]) => {
+    const value = query().get(key);
+    const row = find(value);
+    const name = row?.name ?? (value === 'none' ? none[key] : key === 'project' && value === 'excluded' ? 'Excluded' : value);
+    return {key, row, name};
   });
+}
+
+/** Click a project or task in the title to edit it. */
+function reportTitle() {
+  const subjects = reportSubjects();
+  if (!subjects.length) return pages.report;
+  return subjects.map(({key, row, name}, index) => [index > 0 && el('span', {class: 'muted'}, ' · '),
+    row ? el('button', {type: 'button', class: 'title-edit', 'data-focus': `edit-${key}`, 'aria-haspopup': 'dialog', title: `Edit ${key}`,
+      onclick: () => editLabel(`${key}s`, row)}, dot(row.color), name) : name]);
 }
 
 function reportPage() {
   const {projects, summary, sessions} = state.report;
-  if (!projects.length) return [toolbar(), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
+  if (!projects.length) return [toolbar(reportTitle()), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
   const outside = query().get('project') === 'none';
   const visible = outside || sessions.some(item => item.status !== 'unclaimed');
-  return [toolbar(el('button', {type: 'button', class: 'quiet', onclick: () => downloadSummary(summary)}, 'Download JSON'), editButtons()), totals(),
+  return [toolbar(reportTitle(), el('button', {type: 'button', class: 'quiet', onclick: () => downloadSummary(summary)}, 'Download JSON')), totals(),
     outside && suggestionPanel(), visible && chart(), visible && summary.rows.length > 0 && breakdown(),
     visible ? sessionDays() : el('p', {class: 'card empty'}, 'Nothing here. Try another period or remove a filter.')];
 }
 
-const toolbar = (...extra) => el('div', {class: 'toolbar'}, periodBar(), filterBar(), extra.length > 0 && el('div', {class: 'actions'}, extra));
+const toolbar = (title, ...actions) => el('header', {class: 'report-toolbar'},
+  el('div', {class: 'report-toolbar-heading'}, el('h1', null, title), periodBar()),
+  el('div', {class: 'report-toolbar-filters'}, filterBar(), actions.length > 0 && el('div', {class: 'actions'}, actions)));
 
 function reviewPage() {
-  const {sessions: siblings, conflicts, ambiguous, unassigned, count} = pending();
+  const {conflicts, ambiguous, unassigned, count} = pending();
   const pairs = Map.groupBy(ambiguous.flatMap(item => item.ambiguous.map(ids => ({key: ids.join(), ids, item}))), ({key}) => key);
   const owners = [...Map.groupBy(unassigned, ({part}) => part.project_id)].sort(([, a], [, b]) => total(b) - total(a));
-  const group = (key, title, sessions, action, {owner, seconds = sessions.reduce((sum, item) => sum + item.rounded_seconds, 0)} = {}) => el('details', {class: 'card group', open: openGroups.has(key),
-    ontoggle: event => { if (event.target.open) openGroups.add(key); else openGroups.delete(key); }},
-  el('summary', null, title, el('span', {class: 'muted'}, `${countSessions(sessions.length)}, ${hours(seconds)}`),
-    el('span', {class: 'spacer'}), action), sessionRows(sessions, siblings, owner));
-  return [toolbar(),
+  const group = (key, title, sessions, action, {owner, seconds = sessions.reduce((sum, item) => sum + item.rounded_seconds, 0)} = {}) => {
+    const expanded = openGroups.has(key);
+    // Rendering rows can fetch details for sessions that were open elsewhere.
+    const rows = () => sessionRows(sessions, owner, key);
+    const body = el('div', {class: 'review-group-body'}, expanded && rows());
+    return el('details', {class: 'card review-group', open: expanded, ontoggle: event => {
+      if (!event.currentTarget.isConnected) return;
+      if (event.currentTarget.open) {
+        openGroups.add(key);
+        if (!body.hasChildNodes()) body.append(rows());
+      } else {
+        openGroups.delete(key);
+        body.replaceChildren();
+      }
+    }}, el('summary', {'data-focus': `review-${key}`},
+      el('span', {class: 'review-group-name'}, title, el('small', null, `${countSessions(sessions.length)} · ${hours(seconds)}`)), action), body);
+  };
+  const prefer = (key, ids) => el('button', {type: 'button', class: 'report-select', 'data-focus': `prefer-${key}`, 'aria-haspopup': 'listbox', onclick: event => {
+    event.preventDefault();
+    openPicker(event.currentTarget, {label: 'Always count as', placeholder: 'Choose a project…', items: ids.map(project).filter(Boolean)
+      .map(row => ({label: row.name, color: row.color, heading: 'Whenever both match', pick: () => preferProject(row.id, ids)}))});
+  }}, 'Always count as…');
+  const section = (title, hint, ...content) => el('section', {class: 'review-section'}, sectionIntro(title, hint), content);
+  return [toolbar('Review'),
     !count && !unassigned.length && el('p', {class: 'card empty'}, 'Nothing to review in this period.'),
+    conflicts.length > 0 && section('Which task?', 'Choose a task where more than one matches.', el('div', {class: 'card'}, sessionRows(conflicts, undefined, 'task-conflicts'))),
+    pairs.size > 0 && section('Which project?', 'Review shared matches or set which project always wins.', [...pairs].map(([key, rows]) => {
+      const {ids} = rows[0];
+      return group(key, ids.map(id => project(id)?.name ?? id).join(' or '), rows.map(({item}) => item), prefer(key, ids));
+    })),
+    unassigned.length > 0 && section('No task yet', 'Label sessions individually or together by project.', owners.map(([id, rows]) => {
+      const sessions = rows.map(({item}) => item);
+      return group(`task-${id}`, el('span', {class: 'project-name'}, dot(project(id)?.color), project(id)?.name ?? 'Several projects'), sessions,
+        el('button', {type: 'button', class: 'add', 'data-focus': `label-${id}`, 'aria-haspopup': 'listbox', onclick: event => {
+          event.preventDefault();
+          pickTask(event.currentTarget, {sessions, owner: id});
+        }}, 'Label all…'), {owner: id, seconds: total(rows)});
+    })),
     branchReview(unassigned),
-    conflicts.length > 0 && el('section', null, el('h2', null, 'Which task?'), el('div', {class: 'card'}, sessionRows(conflicts, siblings))),
-    pairs.size > 0 && el('section', null, el('h2', null, 'Which project?'), [...pairs].map(([key, rows]) =>
-      group(key, el('span', null, rows[0].ids.map(id => project(id)?.name).join(' or ')), rows.map(({item}) => item),
-        el('span', {class: 'choices'}, rows[0].ids.map(project).filter(Boolean).map(row => el('button', {type: 'button', title: `${row.name} wins whenever both match`,
-          onclick: event => { event.preventDefault(); preferProject(row.id, rows[0].ids); }}, dot(row.color), `Always ${row.name}`)))))),
-    unassigned.length > 0 && el('section', null, el('h2', null, 'No task yet'), owners.map(([id, rows]) =>
-      group(`task-${id}`, el('span', {class: 'project-name'}, dot(project(id)?.color), project(id)?.name ?? 'Several projects'), rows.map(({item}) => item),
-        el('button', {type: 'button', 'data-focus': `label-${id}`, onclick: event => { event.preventDefault(); pickTask(event.currentTarget, {sessions: rows.map(({item}) => item), owner: id}); }}, 'Label all…'),
-        {owner: id, seconds: total(rows)}))),
   ];
 }
+
+const sectionIntro = (title, hint) => el('header', {class: 'report-section-intro'}, el('h2', null, title), el('p', {class: 'muted'}, hint));
 
 function settingsPage() {
   const {policy, config} = state.report;
   const minutes = {'0m': 'Off', '5m': '5 minutes', '10m': '10 minutes', '15m': '15 minutes', '20m': '20 minutes', '30m': '30 minutes', '45m': '45 minutes', '60m': '1 hour'};
   const row = (key, title, hint, values, name = value => value) => el('div', {class: 'setting'},
-    el('div', null, el('strong', null, title), el('p', {class: 'hint'}, hint)),
-    el('button', {type: 'button', 'data-focus': key, 'aria-label': `${title}: ${name(policy[key])}`, 'aria-haspopup': 'listbox', onclick: event => openPicker(event.currentTarget, {
+    el('div', null, el('strong', null, title), el('p', {class: 'muted'}, hint)),
+    el('button', {type: 'button', class: 'report-select', 'data-focus': key, 'aria-label': `${title}: ${name(policy[key])}`, 'aria-haspopup': 'listbox', onclick: event => openPicker(event.currentTarget, {
       label: title, placeholder: `${title}…`,
       items: [...new Set([...values, policy[key]])].map(value => ({label: name(value), checked: value === policy[key],
         pick: () => edit(`${title}: ${name(value)}`, ['config', {changes: [{table: ['report'], value: {...config.report, [key]: value}, expected: config.report}]}]).catch(() => {})})),
-    })}, name(policy[key]), ' ▾'));
+    })}, name(policy[key])));
   const label = value => minutes[value] ?? value;
-  return [el('header', {class: 'page-header'}, el('h1', null, 'Settings')), el('section', {class: 'card'},
-    row('timezone', 'Timezone', 'Used for all times, and for where a day begins.', ['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])]),
-    row('rounding', 'Round to', 'Each project and task in a session is rounded to the nearest multiple.', ['0m', '5m', '10m', '15m', '30m', '60m'], label),
-    row('block', 'Count parallel work in blocks of', 'Everything matching within a block gets all of it. Longer blocks count more time for work done in parallel.', ['5m', '10m', '15m', '30m'], label),
-    row('lead_in', 'Start a session early by', 'Work begins before it leaves a trace, such as a commit or a page visit. Never overlaps other sessions or idle time.', ['0m', '5m', '10m', '15m', '20m', '30m'], label),
-    row('inactivity_grace', 'End a session after', 'A longer gap without activity starts a new session.', ['5m', '10m', '15m', '20m', '30m', '45m', '60m'], label)),
-  el('h2', null, 'Never count'), el('p', {class: 'hint'}, 'Activity matching any of these is not work, and left out of all totals.'), exclusionList(),
-  el('h2', null, 'Sources'), el('p', {class: 'hint'}, 'What the scheduled import records on every machine using this config. Changes apply from the next import.'), sourceList()];
+  const section = (title, hint, content) => el('section', {class: 'settings-section'}, sectionIntro(title, hint), content);
+  return [el('header', {class: 'page-header'}, el('h1', null, 'Settings')),
+    section('Time and sessions', 'Choose how activity becomes time in a report.', el('div', {class: 'card'},
+      row('timezone', 'Timezone', 'Used for all times, and for where a day begins.', ['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])]),
+      row('rounding', 'Round to', 'Each project and task in a session is rounded to the nearest multiple.', ['0m', '5m', '10m', '15m', '30m', '60m'], label),
+      row('block', 'Count parallel work in blocks of', 'Everything matching within a block gets all of it. Longer blocks count more time for work done in parallel.', ['5m', '10m', '15m', '30m'], label),
+      row('lead_in', 'Start a session early by', 'Work begins before it leaves a trace, such as a commit or a page visit. Never overlaps other sessions or idle time.', ['0m', '5m', '10m', '15m', '20m', '30m'], label),
+      row('inactivity_grace', 'End a session after', 'A longer gap without activity starts a new session.', ['5m', '10m', '15m', '20m', '30m', '45m', '60m'], label))),
+    section('Never count', 'Activity matching any of these is left out of all totals.', exclusionList()),
+    section('Sources', 'What the scheduled import records on every machine using this config. Changes apply from the next import.', sourceList())];
 }
 
 const render = {report: reportPage, review: reviewPage, projects: () => labelPage('projects'), tasks: () => labelPage('tasks'), settings: settingsPage};
 
-/** Every entry replaces all filters. With several, only the report itself is current. */
+/** Navigation replaces the filters, but keeps period and grouping. */
+function navLink(key, active, changes, target, ...content) {
+  const node = link({...unfiltered(), ...changes}, target, content);
+  node.className = 'nav-item';
+  node.dataset.focus = `page-${key}`;
+  if (active) node.setAttribute('aria-current', 'page');
+  return node;
+}
+
+function selectedShortcut(key, find) {
+  const value = page() === 'report' && filters().length === 1 && query().get(key);
+  return value && state.report ? find(value)?.id ?? value : value;
+}
+
 function navigation(current) {
-  const selected = (key, find) => {
-    const value = current === 'report' && filters().length === 1 && query().get(key);
-    return value && state.report ? find(value)?.id ?? value : value;
-  };
-  const chosen = selected('project', project);
-  const owner = chosen !== 'excluded' && chosen;  // Which has no entry of its own.
-  const label = selected('task', task);
-  const item = (key, active, changes, target, ...content) => {
-    const node = link({...unfiltered(), ...changes}, target, content);
-    node.className = 'nav-item';
-    node.dataset.focus = `page-${key}`;
-    if (active) node.setAttribute('aria-current', 'page');
+  const count = state.report?.review_count ?? 0;
+  const owner = selectedShortcut('project', project);
+  const scoped = (owner && owner !== 'excluded') || selectedShortcut('task', task);
+  const pageItem = (key, title = pages[key], ...extra) => navLink(key, key === current && !(key === 'report' && scoped), {}, key, title, extra);
+  const report = pageItem('report');
+  if (current === 'report' && scoped) report.classList.add('nav-scoped');
+  const manage = kind => {
+    const node = pageItem(kind, el('span', null, el('span', {class: 'nav-all'}, 'All '), pages[kind]));
+    node.classList.add('nav-manage');
     return node;
   };
-  const pageItem = (key, name = pages[key], ...extra) => item(key, key === current && !(key === 'report' && (owner || label)), {}, key, name, extra);
-  const count = state.report?.review_count ?? 0;
-  const times = state.report?.project_seconds ?? {};
-  const taskTimes = state.report?.task_seconds ?? {};
-  const content = (seconds, row, none) => [row && dot(row.color), el('span', {class: `nav-name${row ? '' : ' muted'}`}, row?.name ?? none),
-    seconds > 0 && el('span', {class: 'sum'}, hours(seconds))];
-  const projectItem = (id, row) => {
-    const node = item(id, id === owner, {project: id}, 'report', content(times[id], row, 'Outside'));
-    const button = row && ambiguityButton(row);
-    return button ? el('div', {class: 'nav-ambiguous'}, node, button) : node;
-  };
-  const taskItem = (id, row) => item(`task-${id}`, id === label, {task: id}, 'report', content(taskTimes[id], row, 'No task'));
-  const tasks = (state.report?.tasks ?? []).filter(row => row.id === label || !row.archived)
-    .sort(byName);
-  const rows = (state.report?.projects ?? []).filter(row => row.id === owner || !row.archived).sort(byName);
-  const add = (kind, name) => el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `nav-new-${kind}`, disabled: !state.report, onclick: () => editLabel(kind)}, name);
-  return [pageItem('report'), pageItem('review', 'Review', count > 0 && el('span', {class: 'count'}, count)),
-    el('div', {class: 'nav-group'}, el('h2', null, 'Projects'), rows.map(row => projectItem(row.id, row)),
-      rows.length > 0 && (times.none > 0 || owner === 'none') && projectItem('none')),
-    pageItem('projects', 'All projects'), add('projects', '+ New project'),
-    el('div', {class: 'nav-group'}, el('h2', null, 'Tasks'), tasks.map(row => taskItem(row.id, row)),
-      tasks.length > 0 && (taskTimes.none > 0 || label === 'none') && taskItem('none')),
-    pageItem('tasks', 'All tasks'), add('tasks', '+ New task'),
-    pageItem('settings')];
+  return [el('div', {class: 'nav-pages'}, report, pageItem('review', pages.review, count > 0 && el('span', {class: 'nav-count'}, count))),
+    el('div', {class: 'sidebar-shortcuts'}, shortcutGroups(manage)),
+    el('div', {class: 'nav-settings'}, pageItem('settings'))];
 }
+
+function shortcutGroups(manage) {
+  const section = (kind, key, none) => {
+    const active = selectedShortcut(key, {project, task}[key]);
+    const times = state.report?.[`${key}_seconds`] ?? {};
+    const rows = (state.report?.[kind] ?? []).filter(row => row.id === active || !row.archived).sort(byName);
+    const item = (id, row) => {
+      const node = navLink(`${key}-${id}`, id === active, {[key]: id}, 'report', row && dot(row.color),
+        el('span', {class: 'nav-name'}, row?.name ?? none), times[id] > 0 && el('span', {class: 'sum'}, hours(times[id])));
+      const warning = key === 'project' && row && ambiguityButton(row);
+      if (!warning) return node;
+      if (manage) warning.dataset.focus = `nav-${warning.dataset.focus}`;
+      return el('div', {class: 'nav-ambiguous'}, node, warning);
+    };
+    const add = el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `nav-new-${key}`,
+      'aria-haspopup': 'dialog', disabled: !state.report, onclick: () => editLabel(kind)}, `+ New ${key}`);
+    return el('section', {class: 'nav-group'}, el('h2', null, pages[kind]), rows.map(row => item(row.id, row)),
+      rows.length > 0 && (times.none > 0 || active === 'none') && item('none'), manage?.(kind), add);
+  };
+  return [section('projects', 'project', 'Outside your projects'), section('tasks', 'task', 'No task')];
+}
+
+function openShortcuts(event) {
+  const anchor = event.currentTarget;
+  if (anchor.getAttribute('aria-expanded') === 'true') return closePopover();
+  const content = el('div', {class: 'quick-links'}, shortcutGroups());
+  content.addEventListener('click', event => {
+    if (!event.target.closest('button, a') || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    closePopover();
+    anchor.focus({preventScroll: true});
+  }, true);
+  openPopover(anchor, content, {label: 'Jump to a project or task', onclose: () => anchor.setAttribute('aria-expanded', 'false')});
+  anchor.setAttribute('aria-expanded', 'true');
+  (content.querySelector('[aria-current]') ?? content.querySelector('.nav-item')).focus();
+}
+
+const quickNavigation = el('button', {type: 'button', class: 'report-select', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: openShortcuts}, 'Jump to…');
+byId('quick-navigation').append(quickNavigation);
 
 function show() {
   postponed = false;
   const name = Object.hasOwn(pages, page()) ? page() : 'report';
   const focus = document.activeElement?.closest?.('#content, #navigation') && document.activeElement.dataset.focus;
-  document.title = `${pages[name]} · Worklog`;
-  byId('navigation').replaceChildren(...navigation(name));
+  const subjects = name === 'report' && state.report ? reportSubjects().map(subject => subject.name) : [];
+  document.title = `${subjects.join(' · ') || pages[name]} · Worklog`;
+  const nav = byId('navigation');
+  const scroll = nav.querySelector('.sidebar-shortcuts')?.scrollTop ?? 0;
+  nav.replaceChildren(...navigation(name));
+  if (scroll) nav.querySelector('.sidebar-shortcuts').scrollTop = scroll;
+  quickNavigation.disabled = !state.report;
   byId('content').setAttribute('aria-busy', String(state.busy));
   byId('error').replaceChildren(...(state.error ? [el('p', null, state.error), el('button', {type: 'button', onclick: load}, 'Retry'),
     location.search && el('button', {type: 'button', onclick: () => { history.pushState(null, '', location.pathname + location.hash); load(); }}, 'Clear filters')].filter(Boolean) : []));
@@ -276,6 +356,6 @@ onChange(() => {
 window.addEventListener('popstate', () => { closePopover(); load(); });
 window.addEventListener('focus', () => {
   // Do not replace anything that is being edited.
-  if (!popoverOpen() && !document.querySelector('dialog[open], .session.open')) refresh();
+  if (!popoverOpen() && !document.querySelector('dialog[open]')) refresh();
 });
 load();

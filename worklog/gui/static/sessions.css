@@ -1,0 +1,139 @@
+.session-browser {
+  min-width: 0;
+  padding: 0;
+  overflow: clip;
+}
+.session-days { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; }
+.session-days .section-heading { margin: 0; }
+.session-days > .session-more { justify-self: start; }
+.session-browser-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.24fr); }
+.session-browser-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-inline: 1.4rem; }
+.session-list-scroll, .session-evidence-scroll { overflow: auto; scrollbar-width: thin; min-width: 0; }
+.session-list-scroll { flex: 1; user-select: none; }
+.session-evidence-scroll { border-left: 1px solid var(--border); }
+.session-review-browser .session-browser-layout { height: min(32rem, 55dvh); }
+.session-list-scroll > ul { padding-block: .45rem; }
+.session-browser-day { container: session-day / inline-size; }
+.session-browser-day .session-browser-list { container: session-list / inline-size; }
+.session-day-header { padding: .8rem 1.4rem; }
+.session-timeline { padding-top: 1rem; }
+.session-browser-day .session-browser-layout { border-top: 1px solid var(--border); }
+.session-browser-day :is(.session-browser-list, .session-evidence-scroll) { max-height: min(38rem, 72dvh); }
+/* Keep lazy evidence from moving the rest of the report as it loads. */
+.session-browser-day .session-evidence-scroll:has(.session-evidence-slot) { contain: size; min-height: min(22rem, 55dvh); }
+.session-rail { position: relative; height: 18px; border-radius: 4px; background: var(--bg-2); touch-action: none; cursor: crosshair; }
+.session-rail .session-segment { position: absolute; min-height: 0; min-width: 2px; height: 100%; padding: 0; border: 1px solid var(--bg); border-radius: 4px; }
+.session-rail .session-segment.excluded { background: repeating-linear-gradient(45deg, var(--stripe) 0 3px, var(--bg-2) 3px 6px); }
+.session-rail .session-segment[aria-pressed=true] { outline: 2px solid var(--text-2); outline-offset: 0; z-index: 1; }
+.session-axis { position: relative; justify-content: space-between; margin: .2rem 0 .4rem; }
+.session-tick { position: absolute; transform: translateX(-50%); }
+@container session-list (max-width: 20rem) {
+  .session-tick:nth-child(even) { display: none; }
+}
+.session-axis small { font-size: .7rem; }
+.session-browser-row { padding-block: 1px; }
+.session-browser .session-select {
+  display: grid;
+  grid-template-columns: 8.75rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .8rem;
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 8px;
+  padding: .6rem .8rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  touch-action: pan-y;
+}
+.session-browser .session-select:hover { background: var(--hover); }
+.session-browser .session-select[aria-pressed=true] { background: var(--bg-3); }
+.session-browser .session-select:focus-visible { outline-offset: -2px; }
+.session-select .session-clock { white-space: nowrap; font-size: .86rem; }
+.session-select small { display: block; font-size: .78rem; font-weight: 400; }
+.session-select .session-prompt-count { color: var(--primary); margin-top: .15rem; }
+.session-row-duration { text-align: right; white-space: nowrap; }
+.session-browser .session-actions { flex-wrap: wrap; gap: .25rem .5rem; padding: .65rem 0; border-top: 1px solid var(--border); background: var(--bg); }
+.session-actions :is(b, button, a) { font-size: .9rem; line-height: 21px; }
+.session-actions b small { font-weight: 400; line-height: 1; }
+.session-actions button, .session-actions a { min-height: 0; padding: 0 .3rem; border: 0; }
+.session-empty { padding-block: 1rem; }
+.session-days > .session-empty { padding-inline: .85rem; }
+.session-evidence-scroll > .session-empty { padding-inline: 1.4rem; }
+.session-evidence-slot:empty { min-height: 10rem; }
+.session-evidence-slot + .session-evidence-slot { border-top: 2px solid color-mix(in srgb, var(--border) 75%, var(--text-2)); }
+.session-evidence-header { position: sticky; top: 0; z-index: 2; background: var(--bg); }
+.session-evidence-header, .session-evidence-body { padding: .9rem 1.4rem; }
+.session-evidence-header { border-bottom: 1px solid var(--border); }
+.session-evidence-controls, .session-evidence-context { flex-wrap: wrap; }
+.session-evidence-header .session-evidence-context:empty { display: none; }
+.session-evidence-header .session-evidence-context { gap: .35rem; margin-top: .35rem; }
+.session-evidence-header .session-adjust { padding: .2rem .35rem; margin-inline-start: -.35rem; font-size: 1.05rem; font-weight: 650; white-space: normal; }
+.session-adjust span { margin-inline-start: .35rem; color: var(--primary); }
+.session-adjust small { font-weight: 500; }
+.session-evidence .session-more, .session-days .session-more { min-height: 0; padding: .35rem .2rem; }
+
+.session-transcript { padding: .8rem .95rem; margin-bottom: .9rem; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-2); }
+.session-transcript h3 { margin-bottom: .2rem; font-size: 1rem; color: var(--primary); }
+.session-transcript .count { margin-inline-start: .45rem; font-weight: 500; }
+.session-transcript .session-preview {
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+  gap: .7rem;
+  padding: .46rem 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  font-weight: 450;
+  line-height: 1.45;
+}
+.session-transcript .session-preview:hover { color: var(--primary); }
+.session-preview + .session-preview, .session-transcript-more { border-top: 1px solid var(--border); }
+.session-preview time { flex: none; min-width: 2.4rem; color: var(--text-2); font-size: .76rem; }
+.session-preview span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.session-preview::after { content: '›'; margin-inline-start: auto; color: var(--primary); }
+.session-transcript-more[open] .session-show-more, .session-transcript-more:not([open]) .session-show-fewer { display: none; }
+.session-evidence summary { padding-block: .55rem; cursor: pointer; font-weight: 550; }
+.session-activity-heading { justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.session-activity-heading h3 { color: var(--text); font-size: .95rem; }
+.session-activity { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: .6rem; padding: .48rem 0; overflow-wrap: anywhere; }
+.session-activity time { font-size: .8rem; color: var(--text-2); }
+.session-activity b { font-weight: 550; }
+.session-activity small { display: block; }
+.session-recorded { margin-top: .5rem; border-top: 1px solid var(--border); }
+.session-recorded .attributes { margin-block: .25rem .6rem; }
+.session-recorded-entry { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding: .45rem 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.session-recorded-entry button { flex-shrink: 0; max-width: 48%; }
+.session-reader.sheet { width: min(680px, calc(100vw - 2rem)); }
+.session-reader p { font-size: 1rem; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+.session-reader code { padding: .05em .2em; border-radius: 4px; background: var(--bg-2); color: var(--primary); }
+.session-reader small { display: block; margin-bottom: .45rem; overflow-wrap: anywhere; }
+
+@container session-day (max-width: 46rem) {
+  .session-browser-layout { grid-template-columns: minmax(0, 1fr); }
+  .session-evidence-scroll { border-left: 0; border-top: 1px solid var(--border); }
+  .session-browser-day .session-browser-list { max-height: min(26rem, 50dvh); }
+  .session-browser-day .session-evidence-scroll:has(.session-evidence-slot) { min-height: min(15rem, 45dvh); }
+}
+@container session-day (max-width: 34rem) {
+  .session-browser-day :is(.session-day-header, .session-browser-list, .session-evidence-header, .session-evidence-body) { padding-inline: .8rem; }
+  .session-browser-day .session-select { grid-template-columns: 6rem minmax(0, 1fr) auto; gap: .4rem; padding-inline: .45rem; }
+  .session-select .session-clock { white-space: normal; }
+  .session-transcript { padding: .65rem; }
+  .session-recorded .attributes { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 850px) {
+  .session-review-browser .session-browser-layout { display: block; height: auto; }
+  .session-review-browser .session-list-scroll { max-height: 45dvh; }
+  .session-review-browser .session-evidence-scroll { max-height: 65dvh; border-left: 0; border-top: 1px solid var(--border); }
+}
+@media (max-width: 560px) {
+  .session-review-browser :is(.session-browser-list, .session-evidence-header, .session-evidence-body) { padding-inline: .8rem; }
+  .session-review-browser .session-select { grid-template-columns: 6rem minmax(0, 1fr) auto; gap: .4rem; padding-inline: .45rem; }
+  .session-review-browser .session-clock { white-space: normal; }
+  .session-review-browser .session-transcript { padding: .65rem; }
+  .session-review-browser .session-recorded .attributes { grid-template-columns: minmax(0, 1fr); }
+}

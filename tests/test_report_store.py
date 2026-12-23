@@ -78,6 +78,19 @@ class ReportStoreTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'conflicting reporting file'):
             save_record(self.root, 'tasks', dict(task, name='Third'))
 
+    def test_merge_sources_must_be_ordered_and_cover_the_record_endpoints(self):
+        start, middle, end = ('2025-01-01T' + time + 'Z' for time in ('10:00', '11:00', '12:00'))
+        point = {'start': start, 'end': start}
+        edited = {'start': middle, 'end': end, 'excluded': False}
+        record = {'start': start, 'end': end, 'merged_from': [point, edited]}
+        saved = save_record(self.root, 'sessions', record)
+        self.assertNotIn('excluded', saved['merged_from'][0])
+        self.assertEqual(load_records(self.root)['sessions'], [saved])
+        for sources in ([edited, point], [point], [point, dict(edited, start=end)],
+                        [point, dict(edited, merged_from=[point, edited])]):
+            with self.subTest(sources=sources), self.assertRaises(ValueError):
+                validate_record('sessions', dict(record, merged_from=sources))
+
     def test_invalid_records_are_rejected_for_preview_and_save(self):
         session = {'start': '2025-01-01T10:00:00Z', 'end': '2025-01-01T11:00:00Z'}
         for kind, record in (

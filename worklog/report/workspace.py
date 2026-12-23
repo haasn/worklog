@@ -184,7 +184,10 @@ class Workspace:
             ledger = self._ledger()
             session = find_session(ledger, identity)
             detail = overview.detail(ledger, session)
-            return detail | {'revision': session_revision(ledger, session, detail)} if reviewed else detail
+            metadata = {'order': ledger.sessions.index(session)}
+            if reviewed:
+                metadata['revision'] = session_revision(ledger, session, detail)
+            return detail | metadata
 
     # Attribute discovery
 

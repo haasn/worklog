@@ -13,3 +13,9 @@ export function el(tag, attrs, ...children) {
   }
   return node;
 }
+
+export function restoreFocus(anchor) {
+  const key = anchor?.dataset?.focus;
+  const target = anchor?.isConnected ? anchor : key ? document.querySelector(`[data-focus="${CSS.escape(key)}"]`) : null;
+  target?.focus({preventScroll: true});
+}

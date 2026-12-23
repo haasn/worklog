@@ -386,6 +386,35 @@ def _clear(works: set[tuple[str | None, frozenset[str]]],
         or project is None and any(other is not None and others == tasks for other, others in works))}
 
 
+def _merge_time_sources(record: dict) -> Iterator[dict]:
+    for source in record.get('merged_from', ()):
+        if 'task_id' in source or 'merged_from' not in source:
+            yield source
+        else:
+            yield from _merge_time_sources(source)
+
+
+def _manual_merge_parts(session: Session, record: dict, links: dict[str, set[str]]) -> list[Part]:
+    """Use manual time as evidence of the project when there are no matching entries."""
+    elapsed: dict[str | None, int] = defaultdict(int)
+    for source in _merge_time_sources(record):
+        projects = links.get(source.get('task_id'))
+        if projects is None:
+            continue
+        start = max(microseconds(source['start']), session.start)
+        end = min(microseconds(source['end']), session.end)
+        if start < end:
+            project = next(iter(projects)) if len(projects) == 1 else None
+            elapsed[project] += end - start
+    choice = _choice(record, set(elapsed), links)
+    if elapsed.keys().isdisjoint(choice):
+        return []
+    matched, length = sum(elapsed.values()), session.end - session.start
+    # As with matched entries, divide the remaining time in proportion to the evidence.
+    return [Part(project, choice.get(project, frozenset()), length * time // matched, project in choice)
+            for project, time in sorted(elapsed.items(), key=lambda item: (-item[1], item[0] or ''))]
+
+
 def _parts(session: Session, links: dict[str, set[str]], block: int, over: dict[str, set[str]]) -> list[Part]:
     """Divide a session between everything worked on, which can add up to more than its length.
 
@@ -402,7 +431,11 @@ def _parts(session: Session, links: dict[str, set[str]], block: int, over: dict[
         # Only the time around it matched, or a session was added by hand.
         chosen = record.get('task_id')
         span = max((span for span in session.spans if span.key is not None),
-                   key=lambda span: span.end - span.start, default=Span(0, 0, frozenset(), frozenset()))
+                   key=lambda span: span.end - span.start, default=None)
+        if span is None:
+            if record.get('tasks') and (parts := _manual_merge_parts(session, record, links)):
+                return parts
+            span = Span(0, 0, frozenset(), frozenset())
         projects = span.projects or (links[chosen] if chosen is not None else frozenset())
         project = next(iter(projects), None) if len(projects) < 2 else SEVERAL if span.projects else None
         tasks = _choice(record, {project}, links).get(project)
@@ -634,6 +667,9 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
         part = owners[first:last]
         tasks = set().union(*(owner.tasks for owner in set(part)),
                             *((record.get('task_id'), *record.get('tasks', {}).values()) for record in edits))
+        for record in edits:
+            if record.get('tasks'):
+                tasks.update(source.get('task_id') for source in _merge_time_sources(record))
         segment = _Segment(first, entries[first:last], part, edits, {task: links[task] for task in tasks & links.keys()},
                            [index - first for index in overridden[bisect_left(overridden, first):bisect_left(overridden, last)]])
         known, sessions = previous.get(start, (None, []))

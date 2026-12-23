@@ -1,0 +1,29 @@
+.source-list { overflow: hidden; }
+.source-list li + li { border-top: 1px solid var(--border); }
+.source-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto;
+  align-items: center;
+  gap: .25rem 1rem;
+  width: 100%;
+  padding: .65rem 1rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+.source-entry:hover { background: var(--bg-2); }
+.source-entry:focus-visible { outline-offset: -2px; }
+.source-summary { font-weight: 400; overflow-wrap: anywhere; }
+.source-chevron { font-size: 1.2rem; line-height: 1; }
+.source-entry:hover .source-chevron { color: var(--primary); }
+
+@media (max-width: 480px) {
+  .source-entry { grid-template-columns: minmax(0, 1fr) auto; }
+  .source-summary { grid-column: 1; grid-row: 2; }
+  .source-chevron { grid-column: 2; grid-row: 1 / span 2; }
+}
+
+.source-editor .dialog-body { display: grid; gap: .85rem; }
+.source-automatic { padding-bottom: .75rem; border-bottom: 1px solid var(--border); cursor: pointer; }
+.source-token { padding: .65rem .8rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-2); }

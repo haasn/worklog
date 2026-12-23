@@ -68,6 +68,66 @@ class WorkspaceTest(unittest.TestCase):
                 self.assertEqual(self.sessions(result['report']), expected)
                 self.assertEqual(self.sessions(self.undo(result)['report']), original)
 
+    def test_filtered_report_cannot_merge_past_another_session(self):
+        self.add('2026-03-02T12', 'other')
+        self.add('2026-03-02T14', 'work')
+        query = DATE | {'project': 'work'}
+        before = self.workspace.report(DATE)['sessions']
+        visible = self.workspace.report(query)['sessions']
+        ids = [row['id'] for row in visible]
+        self.assertEqual([row['order'] for row in visible], [0, 2])
+        self.assertEqual(self.workspace.session(ids[-1])['order'], 2)
+        with self.assertRaisesRegex(ValueError, 'consecutive'):
+            self.workspace.change('session', {'op': 'merge', 'ids': ids}, query)
+        self.assertEqual(self.workspace.report(DATE)['sessions'], before)
+
+    def test_merge_keeps_the_fixed_end_of_a_manually_added_session(self):
+        for start, end in (('14:00', '15:00'), ('16:00', '17:00')):
+            self.change('session', {'op': 'add', 'start': f'2026-03-02T{start}Z', 'end': f'2026-03-02T{end}Z',
+                                    'task_id': None})
+        self.journal.append([{'v': 1, 'source': 'pi', 'id': f'other:{minute}', 'machine': 'machine',
+                              'type': 'agent.prompt', 'ts': f'2026-03-02T17:{minute}Z', 'project': 'other'}
+                             for minute in ('05', '10')])
+        _, first, last, unselected = self.workspace.report(DATE)['sessions']
+        merged = self.change('session', {'op': 'merge', 'ids': [first['id'], last['id']]})['report']['sessions']
+        self.assertEqual([(row['start'][11:16], row['end'][11:16]) for row in merged[1:]],
+                         [('14:00', '17:00'), ('17:05', '17:10')])
+        self.assertEqual(merged[-1]['id'], unselected['id'])
+
+    def test_merge_counts_manually_added_time_for_each_project_without_entries(self):
+        self.configure('other', {'name': 'Other', 'project': 'other'})
+        other = self.change('tasks', {'name': 'Other task', 'projects': ['other']})['saved'][0]
+        date = '2026-03-03'
+        ids = []
+        for start, end, task in (('08:00', '09:00', self.task), ('10:00', '12:00', other)):
+            added = self.change('session', {'op': 'add', 'start': f'{date}T{start}Z', 'end': f'{date}T{end}Z',
+                                            'task_id': task['id']})
+            ids.append(added['saved'][0]['id'])
+        self.change('session', {'op': 'merge', 'ids': ids})
+        self.workspace = Workspace()
+        report = self.workspace.report({'date': date})
+
+        def actual(report):
+            return {(row['project_id'], row['task_id']): row['actual_seconds'] for row in report['summary']['rows']}
+
+        self.assertEqual(actual(report), {('work', self.task['id']): 4800, ('other', other['id']): 9600})
+        merged, = report['sessions']
+        label = {'op': 'label', 'ids': [merged['id']], 'project_id': 'work', 'task_id': None}
+        self.assertEqual(actual(self.workspace.change('session', label, {'date': date})['report']),
+                         {('work', None): 4800, ('other', other['id']): 9600})
+
+    def test_excluding_several_sessions_and_undoing_together(self):
+        self.add('2026-03-02T12', 'other')
+        before = self.workspace.report(DATE)['sessions']
+        ids = [row['id'] for row in before]
+        body = {'op': 'exclude', 'ids': ids, 'excluded': True}
+        with self.assertRaisesRegex(ValueError, 'only once'):
+            self.change('session', body | {'ids': ids + ids})
+        self.assertEqual(self.workspace.report(DATE)['sessions'], before)
+        excluded = self.change('session', body)
+        self.assertEqual([row['status'] for row in excluded['report']['sessions']], ['excluded', 'excluded'])
+        self.assertEqual(self.undo(excluded)['report']['sessions'], before)
+
     def test_excluding_by_a_rule_can_be_undone(self):
         self.add('2026-03-02T15', 'other')
         original = self.sessions()
@@ -76,6 +136,82 @@ class WorkspaceTest(unittest.TestCase):
         result = self.change('config', {'changes': [{'table': ['exclude'], 'value': rule, 'expected': None}]})
         self.assertEqual({status for _, _, status, _, _ in self.sessions(result['report'])}, {'excluded'})
         self.assertEqual(self.sessions(self.undo(result)['report']), original)
+
+    def test_splitting_a_nested_merge_restores_original_sessions_after_reload(self):
+        self.add('2026-03-02T12', 'work')
+        self.add('2026-03-02T14', 'work')
+        first, second, third = (row['id'] for row in self.workspace.report(DATE)['sessions'])
+        self.change('session', {'op': 'label', 'ids': [second], 'task_id': self.task['id']})
+        self.change('session', {'op': 'exclude', 'ids': [third], 'excluded': True})
+        original = self.workspace.report(DATE)['sessions']
+        _, second, third = (row['id'] for row in original)
+        pair, _ = self.change('session', {'op': 'merge', 'ids': [first, second]})['report']['sessions']
+        self.change('session', {'op': 'label', 'ids': [pair['id']], 'task_id': None})
+        labelled_pair = self.workspace.report(DATE)['sessions']
+        self.change('session', {'op': 'merge', 'ids': [third, pair['id']]})
+        self.workspace = Workspace()
+        merged, = self.workspace.report(DATE)['sessions']
+        excluded = self.change('session', {'op': 'exclude', 'ids': [merged['id']], 'excluded': True})
+        merged, = excluded['report']['sessions']
+        joins = [{'left': left['end'], 'right': right['start']} for left, right in zip(original, original[1:])]
+        self.assertEqual(merged['joins'], joins)
+        self.assertEqual(self.workspace.session(merged['id'])['joins'], joins)
+
+        def split(row, at):
+            return self.change('session', {'op': 'split', 'id': row['id'], 'at': at})
+
+        outer = split(merged, joins[1]['left'])
+        self.assertEqual(outer['report']['sessions'], labelled_pair)
+        self.assertEqual(self.undo(outer)['report']['sessions'], [merged])
+        inner = split(merged, joins[0]['left'])
+        restored_first, remainder = inner['report']['sessions']
+        self.assertEqual(restored_first, original[0])
+        self.assertEqual(remainder['joins'], joins[1:])
+        self.assertEqual(split(remainder, joins[1]['left'])['report']['sessions'], original)
+
+    def test_splitting_at_a_join_keeps_previously_trimmed_coverage(self):
+        self.add('2026-03-02T12', 'work')
+        self.add('2026-03-02T14', 'work')
+        _, session, _ = self.workspace.report(DATE)['sessions']
+        moved = self.change('session', {'op': 'move', 'id': session['id'], 'start': '2026-03-02T12:20Z',
+                                        'end': '2026-03-02T12:35Z'})
+        ids = [row['id'] for row in moved['report']['sessions']]
+        merged, = self.change('session', {'op': 'merge', 'ids': ids})['report']['sessions']
+        for number, bounds in enumerate(([('10:00', '10:55'), ('12:20', '14:55')],
+                                         [('10:00', '12:35'), ('14:00', '14:55')])):
+            with self.subTest(join=number):
+                split = self.change('session', {'op': 'split', 'id': merged['id'], 'at': merged['joins'][number]['left']})
+                self.assertEqual(self.undo(split)['report']['sessions'], [merged])
+                self.assertEqual([row[:2] for row in self.sessions(split['report'])], bounds)
+
+    def test_range_edits_keep_only_surviving_merge_joins(self):
+        self.add('2026-03-02T12', 'work')
+        self.add('2026-03-02T14', 'work')
+        original = self.workspace.report(DATE)['sessions']
+        ids = [row['id'] for row in original]
+        _, pair = self.change('session', {'op': 'merge', 'ids': ids[1:]})['report']['sessions']
+        # Merge a group which already has one join on the side that will be kept.
+        merged, = self.change('session', {'op': 'merge', 'ids': [ids[0], pair['id']]})['report']['sessions']
+        kept = merged['joins'][1:]
+        cut = self.change('session', {'op': 'split', 'id': merged['id'], 'at': '2026-03-02T11:30Z'})
+        self.assertEqual([row['joins'] for row in cut['report']['sessions']], [[], kept])
+        self.assertEqual(self.undo(cut)['report']['sessions'], [merged])
+        moved = self.change('session', {'op': 'move', 'id': merged['id'], 'start': '2026-03-02T11:30Z',
+                                        'end': '2026-03-02T15:00Z'})
+        row, = moved['report']['sessions']
+        self.assertEqual(row['joins'], kept)
+        self.change('session', {'op': 'split', 'id': row['id'], 'at': kept[0]['left']})
+        self.assertEqual([values[:2] for values in self.sessions()], [('11:30', '12:55'), ('14:00', '15:00')])
+
+    def test_restoring_a_point_at_the_start_of_a_merge(self):
+        self.journal.append([{'v': 1, 'source': 'pi', 'id': 'point', 'machine': 'machine',
+                              'type': 'agent.prompt', 'ts': '2026-03-02T08:00:00Z', 'project': 'work'}])
+        original = self.workspace.report(DATE)['sessions']
+        merged, = self.change('session', {'op': 'merge', 'ids': [row['id'] for row in original]})['report']['sessions']
+        join, = merged['joins']
+        self.assertEqual(join['left'], merged['start'])
+        split = self.change('session', {'op': 'split', 'id': merged['id'], 'at': join['left']})
+        self.assertEqual(split['report']['sessions'], original)
 
     def test_editing_an_edited_session(self):
         session, = self.workspace.report(DATE)['sessions']
@@ -89,6 +225,11 @@ class WorkspaceTest(unittest.TestCase):
                                                           ('10:30', '10:55', 'assigned', self.task['id'], True)])
         merged = self.change('session', {'op': 'merge', 'ids': [first, second]})
         self.assertEqual(self.sessions(merged['report']), [('10:00', '10:55', 'assigned', self.task['id'], True)])
+        join, = merged['report']['sessions'][0]['joins']
+        self.assertEqual(join['left'], join['right'])
+        split = self.change('session', {'op': 'split', 'id': first, 'at': join['left']})
+        self.assertEqual(split['report']['sessions'], moved['report']['sessions'])
+        self.assertEqual(self.undo(split)['report']['sessions'], merged['report']['sessions'])
         reset = self.change('session', {'op': 'reset', 'ids': [first]})
         self.assertEqual(self.sessions(reset['report']), [('10:00', '10:55', 'unassigned', None, False)])
         self.assertEqual(self.sessions(self.undo(reset)['report']), self.sessions(merged['report']))
@@ -193,7 +334,9 @@ class WorkspaceTest(unittest.TestCase):
         self.journal.append([{'v': 1, 'source': 'pi', 'id': str(hour), 'machine': 'machine', 'type': 'agent.prompt',
                               'ts': f'2026-03-02T{hour}:20:00Z', 'data': {'text': text}}
                              for hour, text in ((10, 'SHOWN'), (15, 'HIDDEN'))])
-        claimed, unclaimed = (json.dumps(self.workspace.session(row['id'])) for row in self.workspace.report(DATE)['sessions'])
+        rows = self.workspace.report(DATE)['sessions']
+        self.assertEqual([row['prompt_count'] for row in rows], [1, 0])
+        claimed, unclaimed = (json.dumps(self.workspace.session(row['id'])) for row in rows)
         self.assertIn('SHOWN', claimed)
         self.assertNotIn('HIDDEN', unclaimed)
         self.assertEqual([row['value'] for row in self.workspace.values('data.text')['values']], ['SHOWN'])

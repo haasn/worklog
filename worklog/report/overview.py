@@ -189,13 +189,30 @@ def _tags(events: Iterable[Event]) -> list[dict[str, str]]:
             for (kind, *values), tag in tags.items()]
 
 
+def _joins(record: dict) -> Iterable[tuple[str, str]]:
+    previous = None
+    for source in record.get('merged_from', []):
+        if previous is not None:
+            yield previous['end'], source['start']
+        yield from _joins(source)
+        previous = source
+
+
+def _session_joins(session: Session) -> list[dict[str, str]]:
+    if not session.record or 'merged_from' not in session.record:
+        return []
+    start, end = stamp(session.start), stamp(session.end)
+    return [{'left': left, 'right': right} for left, right in _joins(session.record) if start <= left <= right <= end]
+
+
 def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
     owners = {item.index: item.owners for item in session.items}
+    entries = [ledger.entries[index] for index in owners]
     tasks = {_task(part) for part in session.parts if part.project != EXCLUDED}
     unmatched = Counter(attribute for index, owner in owners.items() if not owner.projects
                         for attribute in ledger.entries[index].attributes if attribute[0] in _HINTS)
     return {
-        'id': session.id, 'start': stamp(session.start), 'end': stamp(session.end),
+        'id': session.id, 'start': stamp(session.start), 'end': stamp(session.end), 'joins': _session_joins(session),
         'actual_seconds': _seconds(session.end - session.start),
         'rounded_seconds': _seconds(sum(time for _, time in parts)),
         'measured_seconds': _seconds(session.measured),
@@ -206,8 +223,11 @@ def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
                   for part, time in parts],
         'ambiguous': sorted({tuple(sorted(owner.projects)) for owner in owners.values()
                              if len(owner.projects) > 1}),
-        'sources': Counter(ledger.entries[index].event['source'] for index in owners),
-        'tags': _tags(ledger.entries[index].event for index in owners),
+        'sources': Counter(entry.event['source'] for entry in entries),
+        'tags': _tags(entry.event for entry in entries),
+        'prompt_count': sum(entry.event['type'] == 'agent.prompt'
+                            and any(key == 'data.text' and value.strip() for key, value in entry.attributes)
+                            for entry in entries) if _in_project(session) else 0,
         'hints': [value for (_, value), _ in unmatched.most_common(3)],
         'needs_review': needs_review(ledger, session, parts),
         'edited': session.record is not None,
@@ -253,7 +273,7 @@ def report(ledger: Ledger, query: Query) -> dict:
     unit, dates = _columns(ledger, query)
     columns: dict[str, dict[str, float]] = {name: defaultdict(float) for name in dates}
     sessions = []
-    for session in ledger.sessions:
+    for order, session in enumerate(ledger.sessions):
         start, end = moment(session.start), moment(session.end)
         left = start if after is None else max(start, after)
         right = end if before is None else min(end, before)
@@ -282,7 +302,7 @@ def report(ledger: Ledger, query: Query) -> dict:
                  and (part.project != EXCLUDED or query.task is None)]
         if not parts:
             continue
-        sessions.append(_light(ledger, session, everything))
+        sessions.append(_light(ledger, session, everything) | {'order': order})
         if not length:
             continue
         if is_excluded(session) or session.unclaimed:
@@ -372,7 +392,7 @@ def detail(ledger: Ledger, session: Session) -> dict:
                      'attributes': [list(pair) for pair in entry.attributes]})
     spans = [{'start': stamp(span.start), 'end': stamp(span.end), 'projects': sorted(span.projects),
               'tasks': sorted(span.key or ())} for span in _joined(session.spans)]
-    return {'id': session.id, 'entries': rows, 'spans': spans}
+    return {'id': session.id, 'entries': rows, 'spans': spans, 'joins': _session_joins(session)}
 
 
 def _joined(spans: Iterable) -> list:

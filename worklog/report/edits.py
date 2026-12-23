@@ -153,15 +153,59 @@ def _time(ledger: Ledger, value: object) -> int:
     return matching.microseconds(moment.isoformat())
 
 
-def _edit(session: sessions.Session, **fields: object) -> dict:
+def _edit(session: sessions.Session, *, start: str | None = None, end: str | None = None, **fields: object) -> dict:
     """Describe the current state of a session as a record covering it."""
-    start, end = stamp(session.start), stamp(session.end)
-    record = session.record or {'excluded': False, 'cover_start': start, 'cover_end': end}
+    actual_start, actual_end = stamp(session.start), stamp(session.end)
+    record = session.record or {'excluded': False, 'start': actual_start, 'end': actual_end,
+                                'cover_start': actual_start, 'cover_end': actual_end}
     if 'cover_start' in record:
-        record = {**record, 'cover_start': min(record['cover_start'], start)}
+        record = {**record, 'cover_start': min(record['cover_start'], actual_start)}
     if 'cover_end' in record:
-        record = {**record, 'cover_end': max(record['cover_end'], end)}
-    return {**record, 'start': start, 'end': end, **fields}
+        record = {**record, 'cover_end': max(record['cover_end'], actual_end)}
+    return _resize(record | fields, start or actual_start, end or actual_end)
+
+
+def _resize(record: dict, start: str, end: str) -> dict:
+    result = dict(record, start=start, end=end)
+    if 'merged_from' not in record or (start, end) == (record['start'], record['end']):
+        return result
+    sources = [source for source in record['merged_from'] if (
+        source['start'] < end and start < source['end']
+        or source['start'] == source['end'] and start <= source['start'] and (
+            source['end'] < end or source['end'] == end == record['end']))]
+    result.pop('merged_from')
+    if not sources:
+        return result
+    sources[0] = _resize_source(sources[0], start, end if len(sources) == 1 else sources[0]['end'], record)
+    if len(sources) == 1:
+        # The enclosing merge was cut away, but the surviving source can still contain joins.
+        if 'merged_from' in sources[0]:
+            result['merged_from'] = sources[0]['merged_from']
+    else:
+        sources[-1] = _resize_source(sources[-1], sources[-1]['start'], end, record)
+        result['merged_from'] = sources
+    return result
+
+
+def _resize_source(source: dict, start: str, end: str, enclosing: dict) -> dict:
+    if (start, end) == (source['start'], source['end']):
+        return source
+    # A range changed by a later edit can no longer be recovered by automatic detection.
+    result = _new(source)
+    result.setdefault('excluded', False)
+    for key, boundary in (('start', start), ('end', end)):
+        if boundary != source[key]:
+            cover = f'cover_{key}'
+            result.pop(cover, None)
+            if cover in enclosing and enclosing[cover] != boundary:
+                result[cover] = enclosing[cover]
+    return _resize(result, start, end)
+
+
+def _snapshot(session: sessions.Session) -> dict:
+    if session.record is None:
+        return {'start': stamp(session.start), 'end': stamp(session.end)}
+    return {key: value for key, value in _edit(session).items() if key not in ('v', 'revision', 'deleted')}
 
 
 def _label(session: sessions.Session, task: str | None, project: str | None) -> dict:
@@ -233,6 +277,8 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
         if not isinstance(body['ids'], list) or not body['ids']:
             raise ValueError('choose a session')
         selected = [find_session(ledger, identity) for identity in body['ids']]
+        if len({session.id for session in selected}) != len(selected):
+            raise ValueError('choose each session only once')
         if operation == 'reset':
             return [_remove(session.record) for session in selected if session.record is not None]
         if operation == 'merge':
@@ -247,24 +293,80 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
         start, end = _time(ledger, body['start']), _time(ledger, body['end'])
         if start >= end:
             raise ValueError('the end must be after the start')
-        return [*_make_room(ledger, start, end, session.id),
-                ('sessions', _edit(session) | {'start': stamp(start), 'end': stamp(end)})]
-    at = _time(ledger, body['at'])
-    if not session.start < at < session.end:
-        raise ValueError('split between the start and end of the session')
+        return [*_make_room(ledger, start, end, session.id), ('sessions', _edit(session, start=stamp(start), end=stamp(end)))]
+    at = stamp(_time(ledger, body['at']))
     edited = _edit(session)
-    return [('sessions', dict(edited, end=stamp(at), cover_end=stamp(at))),
-            ('sessions', _new(dict(edited, start=stamp(at), cover_start=stamp(at))))]
+    if pieces := _partition(edited, at):
+        return _restore_sources(ledger, edited, pieces)
+    if not edited['start'] < at < edited['end']:
+        raise ValueError('split between the start and end of the session')
+    return [('sessions', _edit(session, end=at, cover_end=at)),
+            ('sessions', _new(_edit(session, start=at, cover_start=at)))]
+
+
+def _portion(record: dict, sources: list[dict], cut: str) -> dict:
+    if len(sources) == 1:
+        return sources[0]
+    result = _new(dict(record, start=sources[0]['start'], end=sources[-1]['end'], merged_from=sources))
+    edge = sources[0] if cut == 'start' else sources[-1]
+    cover = f'cover_{cut}'
+    result.pop(cover, None)
+    boundary = edge.get(cover, edge[cut])
+    # Keep previously trimmed activity covered, without allowing growth across this join.
+    if (cut == 'start' and boundary < edge[cut]) or (cut == 'end' and boundary > edge[cut]):
+        result[cover] = boundary
+    return result
+
+
+def _partition(record: dict, at: str) -> tuple[dict, dict] | None:
+    """Split at an original join, retaining intact groups on either side."""
+    sources = record.get('merged_from', [])
+    for number, source in enumerate(sources):
+        if number and sources[number - 1]['end'] == at:
+            return _portion(record, sources[:number], 'end'), _portion(record, sources[number:], 'start')
+        if source['start'] <= at <= source['end'] and (pieces := _partition(source, at)):
+            left, right = pieces
+            return (_portion(record, [*sources[:number], left], 'end'),
+                    _portion(record, [right, *sources[number + 1:]], 'start'))
+    return None
+
+
+def _restore_sources(ledger: Ledger, record: dict, pieces: tuple[dict, dict]) -> list[Change]:
+    active = {other['id'] for other in ledger.records['sessions']} - {record['id']}
+    restored = []
+    reused = False
+    for piece in pieces:
+        if 'excluded' not in piece:
+            continue  # Let the journal detect this source again.
+        identity = piece.get('id')
+        if identity in active:
+            piece = _new(piece)
+        elif identity == record['id']:
+            piece = dict(piece, revision=record['revision'])
+            reused = True
+        if identity is not None:
+            active.add(identity)
+        restored.append(('sessions', piece))
+    return restored if reused else [_remove(record), *restored]
 
 
 def _merge(ledger: Ledger, selected: list[sessions.Session]) -> list[Change]:
     if len(selected) < 2:
         raise ValueError('choose at least two sessions to merge')
-    first = min(selected, key=lambda session: session.start)
-    last = max(selected, key=lambda session: session.end)
+    wanted = {session.id for session in selected}
+    positions = [number for number, session in enumerate(ledger.sessions) if session.id in wanted]
+    if positions[-1] - positions[0] + 1 != len(positions):
+        raise ValueError('choose consecutive sessions to merge')
+    selected = ledger.sessions[positions[0]:positions[-1] + 1]
+    first, last = selected[0], selected[-1]
     if first.start == last.end:
         raise ValueError('these sessions have no duration')
-    record = _edit(first, end=stamp(last.end), cover_end=_edit(last).get('cover_end', stamp(last.end)), excluded=False)
+    record = dict(_edit(first), end=stamp(last.end), excluded=False,
+                  merged_from=[_snapshot(session) for session in selected])
+    last_edited = _edit(last)
+    record.pop('cover_end', None)
+    if 'cover_end' in last_edited:
+        record['cover_end'] = last_edited['cover_end']
     tasks = {task for session in selected for part in session.parts if len(part.tasks) == 1 for task in part.tasks}
     record.pop('task_id', None)
     record.pop('tasks', None)
@@ -279,4 +381,4 @@ def _merge(ledger: Ledger, selected: list[sessions.Session]) -> list[Change]:
                     chosen.setdefault(part.project or sessions.NONE, set()).add(next(iter(part.tasks), None))
         if kept := {project: next(iter(found)) for project, found in chosen.items() if len(found) == 1}:
             record['tasks'] = kept
-    return [*_make_room(ledger, first.start, last.end, first.id), ('sessions', record)]
+    return [*(_remove(session.record) for session in selected[1:] if session.record is not None), ('sessions', record)]
