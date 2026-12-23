@@ -46,7 +46,7 @@ function editSource({name, value, token}) {
     return {option, input, node: el('label', {class: 'field'}, el('span', null, option.label), input, option.hint && el('small', null, option.hint))};
   });
   const problem = el('p', {class: 'problem', role: 'alert', hidden: true});
-  showSheet({label, className: 'source-editor', action: 'Save changes', cancelAttrs: {class: 'quiet'}, content: [
+  showSheet({label, className: 'source-editor', action: 'Save changes', content: [
     el('label', {class: 'row source-automatic'}, enabled, 'Import automatically'), fields.map(({node}) => node),
     token !== undefined && el('p', {class: 'hint source-token'}, token === null ? 'The file with your tokens is invalid.' : token ? 'An API token is saved. ' : 'Without an API token, only public activity is imported. ',
       token !== null && ['Set one with ', el('code', null, `worklog auth ${name}`), '.']),

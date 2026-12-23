@@ -138,7 +138,7 @@ function editTime(session, split) {
   const day = localDate(start / 1000, zone);
   fields.set(points);
   const {submit} = showSheet({label: split ? 'Split session' : 'Adjust time', className: 'session-edit session-edit-wide',
-    compact: true, action: split ? 'Split' : 'Apply', cancelAttrs: {class: 'quiet'}, content: [
+    closeButton: true, action: split ? 'Split' : 'Apply', content: [
       el('small', null, `${formatDate(day, {day: 'numeric', month: 'long'})} · ${context(session)}`),
       summary, ruler.node, fields.node, joinsRow, hint,
     ], onsubmit: dialog => {
@@ -197,8 +197,7 @@ function confirmation(sessions, merge) {
     preview = [el('strong', null, `${period([start, end], zone)} · ${duration(end - start)}`),
       el('small', null, `${names.size > 1 ? 'Multiple tasks' : [...names][0] ?? 'Unassigned'} · ${gap ? `Includes ${duration(gap)} between sessions` : 'No gaps'}`)];
   }
-  showSheet({label: `${verb} ${countSessions(sessions.length)}?`, className: 'session-edit', compact: true, action: verb,
-    submitClass: merge ? 'primary' : 'danger', cancelAttrs: {class: 'quiet', autofocus: !merge},
+  showSheet({label: `${verb} ${countSessions(sessions.length)}?`, className: 'session-edit', closeButton: true, action: verb, destructive: !merge,
     content: [el('ul', {class: 'session-edit-list'}, rows), el('div', {class: 'session-edit-preview'}, preview)],
     onsubmit: dialog => save(dialog, merge ? 'Merged the sessions' : `Excluded ${countSessions(sessions.length)}`,
       {op: merge ? 'merge' : 'exclude', ids: sessions.map(session => session.id), ...(!merge && {excluded: true})})});
@@ -227,8 +226,8 @@ export function addSession(anchor, date, pickTask) {
       refresh();
       (submit.disabled ? choose : submit).focus();
     }})}, 'Choose a task');
-  const {dialog, submit} = showSheet({label: 'Add session', className: 'session-edit', compact: true, action: 'Add',
-    cancelAttrs: {class: 'quiet'}, content: [fields.node, el('div', {class: 'row session-edit-joins'}, choose), hint],
+  const {dialog, submit} = showSheet({label: 'Add session', className: 'session-edit', closeButton: true, action: 'Add',
+    content: [fields.node, el('div', {class: 'row session-edit-joins'}, choose), hint],
     onsubmit: () => {
       const values = refresh();
       if (chosen && values) save(dialog, 'Added a session', {op: 'add', start: stamp(values[0]), end: stamp(values[1]), task_id: chosen});
