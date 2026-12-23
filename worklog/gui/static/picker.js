@@ -9,8 +9,12 @@ export function closePopover() {
   if (popoverOpen()) current.hidePopover();
 }
 
-/** Show content next to an element until a click elsewhere, Escape or closePopover(). */
-export function openPopover(anchor, content, {label, onclose, className = '', role = 'dialog'} = {}) {
+/**
+ * Show content next to an element until a click elsewhere, Escape or closePopover().
+ *
+ * `room` is the height in pixels which it may still grow to.
+ */
+export function openPopover(anchor, content, {label, onclose, className = '', role = 'dialog', room = 0} = {}) {
   const box = anchor.getBoundingClientRect();  // The anchor may be in the open one.
   closePopover();
   const node = el('div', {class: className ? `popover ${className}` : 'popover', popover: 'auto', role, 'aria-label': label}, content);
@@ -23,7 +27,7 @@ export function openPopover(anchor, content, {label, onclose, className = '', ro
   node.style.left = `${Math.max(8, Math.min(box.left, innerWidth - size.width - 8))}px`;
   const below = innerHeight - box.bottom - 12;
   const above = box.top - 12;
-  if (size.height <= below || below >= above) {
+  if (Math.max(size.height, room) <= below || below >= above) {
     node.style.top = `${box.bottom + 4}px`;
     node.style.maxHeight = `${Math.max(0, below)}px`;
   } else {
@@ -80,7 +84,7 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
       event.preventDefault();
     },
   });
-  const node = openPopover(anchor, [input, list], {label, className: 'picker', onclose: () => { generation++; clearTimeout(timer); }});
+  const node = openPopover(anchor, [input, list], {label, className: 'picker', room: 380, onclose: () => { generation++; clearTimeout(timer); }});
 
   function choose(item) {
     if (!item) return;
