@@ -1,10 +1,9 @@
 """Reporting policy in config.toml, separate from synced reporting records."""
 
-import tomllib
 from pathlib import Path
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
-from ..config import FORGES, SOURCES, Table, _read_config, check_source, config_path, edit_tables, seconds, sources
+from ..config import FORGES, SOURCES, Table, check_source, edit_tables, seconds, sources
 from ..credentials import tokens_for
 from .patterns import parse_exclude, parse_projects
 
@@ -46,14 +45,6 @@ def validate_policy(policy: dict) -> dict:
     if seconds('report.block', result['block']) < 60:
         raise ValueError('report.block must be at least 1m')
     return result
-
-
-def load_config() -> dict:
-    return tomllib.loads(_read_config(config_path()))
-
-
-def load_policy() -> dict:
-    return validate_policy(load_config().get('report', {}))
 
 
 def describe(config: dict) -> dict:

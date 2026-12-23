@@ -12,8 +12,8 @@ from threading import Lock
 from uuid import NAMESPACE_URL, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
-from ..config import data_path, seconds, sources
-from ..journal import Index, load
+from ..config import data_path, load_config, seconds, sources
+from ..journal import Index, day_files, load
 from ..model import Event
 from . import matching, overview, sessions, settings, store
 from .matching import SECOND, Entry, Owners
@@ -24,7 +24,6 @@ from .projects import git_projects
 Records = dict[str, list[dict]]
 Change = tuple[str, dict]
 ConfigChange = tuple[tuple[str, ...], dict | None, dict | None]
-_DAY = re.compile(r'\d{4}-\d{2}-\d{2}')
 _FIELDS = ('name', 'color', 'archived', 'patterns', 'projects')
 # Attributes worth suggesting for a new project. Others are shared or too specific.
 _SUGGESTED = ('project', 'data.repository', 'data.cwd', 'data.title_matches')
@@ -45,9 +44,7 @@ class _Journal:
 
     def refresh(self, activity: Path) -> None:
         files: dict[str, dict[Path, tuple[int, ...]]] = {}
-        for path in activity.glob('*/*'):
-            if not _DAY.fullmatch(path.name):
-                continue
+        for path in day_files(activity):
             try:
                 info = path.stat()
             except FileNotFoundError:
@@ -96,7 +93,7 @@ class Workspace:
         self._counts: tuple[object, dict[str, Counter[str]]] = (None, {})
 
     def _ledger(self) -> Ledger:
-        config = settings.load_config()
+        config = load_config()
         policy = settings.validate_policy(config.get('report', {}))
         root = data_path()
         records = {'projects': parse_projects(config),
@@ -130,7 +127,7 @@ class Workspace:
 
     def catalog(self) -> dict:
         """Read task and project definitions without scanning the journal."""
-        config = settings.load_config()
+        config = load_config()
         return {'projects': parse_projects(config), 'tasks': store.load_records(data_path())['tasks']}
 
     def _review(self, ledger: Ledger, params: Mapping[str, str]) -> dict:
@@ -139,7 +136,7 @@ class Workspace:
     def _report(self, params: Mapping[str, str]) -> dict:
         ledger = self._ledger()
         result = self._review(ledger, params)
-        return result | {'config': settings.describe(settings.load_config()),
+        return result | {'config': settings.describe(load_config()),
                          'policy': ledger.policy, 'projects': ledger.records['projects'],
                          'tasks': ledger.records['tasks'], 'exclude': ledger.records['exclude'][0]['patterns']}
 

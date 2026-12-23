@@ -3,13 +3,17 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from worklog.config import Config, config_path, configure
-from worklog.report.settings import load_config, load_policy, save_tables, validate_policy
+from worklog.config import Config, config_path, configure, load_config
+from worklog.report.settings import save_tables, validate_policy
 
 
 def save_policy(**fields):
     before = load_config().get('report')
     save_tables([(('report',), {**(before or {}), **fields}, before)])
+
+
+def load_policy():
+    return validate_policy(load_config().get('report', {}))
 
 
 class ReportSettingsTest(unittest.TestCase):

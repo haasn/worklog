@@ -4,7 +4,7 @@ import json
 import os
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from .files import sync_dir
@@ -99,12 +99,17 @@ def load(path: Path, index: Index) -> int:
         return stream.tell()
 
 
+def day_files(root: Path) -> Iterator[Path]:
+    """List the files of all machines. Their names are UTC dates."""
+    return (path for path in sorted(root.glob('*/*')) if re.fullmatch(r'\d{4}-\d{2}-\d{2}', path.name))
+
+
 def events(root: Path, day: str | None = None, *, after: str | None = None,
            before: str | None = None) -> list[Event]:
     """Select starts by UTC date prefix and half-open bounds in journal timestamp format."""
     index = {}
-    for path in sorted(root.glob('*/*')):
-        if not path.name.startswith(day or '') or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', path.name):
+    for path in day_files(root):
+        if not path.name.startswith(day or ''):
             continue
         if after and path.name < after[:10]:
             continue

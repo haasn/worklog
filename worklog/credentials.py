@@ -8,7 +8,7 @@ import warnings
 from getpass import GetPassWarning, getpass
 from pathlib import Path
 
-from .config import FORGES, config_path, sources, split_options
+from .config import FORGES, config_path, read_config, sources, split_options
 from .files import replace_file
 from .importers.forge import token_text
 from .private import read_private
@@ -55,16 +55,9 @@ def _prompt(name: str, instance: str) -> str:
     return token_text(value.encode('ascii') + b'\n')
 
 
-def _config_text(path: Path) -> str:
-    try:
-        return path.read_text(encoding='utf-8')
-    except FileNotFoundError:
-        return ''
-
-
 def configure_token(name: str, token_file: str | None) -> str:
     config = config_path()
-    original = _config_text(config)
+    original = read_config(config)
     _, _, options = split_options(name, sources(tomllib.loads(original)).get(name, {}))
     forge = FORGES[name](**options)
     if not forge.api_url.startswith('https://'):
@@ -82,7 +75,7 @@ def configure_token(name: str, token_file: str | None) -> str:
     directory = os.open(config.parent, os.O_DIRECTORY | os.O_RDONLY)
     try:
         fcntl.flock(directory, fcntl.LOCK_EX)
-        if _config_text(config) != original:
+        if read_config(config) != original:
             raise ValueError('configuration changed; run auth again')
         tokens = _secrets(secret_file)
         entries = tokens.setdefault(name, {})

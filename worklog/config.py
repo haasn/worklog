@@ -308,7 +308,7 @@ def _save(name: str, changes: dict, *, create: bool) -> None:
     _edit_config(lambda text: _update(text, name, changes, create=create))
 
 
-def _read_config(target: Path) -> str:
+def read_config(target: Path) -> str:
     try:
         return target.read_bytes().decode('utf-8')
     except FileNotFoundError:
@@ -321,7 +321,7 @@ def _edit_config(update: Callable[[str], str]) -> None:
     directory = os.open(target.parent, os.O_DIRECTORY | os.O_RDONLY)
     try:
         fcntl.flock(directory, fcntl.LOCK_EX)
-        original = _read_config(target)
+        original = read_config(target)
         updated = update(original)
         if updated == original:
             return
@@ -330,8 +330,12 @@ def _edit_config(update: Callable[[str], str]) -> None:
         os.close(directory)
 
 
+def load_config() -> dict:
+    return tomllib.loads(read_config(config_path()))
+
+
 def load_profiles() -> dict[str, dict]:
-    config = tomllib.loads(_read_config(config_path()))
+    config = load_config()
     if config.keys() - {'source', 'project', 'report', 'exclude'}:
         raise ValueError('expected [source.NAME], [project.NAME], [report] or [exclude] sections')
     return sources(config)
