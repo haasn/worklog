@@ -253,6 +253,8 @@ class Workspace:
         if not isinstance(body.get('ids'), list):
             raise ValueError('choose a session')
         part = body.get('project_id')
+        if part is not None and not isinstance(part, str):
+            raise ValueError('expected a project ID')
         matcher = Patterns([dict(draft, id='draft')])
         scope = set(draft['projects'])
         skipped = UNSPECIFIC | ({'project', 'repository'} if scope else set())
@@ -420,7 +422,8 @@ def _task(ledger: Ledger, body: dict, _: str) -> list[Change]:
 def _prefer(ledger: Ledger, body: dict) -> list[ConfigChange]:
     """Remember which project wins whenever both match."""
     projects = {row['id']: row for row in ledger.records['projects']}
-    if body.keys() != {'project_id', 'over'} or not isinstance(body['over'], list):
+    if (body.keys() != {'project_id', 'over'} or not isinstance(body['over'], list)
+            or not all(isinstance(project, str) for project in (body['project_id'], *body['over']))):
         raise ValueError('expected a project and the projects it takes precedence over')
     winner, losers = projects.get(body['project_id']), [projects.get(loser) for loser in body['over']]
     if winner is None or None in losers or winner in losers:
@@ -533,6 +536,8 @@ def _make_room(ledger: Ledger, start: int, end: int, *keep: str) -> list[Change]
 
 def _session_edit(ledger: Ledger, body: dict, _: str) -> list[Change]:
     operation = body.get('op')
+    if not all(isinstance(body.get(key, ''), str) for key in ('op', 'project_id')):
+        raise ValueError('invalid session edit')
     saved: list[Change] = []
     if operation == 'label' and 'task' in body:
         # Changing the task first could change which sessions there are.

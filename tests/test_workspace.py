@@ -129,6 +129,13 @@ class WorkspaceTest(unittest.TestCase):
             found = self.workspace.evidence(evidence | ({'project_id': project} if project else {}))['attributes']
             self.assertEqual({row['value'] for row in found if row['field'] == 'project'}, values)
 
+    def test_malformed_edits_are_rejected(self):
+        ids = [self.workspace.report(DATE)['sessions'][0]['id']]
+        for action, body in (('session', {'op': ['x']}), ('prefer', {'project_id': 'work', 'over': [['x']]}),
+                             ('session', {'op': 'label', 'ids': ids, 'task_id': None, 'project_id': ['x']})):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                self.change(action, body)
+
     def test_ambiguous_entries_are_settled_once_per_pair_or_individually(self):
         self.configure('agent', {'name': 'Pi', 'source': 'pi'})
         pair = ('agent', 'work')
