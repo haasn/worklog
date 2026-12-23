@@ -63,6 +63,17 @@ class MatchingTest(unittest.TestCase):
         self.assertEqual(self.classify(event('e', project='y'), projects, tasks)[1], {'linked', 'free'})
         self.assertEqual(self.classify(event('e', project='z'), projects, tasks)[1], {'free'})
 
+    def test_the_account_of_claude_is_not_what_it_works_on(self):
+        for program, args, expected in (
+                ('CLAUDE_CONFIG_DIR=~/work/.claude', 'claude --resume', ('claude', '--resume')),
+                ('CLAUDE_CONFIG_DIR="/my', 'work" claude', ('claude', None)),
+                ('LD_LIBRARY_PATH=work', 'demo', ('LD_LIBRARY_PATH=work', 'demo'))):
+            with self.subTest(program=program):
+                item, = entries([event('e', source='fish', data={'program': program, 'args': args})])
+                found = dict(item.attributes)
+                self.assertEqual((found['data.program'], found.get('data.args')), expected)
+                self.assertEqual(dict(item.hidden), {'data.command': ' '.join(filter(None, expected))})
+
     def test_window_titles_are_hidden(self):
         for app, title, derived in (
                 ('dev.zed.Zed', 'demo — a.c', {'data.directory': 'demo', 'data.file': 'a.c', 'project': 'demo'}),
