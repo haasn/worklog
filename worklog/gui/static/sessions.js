@@ -1,6 +1,6 @@
 import {api} from './api.js';
 import {shade} from './colors.js';
-import {el} from './dom.js';
+import {el, external} from './dom.js';
 import {fieldName, hidden, nextColor, rank} from './fields.js';
 import {closePopover, dot, openPicker, openPopover} from './picker.js';
 import {taskRecord} from './patterns.js';
@@ -391,7 +391,7 @@ function sessionPanel(session, siblings) {
 const shownFields = ['data.title_matches', 'data.program', 'data.args', 'data.command', 'data.file', 'data.app', 'repository', 'data.item_number', 'data.item_title',
   'data.subject', 'data.cwd', 'data.text', 'data.category'];
 // Different for each entry, so there is no use in a summary.
-const prose = ['data.args', 'data.text', 'data.subject', 'data.item_title'];
+const prose = ['data.args', 'data.text', 'data.subject', 'data.item_title', 'data.url'];
 const shorten = text => text.length > 200 ? `${text.slice(0, 200)}…` : text;
 
 /** What agents were asked during a session, in full. */
@@ -433,9 +433,10 @@ function entryList(session, entries) {
     const values = field => entry.attributes.filter(([name]) => name === field).map(([, value]) => value);
     const text = shownFields.flatMap(field => values(field).map(value => field === 'data.item_number' ? `#${value}` : shorten(value))).join(' · ')
       || values('project').join();
-    const key = [entry.type, text, entry.projects, entry.overridden].join('\0');
+    const [url] = values('data.url');
+    const key = [entry.type, text, url, entry.projects, entry.overridden].join('\0');
     const last = groups.at(-1);
-    if (last?.key === key) { last.entries.push(entry); last.end = entry.end; } else groups.push({key, text, entries: [entry], start: entry.start, end: entry.end});
+    if (last?.key === key) { last.entries.push(entry); last.end = entry.end; } else groups.push({key, text, url, entries: [entry], start: entry.start, end: entry.end});
   }
   const rows = groups.map(group => {
     const [entry] = group.entries;
@@ -443,7 +444,7 @@ function entryList(session, entries) {
     return el('tr', null,
       el('td', null, timeLabel(group.start, timezone())),
       el('td', null, entry.type, group.entries.length > 1 && el('span', {class: 'muted'}, ` ×${group.entries.length}`)),
-      el('td', {class: 'entry-text', title: entry.attributes.map(([field, value]) => `${fieldName(field)}: ${value}`).join('\n')}, group.text),
+      el('td', {class: 'entry-text', title: entry.attributes.map(([field, value]) => `${fieldName(field)}: ${value}`).join('\n')}, external(group.url, group.text)),
       el('td', null, el('button', {type: 'button', class: `label ${owner ? '' : entry.projects.length ? 'warning' : 'empty-label'}`,
         onclick: event => pickEntryProject(event.currentTarget, session, group.entries)},
       owner && dot(owner.color), owner?.name ?? (entry.projects.length ? `${names(entry.projects)}?` : '+ Project'))));

@@ -1,3 +1,7 @@
+/** Open a web page in a new tab. The address comes from recorded data, so only allow web pages. */
+export const external = (url, ...content) => /^https?:\/\//.test(url)
+  ? el('a', {href: url, target: '_blank', rel: 'noopener noreferrer'}, content) : content;
+
 export function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs ?? {})) {
