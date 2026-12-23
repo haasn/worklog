@@ -154,8 +154,8 @@ class Workspace:
     # Attribute discovery
 
     def _attributes(self, ledger: Ledger) -> dict[str, Counter[str]]:
-        if self._counts[0] is not ledger.entries:
-            self._counts = ledger.entries, _count(ledger.entries)
+        if self._counts[0] is not ledger.sessions:
+            self._counts = ledger.sessions, _count(overview.visible(ledger))
         return self._counts[1]
 
     def fields(self) -> dict:
@@ -172,7 +172,7 @@ class Workspace:
             ledger = self._ledger()
             if projects:
                 scope = set(projects.split(','))
-                counts = _count(entry for entry, owner in zip(ledger.entries, ledger.owners)
+                counts = _count(entry for entry, owner in zip(overview.visible(ledger), ledger.owners)
                                 if scope & owner.projects).get(field, Counter())
             else:
                 counts = self._attributes(ledger).get(field, Counter())
