@@ -194,6 +194,30 @@
 .breakdown-scroll .bar-cell { width: 30%; }
 .breakdown-scroll .bar { display: block; min-width: 2px; height: 6px; border-radius: 6px; }
 
+.review-section + .review-section, .settings-section + .settings-section { margin-top: 6px; }
+.report-section-intro p { margin-top: 2px; font-size: .9rem; }
+.review-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px clamp(10px, 1.6vw, 18px);
+  border-radius: 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.review-group > summary::-webkit-details-marker { display: none; }
+.review-group > summary:hover, .review-group[open] > summary { background: var(--bg-2); }
+.review-group > summary::before { content: '›'; color: var(--mint); font-size: 19px; line-height: 1; }
+.review-group[open] > summary::before { transform: rotate(90deg); }
+.review-group-name { flex: 1; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+.review-group-name small { display: block; margin-top: 2px; font-weight: 400; }
+.review-group-body:not(:empty) { border-top: 1px solid var(--line); }
+.review-group summary button { flex: none; }
+.settings-section .setting { display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; padding: clamp(11px, 1.45vw, 18px); }
+.settings-section .setting + .setting { border-top: 1px solid var(--line); }
+.settings-section .setting p { margin-top: 3px; font-size: .9rem; overflow-wrap: anywhere; }
+.settings-section .setting > button { flex: 0 1 auto; min-width: 7rem; max-width: 100%; overflow-wrap: anywhere; }
+
 @media (max-width: 700px) {
   #app-header { grid-template-columns: minmax(0, 1fr) auto; padding-block: 13px; }
   #app-header #navigation { grid-row: 2; grid-column: 1 / -1; }
@@ -210,4 +234,5 @@
   .calendar-body .calendar-grid { grid-template-columns: 1.15rem repeat(7, minmax(0, 1fr)); }
   .quick-links { grid-template-columns: minmax(0, 1fr); }
   .quick-links .nav-group + .nav-group { border-inline-start: 0; border-top: 1px solid var(--line); padding: 8px 0 0; }
+  .settings-section .setting { flex-wrap: wrap; }
 }

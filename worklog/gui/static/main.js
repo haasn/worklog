@@ -166,44 +166,71 @@ function reviewPage() {
   const {sessions: siblings, conflicts, ambiguous, unassigned, count} = pending();
   const pairs = Map.groupBy(ambiguous.flatMap(item => item.ambiguous.map(ids => ({key: ids.join(), ids, item}))), ({key}) => key);
   const owners = [...Map.groupBy(unassigned, ({part}) => part.project_id)].sort(([, a], [, b]) => total(b) - total(a));
-  const group = (key, title, sessions, action, {owner, seconds = sessions.reduce((sum, item) => sum + item.rounded_seconds, 0)} = {}) => el('details', {class: 'card group', open: openGroups.has(key),
-    ontoggle: event => { if (event.target.open) openGroups.add(key); else openGroups.delete(key); }},
-  el('summary', null, title, el('span', {class: 'muted'}, `${countSessions(sessions.length)}, ${hours(seconds)}`),
-    el('span', {class: 'spacer'}), action), sessionRows(sessions, siblings, owner));
+  const group = (key, title, sessions, action, {owner, seconds = sessions.reduce((sum, item) => sum + item.rounded_seconds, 0)} = {}) => {
+    const expanded = openGroups.has(key);
+    // Rendering rows can fetch details for sessions that were open elsewhere.
+    const rows = () => sessionRows(sessions, siblings, owner, key);
+    const body = el('div', {class: 'review-group-body'}, expanded && rows());
+    return el('details', {class: 'card review-group', open: expanded, ontoggle: event => {
+      if (!event.currentTarget.isConnected) return;
+      if (event.currentTarget.open) {
+        openGroups.add(key);
+        if (!body.hasChildNodes()) body.append(rows());
+      } else {
+        openGroups.delete(key);
+        body.replaceChildren();
+      }
+    }}, el('summary', {'data-focus': `review-${key}`},
+      el('span', {class: 'review-group-name'}, title, el('small', null, `${countSessions(sessions.length)} · ${hours(seconds)}`)), action), body);
+  };
+  const prefer = (key, ids) => el('button', {type: 'button', class: 'report-select', 'data-focus': `prefer-${key}`, 'aria-haspopup': 'listbox', onclick: event => {
+    event.preventDefault();
+    openPicker(event.currentTarget, {label: 'Always count as', placeholder: 'Choose a project…', items: ids.map(project).filter(Boolean)
+      .map(row => ({label: row.name, color: row.color, heading: 'Whenever both match', pick: () => preferProject(row.id, ids)}))});
+  }}, 'Always count as…');
+  const section = (title, hint, ...content) => el('section', {class: 'review-section'}, sectionIntro(title, hint), content);
   return [toolbar('Review'),
     !count && !unassigned.length && el('p', {class: 'card empty'}, 'Nothing to review in this period.'),
+    conflicts.length > 0 && section('Which task?', 'Choose a task where more than one matches.', el('div', {class: 'card'}, sessionRows(conflicts, siblings, undefined, 'task-conflicts'))),
+    pairs.size > 0 && section('Which project?', 'Review shared matches or set which project always wins.', [...pairs].map(([key, rows]) => {
+      const {ids} = rows[0];
+      return group(key, ids.map(id => project(id)?.name ?? id).join(' or '), rows.map(({item}) => item), prefer(key, ids));
+    })),
+    unassigned.length > 0 && section('No task yet', 'Label sessions individually or together by project.', owners.map(([id, rows]) => {
+      const sessions = rows.map(({item}) => item);
+      return group(`task-${id}`, el('span', {class: 'project-name'}, dot(project(id)?.color), project(id)?.name ?? 'Several projects'), sessions,
+        el('button', {type: 'button', class: 'add', 'data-focus': `label-${id}`, 'aria-haspopup': 'listbox', onclick: event => {
+          event.preventDefault();
+          pickTask(event.currentTarget, {sessions, owner: id});
+        }}, 'Label all…'), {owner: id, seconds: total(rows)});
+    })),
     branchReview(unassigned),
-    conflicts.length > 0 && el('section', null, el('h2', null, 'Which task?'), el('div', {class: 'card'}, sessionRows(conflicts, siblings))),
-    pairs.size > 0 && el('section', null, el('h2', null, 'Which project?'), [...pairs].map(([key, rows]) =>
-      group(key, el('span', null, rows[0].ids.map(id => project(id)?.name).join(' or ')), rows.map(({item}) => item),
-        el('span', {class: 'choices'}, rows[0].ids.map(project).filter(Boolean).map(row => el('button', {type: 'button', title: `${row.name} wins whenever both match`,
-          onclick: event => { event.preventDefault(); preferProject(row.id, rows[0].ids); }}, dot(row.color), `Always ${row.name}`)))))),
-    unassigned.length > 0 && el('section', null, el('h2', null, 'No task yet'), owners.map(([id, rows]) =>
-      group(`task-${id}`, el('span', {class: 'project-name'}, dot(project(id)?.color), project(id)?.name ?? 'Several projects'), rows.map(({item}) => item),
-        el('button', {type: 'button', 'data-focus': `label-${id}`, onclick: event => { event.preventDefault(); pickTask(event.currentTarget, {sessions: rows.map(({item}) => item), owner: id}); }}, 'Label all…'),
-        {owner: id, seconds: total(rows)}))),
   ];
 }
+
+const sectionIntro = (title, hint) => el('header', {class: 'report-section-intro'}, el('h2', null, title), el('p', {class: 'muted'}, hint));
 
 function settingsPage() {
   const {policy, config} = state.report;
   const minutes = {'0m': 'Off', '5m': '5 minutes', '10m': '10 minutes', '15m': '15 minutes', '20m': '20 minutes', '30m': '30 minutes', '45m': '45 minutes', '60m': '1 hour'};
   const row = (key, title, hint, values, name = value => value) => el('div', {class: 'setting'},
-    el('div', null, el('strong', null, title), el('p', {class: 'hint'}, hint)),
-    el('button', {type: 'button', 'data-focus': key, 'aria-label': `${title}: ${name(policy[key])}`, 'aria-haspopup': 'listbox', onclick: event => openPicker(event.currentTarget, {
+    el('div', null, el('strong', null, title), el('p', {class: 'muted'}, hint)),
+    el('button', {type: 'button', class: 'report-select', 'data-focus': key, 'aria-label': `${title}: ${name(policy[key])}`, 'aria-haspopup': 'listbox', onclick: event => openPicker(event.currentTarget, {
       label: title, placeholder: `${title}…`,
       items: [...new Set([...values, policy[key]])].map(value => ({label: name(value), checked: value === policy[key],
         pick: () => edit(`${title}: ${name(value)}`, ['config', {changes: [{table: ['report'], value: {...config.report, [key]: value}, expected: config.report}]}]).catch(() => {})})),
-    })}, name(policy[key]), ' ▾'));
+    })}, name(policy[key])));
   const label = value => minutes[value] ?? value;
-  return [el('header', {class: 'page-header'}, el('h1', null, 'Settings')), el('section', {class: 'card'},
-    row('timezone', 'Timezone', 'Used for all times, and for where a day begins.', ['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])]),
-    row('rounding', 'Round to', 'Each project and task in a session is rounded to the nearest multiple.', ['0m', '5m', '10m', '15m', '30m', '60m'], label),
-    row('block', 'Count parallel work in blocks of', 'Everything matching within a block gets all of it. Longer blocks count more time for work done in parallel.', ['5m', '10m', '15m', '30m'], label),
-    row('lead_in', 'Start a session early by', 'Work begins before it leaves a trace, such as a commit or a page visit. Never overlaps other sessions or idle time.', ['0m', '5m', '10m', '15m', '20m', '30m'], label),
-    row('inactivity_grace', 'End a session after', 'A longer gap without activity starts a new session.', ['5m', '10m', '15m', '20m', '30m', '45m', '60m'], label)),
-  el('h2', null, 'Never count'), el('p', {class: 'hint'}, 'Activity matching any of these is not work, and left out of all totals.'), exclusionList(),
-  el('h2', null, 'Sources'), el('p', {class: 'hint'}, 'What the scheduled import records on every machine using this config. Changes apply from the next import.'), sourceList()];
+  const section = (title, hint, content) => el('section', {class: 'settings-section'}, sectionIntro(title, hint), content);
+  return [el('header', {class: 'page-header'}, el('h1', null, 'Settings')),
+    section('Time and sessions', 'Choose how activity becomes time in a report.', el('div', {class: 'card'},
+      row('timezone', 'Timezone', 'Used for all times, and for where a day begins.', ['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])]),
+      row('rounding', 'Round to', 'Each project and task in a session is rounded to the nearest multiple.', ['0m', '5m', '10m', '15m', '30m', '60m'], label),
+      row('block', 'Count parallel work in blocks of', 'Everything matching within a block gets all of it. Longer blocks count more time for work done in parallel.', ['5m', '10m', '15m', '30m'], label),
+      row('lead_in', 'Start a session early by', 'Work begins before it leaves a trace, such as a commit or a page visit. Never overlaps other sessions or idle time.', ['0m', '5m', '10m', '15m', '20m', '30m'], label),
+      row('inactivity_grace', 'End a session after', 'A longer gap without activity starts a new session.', ['5m', '10m', '15m', '20m', '30m', '45m', '60m'], label))),
+    section('Never count', 'Activity matching any of these is left out of all totals.', exclusionList()),
+    section('Sources', 'What the scheduled import records on every machine using this config. Changes apply from the next import.', sourceList())];
 }
 
 const render = {report: reportPage, review: reviewPage, projects: () => labelPage('projects'), tasks: () => labelPage('tasks'), settings: settingsPage};
