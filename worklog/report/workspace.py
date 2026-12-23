@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 from stat import S_ISREG
 from threading import Lock
 
-from ..config import data_path, load_config, seconds, sources
+from ..config import data_path, inherited, load_config, seconds, sources
 from ..journal import Index, day_files, load
 from ..model import Event
 from . import matching, overview, sessions, settings, store
@@ -98,12 +98,13 @@ class Workspace:
                    'exclude': [{'id': EXCLUDED, 'patterns': parse_exclude(config)}], **store.load_records(root)}
         self._journal.refresh((root / 'activity').resolve())
         # Names and colors do not affect accounting.
-        key: object = (self._journal.revision, sources(config).get('activitywatch'),
+        trailers = inherited(config)
+        key: object = (self._journal.revision, sources(config).get('activitywatch'), trailers,
                        [(row['id'], row['patterns'], row['over']) for row in records['projects']],
                        [(row['id'], row['patterns'], row['projects']) for row in records['tasks']],
                        records['exclude'], records['entries'])
         if self._owners[0] != key:
-            entries = matching.reveal(self._journal.entries, Titles(
+            entries = matching.reveal(matching.inherit(self._journal.entries, trailers), Titles(
                 config, records['projects'] + records['tasks'] + records['exclude']))
             self._owners = key, entries, matching.classify(entries, records)
         _, entries, owners = self._owners

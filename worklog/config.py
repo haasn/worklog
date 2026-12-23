@@ -34,6 +34,7 @@ SOURCES = {
 FORGES = {name: source for name, source in SOURCES.items() if issubclass(source, Forge)}
 # Options which affect what reports show, not what is imported.
 SHOWN_TITLES = ('window_title', 'window_id')
+_REPORTED = {'activitywatch': SHOWN_TITLES, 'git': ('inherit',)}
 
 
 def config_path() -> Path:
@@ -80,14 +81,22 @@ def split_options(name: str, options: dict) -> tuple[bool, int | None, dict]:
     if not isinstance(enabled, bool):
         raise ValueError(f'{name}.enabled must be boolean')
     interval = seconds(f'{name}.interval', settings.pop('interval')) if 'interval' in settings else None
-    if name == 'activitywatch':
-        for key in SHOWN_TITLES:
-            settings.pop(key, None)
+    for key in _REPORTED.get(name, ()):
+        settings.pop(key, None)
     return enabled, interval, settings
+
+
+def inherited(config: dict) -> tuple[str, ...]:
+    """Return the commit trailers which other versions of a commit, and its branch, inherit."""
+    value = sources(config).get('git', {}).get('inherit', [])
+    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
+        raise ValueError('git.inherit must be a list of trailers, such as sponsored-by')
+    return tuple(sorted({item.lower() for item in value}))
 
 
 def check_source(name: str, options: dict) -> None:
     _, _, settings = split_options(name, options)
+    inherited({'source': {name: options}})
     for key in SHOWN_TITLES:
         _check_regexes(f'{name}.{key}', options.get(key, []))
     try:
@@ -158,7 +167,7 @@ def configure(name: str, assignments: list[str]) -> None:
             value = value.strip()
         elif key in ('port', 'backfill_days'):
             value = int(value)
-        elif key in ('identities', 'trailers'):
+        elif key in ('identities', 'trailers', 'inherit'):
             value = [part.strip() for part in value.split(',')]
             if not all(value):
                 raise ValueError(f'expected {key}=VALUE[,VALUE...]')

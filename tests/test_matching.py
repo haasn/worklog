@@ -1,6 +1,6 @@
 import unittest
 
-from worklog.report.matching import Matcher, classify, entries, reveal
+from worklog.report.matching import Matcher, classify, entries, inherit, reveal
 from worklog.report.patterns import Titles
 
 
@@ -32,6 +32,19 @@ class MatchingTest(unittest.TestCase):
             with self.subTest(fields=fields):
                 item, = entries([event('e', **fields)])
                 self.assertEqual(matcher(item.attributes), expected)
+
+    def test_trailers_are_inherited_by_commits_and_typical_branches(self):
+        rows = [('topic', 'fixup! a', None, 'X'), ('topic', 'a', 'X', 'X'), ('topic', 'b', None, 'X'),
+                ('topic', 'c', 'Y', 'Y'), ('topic', 'd', 'X', 'X'), ('topic', None, None, 'X'),
+                ('main', 'e', 'X', 'X'), ('main', 'f', None, None), ('main', 'a', None, 'X'),
+                ('mixed', 'g', 'X', 'X'), ('mixed', 'h', 'Y', 'Y'), ('mixed', 'i', None, None),
+                ('mostly', 'j', 'X', 'X'), *(('mostly', name, None, None) for name in 'klm')]
+        events = [{'v': 1, 'source': 'git', 'machine': 'm', 'id': str(number), 'type': 'git.commit', 'project': 'p',
+                   'ts': f'2026-01-01T00:{number:02d}:00Z', 'branch': branch,
+                   'data': {key: value for key, value in (('subject', subject), ('by', own)) if value}}
+                  for number, (branch, subject, own, _) in enumerate(rows)]
+        found = [dict(entry.attributes).get('data.by') for entry in inherit(entries(events), ['by'])]
+        self.assertEqual(found, [expected for *_, expected in rows])
 
     def test_precedence_and_overrides_settle_ambiguous_projects(self):
         a, b = record('a', ('project', 'x')), record('b', ('source', 'pi'))
