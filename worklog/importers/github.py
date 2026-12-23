@@ -1,6 +1,6 @@
 """Import GitHub user events, including GitHub Enterprise Server feeds."""
 
-from .forge import ForgeHTTPError, PublicForge, has_next, reference
+from .forge import ForgeHTTPError, Forge, has_next, reference
 
 
 _ACTIONS = {
@@ -15,7 +15,7 @@ _ACTIONS = {
 }
 
 
-class GitHub(PublicForge):
+class GitHub(Forge):
     source = 'github'
     domain = 'github.com'
     api_path = '/api/v3'

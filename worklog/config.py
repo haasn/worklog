@@ -12,7 +12,7 @@ from pathlib import Path
 from .importers.activitywatch import ActivityWatch
 from .importers.claude import Claude
 from .importers.fish import Fish
-from .importers.forge import PublicForge
+from .importers.forge import Forge
 from .importers.forgejo import Forgejo
 from .importers.git import Git
 from .importers.github import GitHub
@@ -99,7 +99,7 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
         changes = {'enabled': False, **changes}
     if create:
         settings = options | changes
-        if issubclass(SOURCES[name], PublicForge):
+        if issubclass(SOURCES[name], Forge):
             if 'username' not in settings:
                 raise ValueError(f'{name} requires username=NAME')
         check_source(name, settings)

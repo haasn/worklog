@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .config import SOURCES, Config
 from .credentials import tokens_for
-from .importers.forge import PublicForge
+from .importers.forge import Forge
 from .journal import Journal, sync_dir
 
 
@@ -67,10 +67,10 @@ def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
     counts = Counter()
     try:
         options = config.options.get(name, {})
-        if issubclass(SOURCES[name], PublicForge) and 'username' not in options:
+        if issubclass(SOURCES[name], Forge) and 'username' not in options:
             raise ValueError(f'set username in [source.{name}] first')
         importer = SOURCES[name](**options)
-        if isinstance(importer, PublicForge):
+        if isinstance(importer, Forge):
             importer.use_tokens(tokens_for(name))
         revision = getattr(importer, 'revision', 1)
         # Replay everything once to add what an older version did not record.

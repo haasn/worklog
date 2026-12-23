@@ -61,7 +61,7 @@ def timestamp(row, field):
     raise RuntimeError('invalid forge event timestamp')
 
 
-class PublicForge:
+class Forge:
     revision = 4
     source: str
     domain: str

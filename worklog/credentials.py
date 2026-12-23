@@ -9,12 +9,12 @@ from getpass import GetPassWarning, getpass
 from pathlib import Path
 
 from .config import SOURCES, config_path, sources
-from .importers.forge import PublicForge, token_text
+from .importers.forge import Forge, token_text
 from .private import read_private, write_private
 
 
 AUTH_SOURCES = {name: source for name, source in SOURCES.items()
-                if issubclass(source, PublicForge) and source.auth_scheme}
+                if issubclass(source, Forge) and source.auth_scheme}
 
 
 def _secrets(path: Path) -> dict[str, dict[str, str]]:
