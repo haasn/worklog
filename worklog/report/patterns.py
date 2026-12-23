@@ -97,7 +97,7 @@ class Patterns:
                 target = self._generic if pattern.field is None else self._fields[pattern.field]
                 target.append((pattern, record['id']))
 
-    def _applicable(self, source: str, field: str) -> Iterator[tuple[Pattern, str]]:
+    def applicable(self, source: str, field: str) -> Iterator[tuple[Pattern, str]]:
         for item in self._fields.get(field, ()):
             if item[0].source in (None, source):
                 yield item
@@ -111,7 +111,7 @@ class Patterns:
             key = source, field, value
             if (found := self._cache.get(key)) is None:
                 found = self._cache[key] = frozenset(
-                    owner for pattern, owner in self._applicable(source, field) if pattern.regex.search(value))
+                    owner for pattern, owner in self.applicable(source, field) if pattern.regex.search(value))
             (weak if field in FREE_TEXT else strong).update(found)
         return Matches(frozenset(strong), frozenset(weak))
 
@@ -120,15 +120,65 @@ class Patterns:
         found: dict[bool, dict[str, set[Reason]]] = {False: defaultdict(set), True: defaultdict(set)}
         for field, value in attributes:
             free = field in FREE_TEXT
-            for pattern, owner in self._applicable(source, field):
+            for pattern, owner in self.applicable(source, field):
                 if pattern.regex.search(value):
                     found[free][owner].add(Reason(pattern.key, pattern.regex.pattern, field, None if free else value))
         return found[False] or found[True]
 
     def fragments(self, source: str, field: str, value: str) -> Iterator[str]:
         """Find the parts of a value which match."""
-        for pattern, _ in self._applicable(source, field):
+        for pattern, _ in self.applicable(source, field):
             yield from (match[0] for match in pattern.regex.finditer(value) if match[0])
+
+
+class Found(NamedTuple):
+    """The positions of entries which a record matches. An entry can be in both sets."""
+    strong: set[int]
+    weak: set[int]
+
+
+def _key(patterns: dict[str, list[str]]) -> tuple:
+    return tuple((name, *regexes) for name, regexes in patterns.items())
+
+
+class Lookup:
+    """Entries by their distinct attributes, so that each pattern only searches a value once.
+
+    Another lookup can provide more attributes of the same entries.
+    """
+
+    def __init__(self, entries: Iterable[tuple[str, Iterable[tuple[str, str]]]], base: 'Lookup | None' = None):
+        self._base = base
+        self._values: dict[tuple[str, str], dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
+        self._found: dict[tuple, Found] = {}
+        for number, (source, attributes) in enumerate(entries):
+            for field, value in attributes:
+                self._values[source, field][value].append(number)
+
+    def search(self, patterns: dict[str, list[str]]) -> Found:
+        """Find the entries matching any pattern. The result may be shared, so do not modify it."""
+        if (known := self._found.get(_key(patterns))) is not None:
+            return known
+        result = Found(*map(set, self._base.search(patterns))) if self._base else Found(set(), set())
+        for pattern in compile_patterns(patterns):
+            for (source, field), values in self._values.items():
+                if pattern.source not in (None, source) or (
+                        field in _EXPLICIT if pattern.field is None else field != pattern.field):
+                    continue
+                target = result.weak if field in FREE_TEXT else result.strong
+                for value, numbers in values.items():
+                    if pattern.regex.search(value):
+                        target.update(numbers)
+        return result
+
+    def find(self, records: Iterable[dict]) -> dict[str, Found]:
+        """Search for the patterns of all records, and only remember these."""
+        records = list(records)
+        if self._base:
+            self._base.find(records)
+        result = {record['id']: self.search(record['patterns']) for record in records}
+        self._found = {_key(record['patterns']): result[record['id']] for record in records}
+        return result
 
 
 class Titles:
@@ -143,6 +193,8 @@ class Titles:
         except ValueError as exc:
             raise ValueError(f'[source.activitywatch]: {exc}') from None
         self._patterns = Patterns([*records, {'id': '', 'patterns': shown}])
+        # Titles with an equal key show the same parts.
+        self.key = self._apps, [pattern for pattern, _ in self._patterns.applicable('activitywatch', TITLE)]
         self._cache: dict[tuple[str, str], tuple[str, ...]] = {}
 
     def __call__(self, app: str, title: str) -> tuple[str, ...]:

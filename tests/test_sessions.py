@@ -2,7 +2,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 
 from worklog.report.matching import classify, entries
-from worklog.report.sessions import build
+from worklog.report.sessions import Cache, build
 
 DAY = datetime(2026, 1, 1, tzinfo=UTC)
 MINUTE = 60 * 10**6
@@ -35,7 +35,7 @@ def edit(start, end, *, cover=None, **fields):
 class SessionsTest(unittest.TestCase):
     """Projects `a`, `b` and `c` match by name; the first two have a task each. `x` is excluded."""
 
-    def build(self, events, *edits, tasks=('a', 'b'), assigned=(), lead=0):
+    def build(self, events, *edits, tasks=('a', 'b'), assigned=(), lead=0, cache=None):
         projects = [{'id': name, 'over': [], 'patterns': {'project': [f'^{name}$', '^ab$'] if name in 'ab' else [f'^{name}$']}} for name in 'abc']
         tasks = [{'id': name.upper(), 'projects': [name], 'patterns': {'project': [f'^{name}$']}}
                  for name in tasks]
@@ -43,7 +43,7 @@ class SessionsTest(unittest.TestCase):
                    'exclude': [{'id': 'excluded', 'patterns': {'project': ['^x$']}}],
                    'entries': [{'ref': [entry['source'], entry['id']], 'project_id': name} for entry, name in assigned]}
         items = entries(events)
-        return build(items, classify(items, records), records, 10 * MINUTE, lead=lead * MINUTE)
+        return build(items, classify(items, records), records, 10 * MINUTE, lead=lead * MINUTE, cache=cache)
 
     def spans(self, *args, **kwargs):
         return [((s.start - ORIGIN) / MINUTE, (s.end - ORIGIN) / MINUTE,
@@ -56,6 +56,14 @@ class SessionsTest(unittest.TestCase):
     def test_only_a_gap_over_the_grace_ends_a_session(self):
         events = [event(0, 'a'), event(10, 'c', machine='laptop'), event(20, 'a'), event(31, 'a')]
         self.assertEqual(self.spans(events), [(0, 20, 'A'), (31, 31, 'A')])
+
+    def test_cached_sessions_follow_changes_elsewhere(self):
+        late = [event(1000, 'a'), event(1005, 'a')]
+        cache = Cache()
+        for events, edits in ((late, []), ([event(0, 'b'), *late], []),
+                              ([event(0, 'b'), *late], [edit(500, 1000, task_id='B')]),
+                              ([event(0, 'b'), event(400, 'b', until=990), *late], [])):
+            self.assertEqual(self.build(events, *edits, cache=cache), self.build(events, *edits))
 
     def test_lead_in_stops_at_whatever_is_known(self):
         idle = event(70, until=90, kind='desktop.idle')

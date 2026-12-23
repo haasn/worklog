@@ -15,7 +15,7 @@ from .edits import (config_changes, edit_entries, edit_session, edit_task, find_
                     save_records, session_revision, undo_edit)
 from .matching import SECOND, Entry, Owners
 from .overview import Ledger, stamp
-from .patterns import EXCLUDED, TITLE, UNSPECIFIC, Patterns, Reason, Titles, parse_exclude, parse_projects
+from .patterns import EXCLUDED, TITLE, UNSPECIFIC, Lookup, Patterns, Reason, Titles, parse_exclude, parse_projects
 from .projects import git_projects
 
 # Attributes worth suggesting for a new project. Others are shared or too specific.
@@ -106,8 +106,11 @@ class Workspace:
     def __init__(self) -> None:
         self._lock = Lock()
         self._journal = _Journal()
-        self._owners: tuple[object, list[Entry], list[Owners]] = (None, [], [])
+        self._inherited: tuple[object, list[Entry], Lookup] = (None, [], Lookup(()))
+        self._revealed: tuple[object, list[Entry], Lookup] = (None, [], Lookup(()))
+        self._owners: tuple[object, list[Owners]] = (None, [])
         self._sessions: tuple[object, list[sessions.Session]] = (None, [])
+        self._segments = sessions.Cache()
         self._counts: tuple[object, dict[str, Counter[str]]] = (None, {})
 
     def _ledger(self) -> Ledger:
@@ -124,17 +127,30 @@ class Workspace:
                        [(row['id'], row['patterns'], row['projects']) for row in records['tasks']],
                        records['exclude'], records['entries'])
         if self._owners[0] != key:
-            entries = matching.reveal(matching.inherit(self._journal.entries, trailers), Titles(
-                config, records['projects'] + records['tasks'] + records['exclude']))
-            self._owners = key, entries, matching.classify(entries, records)
-        _, entries, owners = self._owners
+            self._reveal(trailers, Titles(config, records['projects'] + records['tasks'] + records['exclude']))
+            _, entries, index = self._revealed
+            self._owners = key, matching.classify(entries, records, index)
+        entries, owners = self._revealed[1], self._owners[1]
         grace = seconds('report.inactivity_grace', policy['inactivity_grace']) * SECOND
         block = seconds('report.block', policy['block']) * SECOND
         lead = seconds('report.lead_in', policy['lead_in']) * SECOND if policy['lead_in'] != '0m' else 0
         key = key, grace, block, lead, records['sessions']
         if self._sessions[0] != key:
-            self._sessions = key, sessions.build(entries, owners, records, grace, block, lead)
+            self._sessions = key, sessions.build(entries, owners, records, grace, block, lead, self._segments)
         return Ledger(entries, owners, self._sessions[1], records, policy)
+
+    def _reveal(self, trailers: Iterable[str], titles: Titles) -> None:
+        """Update the entries, unless only rules which cannot affect them have changed."""
+        key: object = self._journal.revision, trailers
+        if self._inherited[0] != key:
+            entries = matching.inherit(self._journal.entries, trailers)
+            self._inherited = key, entries, matching.index(entries)
+        key = key, titles.key
+        if self._revealed[0] != key:
+            _, known, lookup = self._inherited
+            entries = matching.reveal(known, titles)
+            added = ((entry.event['source'], entry.attributes[len(before.attributes):]) for before, entry in zip(known, entries))
+            self._revealed = key, entries, Lookup(added, lookup)
 
     def report(self, params: Mapping[str, str]) -> dict:
         with self._lock:
@@ -237,29 +253,33 @@ class Workspace:
         scope = set(draft['projects'])
         with self._lock:
             ledger = self._ledger()
-            others = Patterns(row for row in ledger.records['projects'] if row['id'] != body.get('id'))
-            count = 0
-            last = None
+            entries, owners, lookup = ledger.entries, ledger.owners, self._revealed[2]
+            own = lookup.search(draft['patterns'])
+            rows = [row for row in ledger.records['projects'] if row['id'] != body.get('id')]
+            others = Patterns(rows)
+            matched = sorted(number for number in own.strong | own.weak if not scope or scope & owners[number].projects)
+            found = {row['id']: lookup.search(row['patterns']) for row in rows}
+            certain = set().union(*(strong for strong, _ in found.values()))
             shared: Counter[str] = Counter()
             reasons: dict[str, _Rules] = defaultdict(_Rules)
             claimed: Counter[str] = Counter()
             overridden = {tuple(row['ref']) for row in ledger.records['entries']}
-            for entry, owner in zip(ledger.entries, ledger.owners):
-                source, attributes = entry.event['source'], entry.attributes + entry.hidden
-                own = matcher(source, attributes)
-                if own.best and (not scope or scope & owner.projects):
-                    count += 1
-                    last = entry.start
-                    other = others(source, attributes)
-                    # Matching only free text gives way to any other match.
-                    if also := other.strong if own.strong else () if other.strong else other.weak:
-                        shared.update(also)
-                        mine, theirs = (rules.reasons(source, attributes) for rules in (matcher, others))
-                        for project in also:
-                            reasons[project].add(None, mine['draft'])
-                            reasons[project].add(project, theirs[project])
-                    if (own.strong or not other.strong) and entry.ref not in overridden:
-                        claimed.update(owner.projects - {EXCLUDED})
+            for number in matched:
+                entry = entries[number]
+                # Matching only free text gives way to any other match.
+                strong = number in own.strong
+                if not strong and number in certain:
+                    continue
+                if also := [project for project, other in found.items() if number in (other.strong if strong else other.weak)]:
+                    shared.update(also)
+                    source, attributes = entry.event['source'], entry.attributes + entry.hidden
+                    mine, theirs = (rules.reasons(source, attributes) for rules in (matcher, others))
+                    for project in also:
+                        reasons[project].add(None, mine['draft'])
+                        reasons[project].add(project, theirs[project])
+                if entry.ref not in overridden:
+                    claimed.update(owners[number].projects - {EXCLUDED})
+            count, last = len(matched), entries[matched[-1]].start if matched else None
             return {'count': count, 'last': stamp(last) if last is not None else None,
                     'shared': [{'project_id': project, 'count': number, 'rules': reasons[project].describe()}
                                for project, number in shared.most_common()],
