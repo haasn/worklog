@@ -75,6 +75,9 @@ def merge(index: Index, event: Event) -> str:
                 raise ValueError(f'conflicting observation {key!r}')
         # Keep the first known value: a repository can be renamed.
         details = new | old
+        # Add the repository to the branch of someone else's pull request.
+        if 'branch' in old and new.get('branch', '').endswith(f":{old['branch']}"):
+            details['branch'] = new['branch']
         enriched = details != old
         event = _join_details(candidate, details)
         if 'duration' in previous and 'duration' in event:
