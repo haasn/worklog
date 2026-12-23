@@ -64,7 +64,7 @@ def timestamp(row, field):
 
 
 class PublicForge:
-    revision = 3
+    revision = 4
     source: str
     domain: str
     api_path: str
@@ -215,6 +215,15 @@ class PublicForge:
         if isinstance(before, str) and _commit.fullmatch(before):
             page = f'compare/{before}...{after}'
         return f'{self.web_url}/{repository}{separator}/{page}'
+
+    def source_branch(self, branch, repository, author):
+        """Name the branch of a pull request, along with its repository if it is someone else's."""
+        repository, author = (value if isinstance(value, str) else '' for value in (repository, author))
+        if self.username.lower() in (repository.partition('/')[0].lower(), author.lower()):
+            return branch
+        # The repository may have been deleted.
+        prefix = repository or author
+        return f'{prefix}:{branch}' if branch and prefix else branch
 
     def pushed_ref(self, row):
         """Return the full name of the ref changed by a push."""

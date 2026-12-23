@@ -82,7 +82,9 @@ class GitLab(PublicForge):
             data['text'] = self.lookup(url, f'projects/{repository_id}/issues/{number}', auth).get('description')
         if item == 'pull_request' and 'item_number' in data:
             request = self.lookup(url, f'projects/{repository_id}/merge_requests/{number}', auth)
-            data['branch'] = request.get('source_branch')
+            source = self.repository(request.get('source_project_id'), url, auth)
+            author = (request.get('author') or {}).get('username')
+            data['branch'] = self.source_branch(request.get('source_branch'), source, author)
             if kind == 'pull_request.opened':
                 data['text'] = request.get('description')
         return data

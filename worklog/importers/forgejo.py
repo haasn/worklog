@@ -96,7 +96,9 @@ class Forgejo(PublicForge):
             data = reference(repository, item, number, title or found.get('title'))
             head = found.get('head') or {}
             # The ref of a deleted branch is `refs/pull/N/head`, but the label keeps its name.
-            data['branch'] = head.get('label' if str(head.get('ref')).startswith('refs/') else 'ref')
+            branch = head.get('label' if str(head.get('ref')).startswith('refs/') else 'ref')
+            source = (head.get('repo') or {}).get('full_name')
+            data['branch'] = self.source_branch(branch, source, (found.get('user') or {}).get('login'))
             data['url'] = comment.get('html_url') or f'{self.web_url}/{repository}/{page}/{number}'
             data['text'] = comment.get('body')
             if kind in ('issue.opened', 'pull_request.opened'):
