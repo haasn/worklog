@@ -106,7 +106,7 @@ class Workspace:
     def __init__(self) -> None:
         self._lock = Lock()
         self._journal = _Journal()
-        self._inherited: tuple[object, list[Entry]] = (None, [])
+        self._inherited: tuple[object, list[Entry], Lookup] = (None, [], Lookup(()))
         self._revealed: tuple[object, list[Entry], Lookup] = (None, [], Lookup(()))
         self._owners: tuple[object, list[Owners]] = (None, [])
         self._sessions: tuple[object, list[sessions.Session]] = (None, [])
@@ -143,11 +143,14 @@ class Workspace:
         """Update the entries, unless only rules which cannot affect them have changed."""
         key: object = self._journal.revision, trailers
         if self._inherited[0] != key:
-            self._inherited = key, matching.inherit(self._journal.entries, trailers)
+            entries = matching.inherit(self._journal.entries, trailers)
+            self._inherited = key, entries, matching.index(entries)
         key = key, titles.key
         if self._revealed[0] != key:
-            entries = matching.reveal(self._inherited[1], titles)
-            self._revealed = key, entries, matching.index(entries)
+            _, known, lookup = self._inherited
+            entries = matching.reveal(known, titles)
+            added = ((entry.event['source'], entry.attributes[len(before.attributes):]) for before, entry in zip(known, entries))
+            self._revealed = key, entries, Lookup(added, lookup)
 
     def report(self, params: Mapping[str, str]) -> dict:
         with self._lock:

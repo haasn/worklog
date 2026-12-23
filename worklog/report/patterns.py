@@ -142,9 +142,13 @@ def _key(patterns: dict[str, list[str]]) -> tuple:
 
 
 class Lookup:
-    """Entries by their distinct attributes, so that each pattern only searches a value once."""
+    """Entries by their distinct attributes, so that each pattern only searches a value once.
 
-    def __init__(self, entries: Iterable[tuple[str, Iterable[tuple[str, str]]]]):
+    Another lookup can provide more attributes of the same entries.
+    """
+
+    def __init__(self, entries: Iterable[tuple[str, Iterable[tuple[str, str]]]], base: 'Lookup | None' = None):
+        self._base = base
         self._values: dict[tuple[str, str], dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
         self._found: dict[tuple, Found] = {}
         for number, (source, attributes) in enumerate(entries):
@@ -155,7 +159,7 @@ class Lookup:
         """Find the entries matching any pattern. The result may be shared, so do not modify it."""
         if (known := self._found.get(_key(patterns))) is not None:
             return known
-        result = Found(set(), set())
+        result = Found(*map(set, self._base.search(patterns))) if self._base else Found(set(), set())
         for pattern in compile_patterns(patterns):
             for (source, field), values in self._values.items():
                 if pattern.source not in (None, source) or (
@@ -170,6 +174,8 @@ class Lookup:
     def find(self, records: Iterable[dict]) -> dict[str, Found]:
         """Search for the patterns of all records, and only remember these."""
         records = list(records)
+        if self._base:
+            self._base.find(records)
         result = {record['id']: self.search(record['patterns']) for record in records}
         self._found = {_key(record['patterns']): result[record['id']] for record in records}
         return result
