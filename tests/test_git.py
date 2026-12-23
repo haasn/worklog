@@ -89,6 +89,21 @@ class GitTest(unittest.TestCase):
             self.assertEqual(len(batch.events), kept)
             self.assertEqual(list(Git(str(self.root), identities).poll('desktop', batch.cursor)), [])
 
+    def test_authored_commits_survive_rebases(self):
+        def poll(cursor=None, machine='desktop'):
+            batches = list(Git(str(self.root), ['private@example.org'], ['sponsored-by']).poll(machine, cursor))
+            return ([e for batch in batches for e in batch.events if e['type'] == 'git.authored'],
+                    batches[-1].cursor if batches else cursor)
+        self.run_git('commit', '-q', '--allow-empty', '-m', 'one', '--date=@1000 +0000')
+        (first,), cursor = poll()
+        self.assertEqual((first['ts'], first['data']), ('1970-01-01T00:16:40+00:00', {'subject': 'one'}))
+        self.assertEqual(poll(cursor), ([], cursor))
+        self.run_git('branch', 'old')
+        self.run_git('commit', '-q', '--amend', '--allow-empty', '-m', 'two', '-m', 'Sponsored-by: Me')
+        self.run_git('commit', '-q', '--allow-empty', '-m', 'other', '--author=Other <other@example.org>')
+        for found, _ in (poll(cursor), poll(machine='laptop')):
+            self.assertEqual([(e['id'], e['data']['sponsored-by']) for e in found], [(first['id'], ['Me'])])
+
     def test_branches(self):
         commit = b'a' * 40
         history = [(b'commit: x', 'main'),
