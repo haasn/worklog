@@ -21,13 +21,18 @@ const unfiltered = () => Object.fromEntries(filters().map(key => [key, null]));
 const byId = id => document.getElementById(id);
 const openGroups = new Set();
 
-/** What needs a decision. */
+/** The session and part pairs with the most time first. */
+const longestFirst = pairs => pairs.sort((a, b) => b.part.rounded_seconds - a.part.rounded_seconds || b.part.actual_seconds - a.part.actual_seconds);
+const total = pairs => pairs.reduce((sum, {part}) => sum + part.rounded_seconds, 0);
+
+/** What needs a decision, the most time first. */
 function pending() {
   const sessions = state.report.sessions.filter(item => !isShort(item) && !['excluded', 'unclaimed'].includes(item.status));
-  const conflicts = sessions.filter(item => item.status === 'conflict');
-  const ambiguous = sessions.filter(item => item.ambiguous.length);
-  const unassigned = sessions.flatMap(item => item.parts.filter(part => part.rounded_seconds && !part.task_id && !part.candidates.length && !part.labelled)
-    .map(part => ({item, part})));
+  const conflicts = [...new Set(longestFirst(sessions.filter(item => item.status === 'conflict')
+    .flatMap(item => item.parts.filter(part => part.candidates.length).map(part => ({item, part})))).map(({item}) => item))];
+  const ambiguous = sessions.filter(item => item.ambiguous.length).sort((a, b) => b.rounded_seconds - a.rounded_seconds);
+  const unassigned = longestFirst(sessions.flatMap(item => item.parts.filter(part => part.rounded_seconds && !part.task_id && !part.candidates.length && !part.labelled)
+    .map(part => ({item, part}))));
   return {sessions, conflicts, ambiguous, unassigned, count: sessions.filter(item => item.needs_review).length};
 }
 
@@ -150,7 +155,7 @@ const toolbar = (...extra) => el('div', {class: 'toolbar'}, periodBar(), filterB
 function reviewPage() {
   const {sessions: siblings, conflicts, ambiguous, unassigned, count} = pending();
   const pairs = Map.groupBy(ambiguous.flatMap(item => item.ambiguous.map(ids => ({key: ids.join(), ids, item}))), ({key}) => key);
-  const owners = Map.groupBy(unassigned, ({part}) => part.project_id);
+  const owners = [...Map.groupBy(unassigned, ({part}) => part.project_id)].sort(([, a], [, b]) => total(b) - total(a));
   const group = (key, title, sessions, action, {owner, seconds = sessions.reduce((sum, item) => sum + item.rounded_seconds, 0)} = {}) => el('details', {class: 'card group', open: openGroups.has(key),
     ontoggle: event => { if (event.target.open) openGroups.add(key); else openGroups.delete(key); }},
   el('summary', null, title, el('span', {class: 'muted'}, `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}, ${hours(seconds)}`),
@@ -163,10 +168,10 @@ function reviewPage() {
       group(key, el('span', null, rows[0].ids.map(id => project(id)?.name).join(' or ')), rows.map(({item}) => item),
         el('span', {class: 'choices'}, rows[0].ids.map(project).filter(Boolean).map(row => el('button', {type: 'button', title: `${row.name} wins whenever both match`,
           onclick: event => { event.preventDefault(); preferProject(row.id, rows[0].ids); }}, dot(row.color), `Always ${row.name}`)))))),
-    unassigned.length > 0 && el('section', null, el('h2', null, 'No task yet'), [...owners].map(([id, rows]) =>
+    unassigned.length > 0 && el('section', null, el('h2', null, 'No task yet'), owners.map(([id, rows]) =>
       group(`task-${id}`, el('span', {class: 'project-name'}, dot(project(id)?.color), project(id)?.name ?? 'Several projects'), rows.map(({item}) => item),
         el('button', {type: 'button', 'data-focus': `label-${id}`, onclick: event => { event.preventDefault(); pickTask(event.currentTarget, {sessions: rows.map(({item}) => item), owner: id}); }}, 'Label all…'),
-        {owner: id, seconds: rows.reduce((sum, {part}) => sum + part.rounded_seconds, 0)}))),
+        {owner: id, seconds: total(rows)}))),
   ];
 }
 
