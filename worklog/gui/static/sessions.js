@@ -3,24 +3,20 @@ import {shade} from './colors.js';
 import {el, external} from './dom.js';
 import {describeLoss, saveExclusions} from './exclude.js';
 import {fieldName, hidden, nextColor, rank} from './fields.js';
-import {closePopover, dot, openPicker, openPopover} from './picker.js';
+import {dot, openPicker} from './picker.js';
 import {taskRecord} from './patterns.js';
 import {askRules} from './rules.js';
-import {edit, link, project, query, state, task, timezone, update} from './state.js';
+import {addSession, adjustTime, canMerge, excludeSessions, mergeSessions, splitSession} from './session-edit.js';
+import {edit, link, onChange, project, query, state, task, timezone, update} from './state.js';
 import {byName, countSessions, plural} from './text.js';
-import {addDays, dayStart, formatDate, hours, localDate, localTime, sessionTimes, timeLabel} from './time.js';
+import {addDays, dayStart, formatDate, hours, localDate, sessionTimes, timeLabel} from './time.js';
+import {heading, showDialog} from './ui.js';
 
-const MINUTE = 60_000;
-const SNAP = 5 * MINUTE;
+const HOUR = 3_600_000;
 const DAYS = 31;
-const expanded = new Set();
 const details = new WeakMap();
-let shownDays = DAYS;
-let shownFor;
-let showShort = false;
 let showEverything = false;
 
-const iso = value => new Date(value).toISOString();
 const ms = value => Date.parse(value);
 const names = ids => ids.map(id => id === 'excluded' ? 'Excluded' : project(id)?.name ?? id).join(' or ');
 const current = kind => state.report[kind].filter(row => !row.archived).sort(byName);
@@ -29,44 +25,34 @@ export const isShort = session => !session.rounded_seconds && session.status !==
 /** Whether rules exclude all of a session, rather than a choice by hand. */
 const isRuledOut = session => session.parts.every(part => part.project_id === 'excluded');
 
-const projectsOf = session => [...new Set(session.parts.map(part => part.project_id))];
-
-/** The parts of a session which match the project and task filters. */
-function covered(session) {
+/** Match the selected project and task once before processing a list. */
+function reportParts() {
   const params = query();
-  if (params.get('project') === 'excluded' && session.status === 'excluded') return session.parts;
-  const covers = (key, find, id) => !params.has(key) || (params.get(key) === 'excluded' ? 'excluded' : find(params.get(key))?.id ?? null) === id;
-  return session.parts.filter(part => covers('project', project, part.project_id) && covers('task', task, part.task_id));
+  const owner = params.get('project') === 'excluded' ? 'excluded' : project(params.get('project'))?.id ?? null;
+  const label = task(params.get('task'))?.id ?? null;
+  return session => owner === 'excluded' && session.status === 'excluded' ? session.parts : session.parts.filter(part =>
+    (!params.has('project') || owner === part.project_id) && (!params.has('task') || label === part.task_id));
 }
+
+const rounded = parts => parts.reduce((sum, part) => sum + part.rounded_seconds, 0);
 
 /** The rounded time of the parts of a session which the report covers. */
-export const share = session => covered(session).reduce((sum, part) => sum + part.rounded_seconds, 0);
+export const share = session => rounded(reportParts()(session));
 
-/** Edit a session, and keep showing its details if they were open. */
-function change(session, message, ...steps) {
-  return edit(message, ...steps).then(() => {
-    if (!expanded.delete(session.id)) return;
-    const start = ms(session.start) + 1;
-    const now = state.report.sessions.find(item => ms(item.start) <= start && start < ms(item.end)) ??
-      state.report.sessions.find(item => ms(item.start) >= ms(session.start));
-    if (now) expanded.add(now.id);
-    update();
-  }).catch(() => {});  // Already shown.
-}
+const change = (message, ...steps) => edit(message, ...steps).catch(() => {});
 
 /** Choose the task of whole sessions, or only of their parts in the project `owner`. */
 export function pickTask(anchor, {sessions, owner, onpick}) {
-  const [session] = sessions;
   const parts = sessions.flatMap(item => item.parts).filter(part => owner === undefined || part.project_id === owner);
   const owners = new Set(parts.map(part => part.project_id));
   const candidates = sessions.length === 1 ? parts.flatMap(part => part.candidates) : [];
   const scope = owner === undefined ? {} : {project_id: owner ?? 'none'};
   const ids = sessions.map(item => item.id);
-  const clear = () => change(session, 'Removed the task', ['session', {op: 'label', ids, ...scope, task_id: null}]);
+  const clear = () => change('Removed the task', ['session', {op: 'label', ids, ...scope, task_id: null}]);
   /** Label with a task, which is saved as well if it is new or gets more patterns. */
   const label = row => askRules(anchor, {title: `Also detect ${row.name} by…`,
     action: count => count ? `Label and add ${plural(count, 'rule', 'rules')}` : 'Label only',
-    patterns: row.patterns, projects: row.projects, ids, owner: scope.project_id, onsubmit: patterns => change(session, `Labelled ${row.name}`, ['session',
+    patterns: row.patterns, projects: row.projects, ids, owner: scope.project_id, onsubmit: patterns => change(`Labelled ${row.name}`, ['session',
     {op: 'label', ids, ...scope, ...(patterns || !row.id ? {task: taskRecord({...row, ...(patterns && {patterns})})} : {task_id: row.id})}])});
   const tasks = current('tasks');
   const linked = tasks.filter(row => row.projects.some(id => owners.has(id)));
@@ -95,11 +81,11 @@ export function pickTask(anchor, {sessions, owner, onpick}) {
 const exclude = (anchor, session) => askRules(anchor, {
   title: 'Always exclude by…', action: count => count ? 'Always exclude' : 'Only this session', describe: describeLoss,
   patterns: state.report.exclude, ids: [session.id],
-  onsubmit: patterns => change(session, patterns ? 'Added to what is always excluded' : 'Excluded the session',
+  onsubmit: patterns => change(patterns ? 'Added to what is always excluded' : 'Excluded the session',
     patterns ? saveExclusions(patterns) : ['session', {op: 'exclude', ids: [session.id], excluded: true}]),
 });
 
-const reset = session => change(session, 'Back to automatic', ['session', {op: 'reset', ids: [session.id]}]);
+const reset = session => change('Back to automatic', ['session', {op: 'reset', ids: [session.id]}]);
 
 export function preferProject(winner, ids) {
   return edit(`${project(winner).name} takes precedence`, ['prefer', {project_id: winner, over: ids.filter(id => id !== winner)}]).catch(() => {});
@@ -114,7 +100,7 @@ function pickOwner(anchor, session, ids) {
       ...owners.map(row => ({label: row.name, color: row.color, heading: 'Only in this session', pick: async () => {
         const {entries} = await detail(session);
         const refs = entries.filter(entry => entry.projects.join() === ids.join()).map(entry => entry.ref);
-        change(session, `Moved to ${row.name}`, ['entries', {refs, project_id: row.id}]);
+        change(`Moved to ${row.name}`, ['entries', {refs, project_id: row.id}]);
       }})),
     ],
   });
@@ -123,7 +109,10 @@ function pickOwner(anchor, session, ids) {
 function detail(session) {
   if (!details.has(state.report)) details.set(state.report, new Map());
   const cache = details.get(state.report);
-  if (!cache.has(session.id)) cache.set(session.id, api(`/api/session?${new URLSearchParams({id: session.id})}`));
+  if (!cache.has(session.id)) cache.set(session.id, api(`/api/session?${new URLSearchParams({id: session.id})}`).catch(error => {
+    cache.delete(session.id);
+    throw error;
+  }));
   return cache.get(session.id);
 }
 
@@ -145,59 +134,13 @@ const describe = session => [
   session.status === 'unclaimed' ? 'Outside your projects' : session.parts.map(partName).filter((name, index, all) => all.indexOf(name) === index).join(', '),
 ].filter(Boolean).join(' · ');
 
-const starts = new Map();
-function midnight(date) {
-  const key = `${timezone()} ${date}`;
-  if (!starts.has(key)) starts.set(key, dayStart(ms(date), timezone()));
-  return starts.get(key);
-}
-
-/** Divide sessions which cross midnight in the same way as the report does. */
-function dayTotal(date, sessions) {
-  const start = midnight(date);
-  const end = midnight(addDays(date, 1));
-  return sessions.reduce((sum, item) => {
-    const overlap = Math.min(ms(item.end), end) - Math.max(ms(item.start), start);
-    return overlap > 0 ? sum + share(item) * overlap / (ms(item.end) - ms(item.start)) : sum;
-  }, 0);
-}
-
-function dayTrack(date, sessions) {
-  const start = midnight(date);
-  const end = midnight(addDays(date, 1));
-  const position = value => 100 * (Math.min(Math.max(value, start), end) - start) / (end - start);
-  const ticks = [];
-  for (let at = start; at < end; at += 60 * MINUTE) {
-    const hour = Number(localTime(at, timezone()).slice(11, 13));
-    if (at > start && hour % 6 === 0) ticks.push([position(at), hour]);
-  }
-  const place = (node, left, right) => {
-    node.style.left = `${left}%`;
-    if (right !== undefined) node.style.width = `${right - left}%`;
-    return node;
-  };
-  return el('div', {class: 'track'},
-    ticks.map(([at, hour]) => place(el('span', {class: 'tick', 'aria-hidden': 'true'}, hour), at)),
-    sessions.filter(item => item.start !== item.end && ms(item.start) < end && ms(item.end) > start).map(item => {
-      const node = place(el('button', {type: 'button', tabindex: -1, title: describe(item), 'aria-label': describe(item),
-        class: `segment ${item.status}${expanded.has(item.id) ? ' open' : ''}`,
-        onclick: () => {
-          expanded.add(item.id);
-          update();
-          document.getElementById(`session-${item.id}`)?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
-        }}), position(ms(item.start)), position(ms(item.end)));
-      if (item.status !== 'excluded') node.style.background = fill(item);
-      return node;
-    }));
-}
-
-function taskButton(session, part) {
+function taskButton(session, part, style = 'label') {
   const chosen = task(part.task_id);
   const names = part.candidates.map(id => task(id)?.name).filter(Boolean).join(' or ');
   const label = chosen?.name ?? (names ? `${names}?` : '+ Task');
   return el('button', {type: 'button', 'data-focus': `task-${session.start}-${part.project_id}-${part.task_id}`,
     'aria-label': session.parts.length > 1 ? `${label}, ${partName(part)}` : null, 'aria-haspopup': 'listbox',
-    class: `label ${chosen ? '' : names ? 'warning' : 'empty-label'}`, disabled: session.start === session.end,
+    class: `${style} ${chosen ? '' : names ? 'warning' : 'empty-label'}`, disabled: session.start === session.end,
     onclick: event => pickTask(event.currentTarget, {sessions: [session], owner: part.project_id})},
   chosen && dot(chosen.color), label);
 }
@@ -221,231 +164,16 @@ function tagLink({title, ...tag}) {
   return node;
 }
 
-/** With `owner`, only show the details of that project at first. */
-function sessionRow(session, siblings, owner) {
-  const open = expanded.has(session.id);
-  const toggle = () => { if (!expanded.delete(session.id)) expanded.add(session.id); update(); };
-  const selected = covered(session);
-  const counted = selected.filter(part => part.rounded_seconds);
-  // The parts which round to zero are only worth showing among the details.
-  const parts = open ? session.parts : counted.length ? counted : selected.slice(0, 1);
-  const duration = (rounded, actual) => el('div', {class: 'session-duration'}, el('strong', null, hours(rounded)), el('small', null, hours(actual)));
-  const taskCell = part => el('div', {class: 'session-task'}, session.status === 'excluded' || part.project_id === 'excluded' ? el('span', {class: 'badge'}, 'Excluded') : taskButton(session, part));
-  const single = parts.length === 1 || session.status === 'excluded';
-  const [part] = parts;
-  const details = [ownerButtons(session), session.tags.map(tagLink)];
-  return el('li', {id: `session-${session.id}`, class: `session ${session.status}${open ? ' open' : ''}`},
-    el('div', {class: 'session-row', onclick: event => { if (!event.target.closest('button, a')) toggle(); }},
-      el('button', {type: 'button', class: 'session-time', 'aria-expanded': String(open), 'data-focus': `session-${session.start}`, onclick: toggle},
-        el('span', {class: 'chevron', 'aria-hidden': 'true'}, '›'), sessionTimes(session, timezone())),
-      single ? [taskCell(part), el('div', {class: 'session-projects'}, projectName(session, part), details),
-        duration(part.rounded_seconds, session.parts.length > 1 ? part.actual_seconds : session.actual_seconds)] : [
-        parts.map(item => el('div', {class: 'session-part'}, taskCell(item), el('div', {class: 'session-projects'}, projectName(session, item)),
-          duration(item.rounded_seconds, item.actual_seconds))),
-        details.flat().length > 0 && el('div', {class: 'session-projects session-details'}, details)]),
-    open && sessionPanel(session, siblings, owner));
-}
-
-/** A zoomed track to split a session, or drag its edges. */
-function editTrack(session, spans) {
-  const start = ms(session.start);
-  const end = ms(session.end);
-  const margin = Math.max(30 * MINUTE, (end - start) * .15);
-  const [left, right] = [start - margin, end + margin];
-  const position = value => 100 * (value - left) / (right - left);
-  let [from, to] = [start, end];
-  const range = el('div', {class: 'range'});
-  const readout = el('output', {class: 'readout'});
-  const node = el('div', {class: 'edit-track'});
-  const at = event => {
-    const box = node.getBoundingClientRect();
-    return Math.round((left + (event.clientX - box.left) / box.width * (right - left)) / SNAP) * SNAP;
-  };
-  const show = () => {
-    range.style.left = `${position(from)}%`;
-    range.style.width = `${position(to) - position(from)}%`;
-    readout.textContent = `${timeLabel(from, timezone())} – ${timeLabel(to, timezone())} · ${hours((to - from) / 1000)}`;
-  };
-  const move = () => {
-    if (from === start && to === end) return;
-    change(session, 'Changed the times', ['session', {op: 'move', id: session.id,
-      start: from === start ? session.start : iso(from), end: to === end ? session.end : iso(to)}]);
-  };
-  const place = (edge, value) => {
-    if (edge === 'start') from = Math.min(Math.max(value, left), to - SNAP);
-    else to = Math.max(Math.min(value, right), from + SNAP);
-    show();
-  };
-  const handle = edge => {
-    const grip = el('button', {type: 'button', class: `handle ${edge}`, 'data-focus': `${edge}-edge`,
-      'aria-label': `${edge === 'start' ? 'Start' : 'End'} of the session. Use the arrow keys to move it by 5 minutes, then Enter.`,
-      onpointerdown: event => { grip.setPointerCapture(event.pointerId); },
-      onpointermove: event => { if (grip.hasPointerCapture(event.pointerId)) place(edge, at(event)); },
-      onpointerup: () => move(),
-      onpointercancel: () => { [from, to] = [start, end]; show(); },
-      onkeydown: event => {
-        const step = {ArrowLeft: -SNAP, ArrowRight: SNAP}[event.key];
-        if (step) place(edge, (edge === 'start' ? from : to) + step);
-        else if (event.key === 'Enter') move();
-        else if (event.key === 'Escape') { [from, to] = [start, end]; show(); } else return;
-        event.preventDefault();
-      }});
-    return grip;
-  };
-  const others = state.report.sessions.filter(item => item !== session && item.start !== item.end && ms(item.start) < right && ms(item.end) > left);
-  const block = (kind, a, b, background, title) => {
-    const part = el('span', {class: kind, title});
-    part.style.left = `${Math.max(position(a), 0)}%`;
-    part.style.width = `${Math.min(position(b), 100) - Math.max(position(a), 0)}%`;
-    if (background) part.style.background = background;
-    return part;
-  };
-  range.append(handle('start'), handle('end'));
-  node.append(
-    ...others.map(item => block('neighbor', ms(item.start), ms(item.end), null, describe(item))),
-    ...spans.map(span => block('span', ms(span.start), ms(span.end),
-      span.projects[0] === 'excluded' ? 'var(--stripe)' : span.projects.length ? shade(span.projects.length === 1 ? project(span.projects[0])?.color : null) : 'var(--unclaimed)',
-      `${timeLabel(span.start, timezone())} – ${timeLabel(span.end, timezone())} · ${names(span.projects) || 'No project'}`)),
-    range);
-  const cursor = el('span', {class: 'cursor', hidden: true});
-  node.append(cursor);
-  node.addEventListener('pointermove', event => {
-    const value = at(event);
-    cursor.hidden = event.target.closest('.handle') || value <= start || value >= end || event.buttons;
-    cursor.style.left = `${position(value)}%`;
-    if (!event.buttons) readout.textContent = cursor.hidden ? '' : `Split at ${timeLabel(value, timezone())}`;
-    if (cursor.hidden && !event.buttons) show();
-  });
-  node.addEventListener('pointerleave', () => { cursor.hidden = true; show(); });
-  node.addEventListener('click', event => {
-    const value = at(event);
-    if (event.target.closest('.handle') || value <= start || value >= end) return;
-    splitForm(cursor, session, value);
-  });
-  show();
-  return el('div', null, node, readout);
-}
-
-const timeInput = (value, attrs) => el('input', {type: 'datetime-local', required: true, value: localTime(value, timezone()), ...attrs});
-// An untouched field must keep its seconds, and which 2:30 it is when clocks change.
-const read = (input, original) => input.value === localTime(original, timezone()) ? iso(original) : input.value;
-
-function form(onsubmit, ...content) {
-  return el('form', {class: 'inline-form', onsubmit: event => { event.preventDefault(); onsubmit(); }}, content);
-}
-
-const field = (label, control) => el('label', {class: 'field'}, el('span', null, label), control);
-
-function splitForm(anchor, session, value) {
-  const input = timeInput(value, {min: localTime(session.start, timezone()), max: localTime(session.end, timezone())});
-  openPopover(anchor, form(() => {
-    closePopover();
-    change(session, 'Split the session', ['session', {op: 'split', id: session.id, at: read(input, value)}]);
-  }, field('Split at', input), el('button', {class: 'primary'}, 'Split')), {label: 'Split the session'});
-  input.focus();
-}
-
-function addForm(anchor, date) {
-  const start = timeInput(midnight(date) + 9 * 60 * MINUTE);
-  const end = timeInput(midnight(date) + 10 * 60 * MINUTE);
-  let chosen;
-  const submit = el('button', {class: 'primary', disabled: true}, 'Add');
-  const choose = el('button', {type: 'button', class: 'label empty-label', onclick: event => {
-    // The task list replaces this form, so bring it back afterwards.
-    pickTask(event.currentTarget, {sessions: [{parts: []}], onpick: (id, name) => {
-      chosen = id;
-      choose.textContent = name;
-      choose.className = 'label';
-      submit.disabled = false;
-      show();
-      submit.focus();
-    }});
-  }}, 'Choose a task');
-  const content = form(() => {
-    closePopover();
-    edit('Added a session', ['session', {op: 'add', start: start.value, end: end.value, task_id: chosen}]).catch(() => {});
-  }, field('From', start), field('To', end), choose, submit);
-  const show = () => openPopover(anchor.isConnected ? anchor : document.querySelector(`[data-focus="add-${date}"]`), content, {label: 'Add a session'});
-  show();
-  start.focus();
-}
-
-function sessionPanel(session, siblings, owner) {
-  const node = el('div', {class: 'session-panel'});
-  const point = session.start === session.end;
-  const index = siblings.indexOf(session);
-  const start = timeInput(session.start);
-  const end = timeInput(session.end);
-  const save = el('button', {hidden: true}, 'Change times');
-  const times = form(() => change(session, 'Changed the times', ['session',
-    {op: 'move', id: session.id, start: read(start, session.start), end: read(end, session.end)}]),
-  field('Start', start), field('End', end), save);
-  times.addEventListener('input', () => { save.hidden = false; });
-  const merge = other => other && !(point && other.start === other.end) && el('button', {type: 'button', onclick: () =>
-    change(ms(other.start) < ms(session.start) ? {...session, start: other.start} : session, 'Merged the sessions',
-      ['session', {op: 'merge', ids: [session.id, other.id]}])}, `Merge with ${sessionTimes(other, timezone())}`);
-  const excluded = session.status === 'excluded';
-  const track = el('div');
-  const scope = el('div', {hidden: true});
-  const prompts = el('div');
-  const attributes = el('div');
-  const entries = el('div', {class: 'entries'}, el('p', {class: 'hint'}, 'Loading…'));
-  node.append(track, el('div', {class: 'session-tools'}, times,
-    !point && el('button', {type: 'button', 'data-focus': 'split', onclick: event =>
-      splitForm(event.currentTarget, session, Math.round((ms(session.start) + ms(session.end)) / 2 / SNAP) * SNAP)}, 'Split…'),
-    merge(siblings[index - 1]), merge(siblings[index + 1]),
-    isRuledOut(session) ? link({}, 'settings', 'Excluded by your rules') :
-      !point && el('button', {type: 'button', 'data-focus': 'exclude', 'aria-haspopup': excluded ? null : 'dialog', onclick: event => excluded ?
-        change(session, 'Included the session', ['session', {op: 'exclude', ids: [session.id], excluded: false}]) :
-        exclude(event.currentTarget, session)}, excluded ? 'Include' : 'Exclude…'),
-    session.edited && el('button', {type: 'button', onclick: () => reset(session)}, 'Back to automatic')), scope, prompts, attributes, entries);
-  detail(session).then(result => {
-    if (!point) track.replaceChildren(editTrack(session, result.spans));
-    const own = result.entries.filter(entry => entry.projects.includes(owner));
-    const choices = [[`Only ${project(owner)?.name}`, false], ['Everything', true]].map(([label, everything]) =>
-      el('button', {type: 'button', onclick: () => { showEverything = everything; fillPanel(); }}, label));
-    scope.append(el('div', {class: 'segmented', role: 'group', 'aria-label': 'Show'}, choices));
-    scope.hidden = !own.length || own.length === result.entries.length;
-    const fillPanel = () => {
-      const shown = scope.hidden || showEverything ? result.entries : own;
-      choices.forEach((button, number) => button.setAttribute('aria-pressed', String(showEverything === !!number)));
-      if (projectsOf(session).some(Boolean)) prompts.replaceChildren(promptList(shown));
-      attributes.replaceChildren(attributeList(shown));
-      entries.replaceChildren(entryList(session, shown));
-    };
-    fillPanel();
-  }, error => entries.replaceChildren(el('p', {class: 'hint'}, error.message)));
-  return node;
-}
-
 const shownFields = ['data.title_matches', 'data.program', 'data.args', 'data.command', 'data.file', 'data.app', 'repository', 'data.item_number', 'data.item_title',
   'data.subject', 'data.cwd', 'data.text', 'data.category'];
 // Different for each entry, so there is no use in a summary.
 const prose = ['data.args', 'data.text', 'data.subject', 'data.item_title', 'data.url'];
 const shorten = text => text.length > 200 ? `${text.slice(0, 200)}…` : text;
 
-/** What was written to agents and on forges during a session, in full. */
-function promptList(entries) {
-  const rows = [];
-  for (const entry of entries) {
-    const value = name => entry.attributes.find(([field]) => field === name)?.[1];
-    const text = value('data.text')?.trim();
-    // Commands such as `/clear` say nothing about the work without arguments.
-    if (!text || (entry.type === 'agent.command' && !/\s/.test(text))) continue;
-    const owner = entry.projects.length === 1 ? project(entry.projects[0]) : null;
-    const item = value('data.item_number') ? [value('repository'), `#${value('data.item_number')}`, value('data.item_title')] : [value('repository')];
-    const url = value('data.url');
-    rows.push(el('li', {title: value('data.cwd')},
-      el('span', {class: 'prompt-time'}, timeLabel(entry.start, timezone()), owner && dot(owner.color)),
-      el('div', null, url && el('p', {class: 'prompt-item'}, external(url, item.filter(Boolean).join(' · ') || url)), el('p', null, text))));
-  }
-  return rows.length ? el('ol', {class: 'prompts', 'aria-label': 'Prompts and comments'}, rows) : '';
-}
-
 /** Everything recorded during a session, and how often. */
 function attributeList(entries) {
   const fields = new Map();
-  for (const [field, value] of entries.flatMap(entry => entry.attributes)) {
+  for (const entry of entries) for (const [field, value] of entry.attributes) {
     if (hidden.includes(field) || prose.includes(field)) continue;
     if (!fields.has(field)) fields.set(field, new Map());
     const values = fields.get(field);
@@ -459,78 +187,591 @@ function attributeList(entries) {
   ]));
 }
 
-function entryList(session, entries) {
-  const groups = [];
-  for (const entry of entries) {
-    const values = field => entry.attributes.filter(([name]) => name === field).map(([, value]) => value);
-    const text = shownFields.flatMap(field => values(field).map(value => field === 'data.item_number' ? `#${value}` : shorten(value))).join(' · ')
-      || values('project').join();
-    const [url] = values('data.url');
-    const key = [entry.type, text, url, entry.projects, entry.overridden].join('\0');
-    const last = groups.at(-1);
-    if (last?.key === key) { last.entries.push(entry); last.end = entry.end; } else groups.push({key, text, url, entries: [entry], start: entry.start, end: entry.end});
-  }
-  const rows = groups.map(group => {
-    const [entry] = group.entries;
-    const owner = entry.projects.length === 1 ? project(entry.projects[0]) : null;
-    const excluded = entry.projects[0] === 'excluded';
-    return el('tr', null,
-      el('td', null, timeLabel(group.start, timezone())),
-      el('td', null, entry.type, group.entries.length > 1 && el('span', {class: 'muted'}, ` ×${group.entries.length}`)),
-      el('td', {class: 'entry-text', title: entry.attributes.map(([field, value]) => `${fieldName(field)}: ${value}`).join('\n')}, external(group.url, group.text)),
-      el('td', null, el('button', {type: 'button', class: `label ${owner || excluded ? '' : entry.projects.length ? 'warning' : 'empty-label'}`,
-        onclick: event => pickEntryProject(event.currentTarget, session, group.entries)},
-      owner && dot(owner.color), owner?.name ?? (excluded ? 'Excluded' : entry.projects.length ? `${names(entry.projects)}?` : '+ Project'))));
-  });
-  const table = el('tbody', null, rows.splice(0, 100));
-  const more = rows.length > 0 && el('button', {type: 'button', class: 'quiet', onclick: event => {
-    table.append(...rows.splice(0, 500));
-    if (!rows.length) event.currentTarget.remove();
-  }}, 'Show more');
-  return el('div', null, el('table', null, table), more);
-}
-
-function pickEntryProject(anchor, session, entries) {
+function pickEntryProject(anchor, entries) {
   const refs = entries.map(entry => entry.ref);
   const [{projects, overridden}] = entries;
   openPicker(anchor, {
     label: 'Project', placeholder: `Project of ${refs.length === 1 ? 'this entry' : `these ${refs.length} entries`}…`,
     items: [
       ...current('projects').map(row => ({label: row.name, color: row.color, checked: projects.includes(row.id),
-        pick: () => change(session, `Moved to ${row.name}`, ['entries', {refs, project_id: row.id}])})),
-      {label: 'No project', heading: 'Change', pick: () => change(session, 'Removed the project', ['entries', {refs, project_id: null}])},
-      ...(overridden ? [{label: 'Back to automatic', heading: 'Change', pick: () => change(session, 'Back to automatic', ['entries', {refs}])}] : []),
+        pick: () => change(`Moved to ${row.name}`, ['entries', {refs, project_id: row.id}])})),
+      {label: 'No project', heading: 'Change', pick: () => change('Removed the project', ['entries', {refs, project_id: null}])},
+      ...(overridden ? [{label: 'Back to automatic', heading: 'Change', pick: () => change('Back to automatic', ['entries', {refs}])}] : []),
     ],
   });
 }
 
-/** The sessions in the given order. The siblings are those they can be merged with, in order of time. */
-export const sessionRows = (sessions, siblings, owner) => el('ul', {class: 'sessions'}, sessions.map(item => sessionRow(item, siblings, owner)));
+const action = (label, run, attrs) => el('button', {type: 'button', onclick: event => run(event.currentTarget), ...attrs}, label);
+const time = value => el('time', {datetime: value}, timeLabel(value, timezone()));
+const hasDuration = session => session.start !== session.end;
+
+function excludeAction(session) {
+  if (isRuledOut(session)) return link({}, 'settings', 'Excluded by your rules');
+  if (!hasDuration(session)) return null;
+  const excluded = session.status === 'excluded';
+  return action(excluded ? 'Include' : 'Exclude', anchor => excluded ?
+    change('Included the session', ['session', {op: 'exclude', ids: [session.id], excluded: false}]) : exclude(anchor, session),
+  {class: 'quiet', 'data-focus': `exclude-${session.start}`});
+}
+
+function sessionPanel(session, owner, showDate) {
+  const zone = timezone();
+  const panel = el('article', {class: 'session-evidence', 'aria-label': `Evidence for ${timeLabel(session.start, zone, true)}`});
+  const controls = el('header', {class: 'session-evidence-header'},
+    el('div', {class: 'row session-evidence-controls'},
+      action([sessionTimes(session, zone), ' ', el('small', null, hours(session.actual_seconds)), el('span', {'aria-hidden': 'true'}, '✎')],
+        anchor => adjustTime(anchor, session), {class: 'session-adjust', title: 'Adjust start and end', 'data-focus': `time-${session.start}`}),
+      el('span', {class: 'spacer'}),
+      session.status !== 'excluded' && session.parts.filter(part => part.project_id !== 'excluded').map(part => taskButton(session, part, 'add'))),
+    el('small', {class: 'session-evidence-date', hidden: !showDate}, formatDate(localDate(new Date(session.start), zone), {weekday: 'short', day: 'numeric', month: 'short'})),
+    el('div', {class: 'row session-evidence-context'},
+      session.parts.length > 1 && session.parts.map(part => el('small', null, projectName(session, part), ' · ', hours(part.rounded_seconds), ' rounded / ', hours(part.actual_seconds), ' actual')),
+      ownerButtons(session), session.tags.map(tagLink)),
+    session.edited && action('Back to automatic', () => reset(session), {class: 'quiet'}));
+  const evidence = el('section', {class: 'session-evidence-body'});
+  panel.append(controls, evidence);
+  const load = () => {
+    evidence.replaceChildren(el('p', {class: 'hint'}, 'Loading evidence…'));
+    detail(session).then(({entries}) => {
+      if (!panel.isConnected) return;
+      const own = owner ? entries.filter(entry => entry.projects.includes(owner)) : [];
+      const scoped = own.length > 0 && own.length !== entries.length;
+      const view = el('div');
+      const scope = scoped && el('div', {class: 'segmented', role: 'group', 'aria-label': 'Activity scope'},
+        [project(owner)?.name, 'All projects'].map((label, index) => action(label, () => { showEverything = !!index; render(); })));
+      function render() {
+        const shown = !scoped || showEverything ? entries : own;
+        if (scope) [...scope.children].forEach((button, index) => button.setAttribute('aria-pressed', String(showEverything === !!index)));
+        const groups = groupEntries(shown);
+        view.replaceChildren(...transcripts(shown),
+          el('div', {class: 'row session-activity-heading'}, el('h3', null, 'Activity'), scope),
+          activityList(groups), recordedDetails(shown, groups));
+      }
+      evidence.replaceChildren(view);
+      render();
+    }, error => evidence.replaceChildren(el('p', {class: 'hint'}, error.message), action('Retry', load, {class: 'quiet'})));
+  };
+  queueMicrotask(() => { if (panel.isConnected) load(); });
+  return panel;
+}
+
+const get = (entry, field) => entry.attributes.find(([name]) => name === field)?.[1];
+const entrySource = entry => get(entry, 'source') ?? entry.type;
+
+function readPrompt(entry, text) {
+  const title = `${entrySource(entry)} · ${timeLabel(entry.start, timezone(), true)}`;
+  const url = get(entry, 'data.url');
+  const number = get(entry, 'data.item_number');
+  const item = [get(entry, 'repository'), number && `#${number}`, get(entry, 'data.item_title')].filter(Boolean).join(' · ');
+  showDialog({label: title, className: 'session-reader sheet', content: [
+    el('header', {class: 'dialog-header row'}, el('h2', null, title), el('span', {class: 'spacer'}),
+      action('Close', anchor => anchor.closest('dialog').close(), {class: 'quiet', autofocus: true})),
+    el('div', {class: 'dialog-body'}, url && el('small', null, external(url, item || url)),
+      get(entry, 'data.cwd') && el('small', null, get(entry, 'data.cwd')),
+      el('p', null, text.split(/`([^`\r\n]+)`/).map((part, index) => index % 2 ? el('code', null, part) : part))),
+  ]});
+}
+
+/** render() runs only for the rows about to become visible. */
+function appendPages(container, items, render, first, batch = first) {
+  container.append(...items.slice(0, first).map(render));
+  let shown = first;
+  if (shown >= items.length) return;
+  const more = action('Show more', () => {
+    const page = items.slice(shown, shown + batch).map(render);
+    for (const row of page) container.append(row);
+    shown += page.length;
+    if (shown === items.length) more.remove();
+    if (page[0]) {
+      const next = page[0].matches('button') ? page[0] : page[0].querySelector('button');
+      next?.focus({preventScroll: true});
+    }
+  }, {class: 'accent session-more'});
+  return more;
+}
+
+function transcripts(entries) {
+  const prompts = [], messages = [];
+  for (const entry of entries) {
+    const text = get(entry, 'data.text')?.trim();
+    if (!text || (entry.type === 'agent.command' && !/\s/.test(text))) continue;
+    (entry.type === 'agent.prompt' ? prompts : messages).push({entry, text});
+  }
+  const transcript = (title, items) => {
+    if (!items.length) return null;
+    const row = ({entry, text}) => action([time(entry.start), el('span', null, text)], () => readPrompt(entry, text),
+      {class: 'session-preview', 'aria-haspopup': 'dialog', title: `Read ${entrySource(entry)} · ${timeLabel(entry.start, timezone(), true)}`});
+    const limit = 5;
+    const rest = el('div');
+    const more = items.length > limit && el('details', {class: 'session-transcript-more', ontoggle: event => {
+      if (!event.currentTarget.open || rest.hasChildNodes()) return;
+      const next = appendPages(rest, items.slice(limit), row, 50);
+      if (next) event.currentTarget.append(next);
+    }}, el('summary', {class: 'accent'}, el('span', {class: 'session-show-more'}, `Show ${items.length - limit} more…`),
+      el('span', {class: 'session-show-fewer'}, 'Show fewer')), rest);
+    const sources = [...new Set(items.map(({entry}) => entrySource(entry)))].join(', ');
+    return el('section', {class: 'session-transcript'}, el('h3', null, title, el('small', {class: 'count'}, `${sources} · ${items.length.toLocaleString()}`)),
+      items.slice(0, limit).map(row), more);
+  };
+  return [transcript('Your prompts', prompts), transcript('Recorded messages', messages)].filter(Boolean);
+}
+
+function groupEntries(entries) {
+  const groups = [];
+  for (const entry of entries) {
+    const fields = new Map();
+    for (const [field, value] of entry.attributes) {
+      if (!fields.has(field)) fields.set(field, []);
+      fields.get(field).push(value);
+    }
+    const values = field => fields.get(field) ?? [];
+    const text = shownFields.flatMap(field => values(field).map(value => field === 'data.item_number' ? `#${value}` : shorten(value))).join(' · ')
+      || values('project').join();
+    const [url] = values('data.url');
+    const [source = entry.type] = values('source');
+    const headline = ['data.subject', 'data.item_title', 'data.title_matches', 'data.command', 'branch', 'repository'].map(field => values(field)[0]).find(Boolean) || text;
+    const key = [entry.type, source, text, url, entry.projects, entry.overridden].join('\0');
+    const last = groups.at(-1);
+    if (last?.key === key) last.entries.push(entry);
+    else groups.push({key, text, url, source, headline, entries: [entry]});
+  }
+  return groups;
+}
+
+function activityList(groups) {
+  if (!groups.length) return el('p', {class: 'hint'}, 'No activity in this interval');
+  const list = el('div');
+  const more = appendPages(list, groups, ({entries, source, headline, url}) => {
+    const [entry] = entries;
+    return el('div', {class: 'session-activity'}, time(entry.start),
+      el('div', null, el('b', null, external(url, headline || entry.type)), el('small', null,
+        [source, get(entry, 'repository'), get(entry, 'branch')].filter(Boolean).join(' · '), entries.length > 1 && ` ×${entries.length}`)));
+  }, 25, 50);
+  return el('div', null, list, more);
+}
+
+function recordedDetails(entries, groups) {
+  const body = el('div');
+  return el('details', {class: 'session-recorded', ontoggle: event => {
+    if (!event.currentTarget.open || body.hasChildNodes()) return;
+    const list = el('div');
+    const more = appendPages(list, groups, group => {
+      const [entry] = group.entries;
+      const owner = entry.projects.length === 1 ? project(entry.projects[0]) : null;
+      return el('div', {class: 'session-recorded-entry'},
+        el('div', null, el('small', null, time(entry.start), ` · ${entry.type}`, group.entries.length > 1 && ` ×${group.entries.length}`),
+          el('div', {title: entry.attributes.map(([field, value]) => `${fieldName(field)}: ${value}`).join('\n')}, external(group.url, group.text))),
+        action([owner && dot(owner.color), owner?.name ?? (entry.projects.length ? names(entry.projects) : '+ Project')],
+          anchor => pickEntryProject(anchor, group.entries), {class: 'label', 'aria-label': 'Change the project of this activity', 'aria-haspopup': 'listbox'}));
+    }, 100, 100);
+    body.append(attributeList(entries), list);
+    if (more) body.append(more);
+  }}, el('summary', null, `Recorded details · ${plural(entries.length, 'entry', 'entries')}`), body);
+}
+
+const dayLabel = date => formatDate(date, {weekday: 'long', day: 'numeric', month: 'long'});
+const browser = {shownDays: DAYS, showShort: false, selected: [], anchor: null};
+
+// The report is chronologically ordered. Seek to each displayed day rather than scanning the report per day.
+function firstAtEnd(slots, time) {
+  let left = 0, right = slots.length;
+  while (left < right) {
+    const middle = (left + right) >>> 1;
+    if (slots[middle].end < time) left = middle + 1;
+    else right = middle;
+  }
+  return left;
+}
+
+function rowButton(slot, focusPrefix = '') {
+  const {session, parts} = slot;
+  const times = sessionTimes(session, timezone());
+  const tasks = [...new Set(parts.map(part => task(part.task_id)?.name).filter(Boolean))];
+  const candidates = [...new Set(parts.flatMap(part => part.candidates).map(id => task(id)?.name).filter(Boolean))];
+  const suggested = candidates.length ? `${candidates.join(' or ')}?` : '';
+  const tags = session.tags.map(tag => tag['data.item_number'] ? `${tag['data.item_kind'] === 'pull_request' ? '!' : '#'}${tag['data.item_number']}` : tag.branch).filter(Boolean);
+  const context = tags.join(' · ');
+  const assigned = session.status === 'excluded' ? 'Excluded' : tasks.join(' · ');
+  const counted = rounded(parts);
+  const actual = session.actual_seconds;
+  return el('button', {type: 'button', class: 'session-select', 'data-session': session.id, 'data-focus': `${focusPrefix}session-${session.start}`, 'aria-pressed': 'false'},
+    el('span', null, el('span', {class: 'session-clock'}, times), el('small', null,
+      parts.map((part, index) => [index > 0 && ' · ', projectName(session, part)]))),
+    el('span', {class: 'session-row-context'}, assigned || suggested || context || (session.status === 'unclaimed' ? 'Outside your projects' : 'Unassigned'),
+      context && el('small', null, assigned || suggested ? context : 'Unassigned'),
+      session.prompt_count > 0 && el('small', {class: 'session-prompt-count'}, `◫  ${plural(session.prompt_count, 'prompt', 'prompts')}`)),
+    el('span', {class: 'session-row-duration'}, el('small', null, hours(actual)), counted !== actual && el('small', {title: 'Rounded time'}, `${hours(counted)} rounded`)));
+}
+
+function dayTimeline(slots, start, zone, register, tracks) {
+  if (!slots.length) return null;
+  const first = Math.max(start, slots[0].start);
+  const min = start + Math.floor((first - start) / HOUR) * HOUR;
+  const max = Math.max(min + HOUR, start + Math.ceil((slots.at(-1).end - start) / HOUR) * HOUR);
+  const pct = value => `${100 * (value - min) / (max - min)}%`;
+  const rail = el('div', {class: 'session-rail', role: 'group', 'aria-label': 'Session timeline'});
+  tracks.set(rail, {slots, min, max});
+  for (const slot of slots) {
+    const {session, end} = slot;
+    const from = Math.max(start, slot.start);
+    const title = describe(session);
+    const button = el('button', {type: 'button', class: `session-segment ${session.status}`, 'data-session': session.id,
+      title, 'aria-label': `Select ${title}`, 'aria-pressed': 'false'});
+    button.style.left = pct(from);
+    button.style.width = `${100 * (end - from) / (max - min)}%`;
+    if (session.status !== 'excluded') button.style.background = fill(session);
+    register(session.id, button);
+    rail.append(button);
+  }
+  return el('div', null, rail, el('div', {class: 'row session-axis'}, el('small', null, timeLabel(min, zone)), el('small', null, timeLabel(max, zone))));
+}
+
+function openInReport(session) {
+  const node = link({}, 'report', 'Open in Report');
+  node.addEventListener('click', event => {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    browser.jumpTo = session.id;
+  }, {capture: true});
+  return node;
+}
+
+function selectionActions(selected, review) {
+  const sessions = selected.map(({session}) => session);
+  const [session] = sessions;
+  const total = sessions.reduce((sum, item) => sum + item.actual_seconds, 0);
+  const one = sessions.length === 1;
+  const merge = !one && canMerge(sessions);
+  const batch = !one && sessions.every(item => hasDuration(item) && !isRuledOut(item) && item.status !== 'excluded');
+  return sessions.length ? [el('b', null, `${sessions.length.toLocaleString()} selected `, el('small', null, `· ${hours(total)}`)),
+    el('span', {class: 'spacer'}),
+    one ? action('Split', anchor => splitSession(anchor, session), {class: 'accent', disabled: !hasDuration(session)}) :
+      action('Merge', anchor => mergeSessions(anchor, sessions), {class: 'accent', disabled: !merge, title: merge ? null : 'Select consecutive sessions to merge'}),
+    one ? excludeAction(session) : action('Exclude', anchor => excludeSessions(anchor, sessions),
+      {class: 'quiet', disabled: !batch, title: batch ? null : 'Select sessions with duration that are not already excluded'}),
+    review && one && openInReport(session)].filter(Boolean) : [];
+}
+
+function sessionSelection(slotById, selection, selectedIds, owner, review = false) {
+  const scroll = el('div', {class: 'session-list-scroll', tabindex: 0, 'aria-label': 'Session list'});
+  const bar = el('div', {class: 'row session-actions'});
+  const evidence = el('div', {class: 'session-evidence-scroll', tabindex: 0, 'aria-label': 'Selected session evidence'});
+  const loaded = new Map();
+  const observer = new IntersectionObserver(records => {
+    for (const record of records) {
+      if (!record.isIntersecting) continue;
+      observer.unobserve(record.target);
+      if (record.target.isConnected) record.target.replaceChildren(sessionPanel(slotById.get(record.target.dataset.evidence).session, owner, selectedIds.size > 1));
+    }
+  }, {root: evidence});
+  const buttons = new Map();
+  const tracks = new Map();
+  const lists = new Map();
+  const rows = new Map();
+  function register(id, button) {
+    if (!buttons.has(id)) buttons.set(id, new Set());
+    buttons.get(id).add(button);
+  }
+  function addRow(slot, list) {
+    const id = slot.session.id;
+    const button = rowButton(slot, review ? `review-${selection.key ?? ''}-` : '');
+    const row = el('li', {class: 'session-browser-row'}, button);
+    rows.set(id, {row, button, slot});
+    register(id, button);
+    const after = slot.listed ? null : Array.from(list.children).find(child => slotById.get(child.firstChild.dataset.session).index > slot.index);
+    list.insertBefore(row, after ?? null);
+  }
+  let painted = new Set();
+  let ordered = [];
+  let positions = new Map();
+  let drag;
+  let suppressClick = false;
+  function paint(ids) {
+    let changed = false;
+    for (const [from, to, pressed] of [[painted, ids, false], [ids, painted, true]]) {
+      for (const id of from) if (!to.has(id)) {
+        changed = true;
+        for (const button of buttons.get(id) ?? []) button.setAttribute('aria-pressed', String(pressed));
+      }
+    }
+    painted = ids;
+    return changed;
+  }
+  const chronological = ids => [...ids].map(id => slotById.get(id)).sort((a, b) => a.index - b.index);
+  function actions(selected) {
+    bar.replaceChildren(...selectionActions(selected, review));
+    bar.hidden = !selected.length;
+  }
+  function select(ids, date, resetScroll = true) {
+    const selected = chronological(ids);
+    selection.selected = selected.map(({session}) => session);
+    const old = new Set(selectedIds);
+    selectedIds.clear();
+    for (const id of ids) selectedIds.add(id);
+    for (const id of old) {
+      const row = rows.get(id);
+      if (ids.has(id) || !row || row.slot.listed) continue;
+      rows.delete(id);
+      buttons.get(id).delete(row.button);
+      row.row.remove();
+    }
+    for (const slot of selected) {
+      const id = slot.session.id;
+      const list = lists.get(slot.date) ?? lists.get(date);
+      if (!rows.has(id) && list) {
+        addRow(slot, list);
+        rows.get(id).button.setAttribute('aria-pressed', 'true');
+      }
+    }
+    ordered = [...scroll.querySelectorAll('.session-select')].map(button => button.dataset.session);
+    positions = new Map(ordered.map((id, index) => [id, index]));
+    paint(ids);
+    actions(selected);
+    observer.disconnect();
+    for (const id of loaded.keys()) if (!ids.has(id)) loaded.delete(id);
+    const stack = document.createDocumentFragment();
+    for (const {session} of selected) {
+      if (!loaded.has(session.id)) loaded.set(session.id, el('div', {class: 'session-evidence-slot', 'data-evidence': session.id}));
+      const holder = loaded.get(session.id);
+      if (!holder.hasChildNodes()) observer.observe(holder);
+      else holder.querySelector('.session-evidence-date').hidden = ids.size === 1;
+      stack.append(holder);
+    }
+    evidence.replaceChildren(stack);
+    if (!ids.size) evidence.append(el('p', {class: 'hint session-empty'}, 'Select a session to see its evidence.'));
+    if (resetScroll) evidence.scrollTop = 0;
+  }
+  function rowRange(from, to) {
+    const first = positions.get(from), last = positions.get(to);
+    if (first === undefined || last === undefined) return new Set([to]);
+    return new Set(ordered.slice(Math.min(first, last), Math.max(first, last) + 1));
+  }
+  function toggle(id, event, date) {
+    selection.automatic = false;
+    let ids = new Set([id]);
+    if (event.shiftKey && selection.anchor !== null) ids = rowRange(selection.anchor, id);
+    else {
+      selection.anchor = id;
+      if (event.ctrlKey || event.metaKey) {
+        ids = new Set(selectedIds);
+        if (!ids.delete(id)) ids.add(id);
+      }
+    }
+    select(ids, date);
+    if (event.target.closest('.session-rail')) rows.get(id)?.row.scrollIntoView({block: 'nearest'});
+  }
+  const selectTarget = event => {
+    const id = event.target.closest('[data-session]')?.dataset.session;
+    if (id) toggle(id, event, event.target.closest('[data-date]')?.dataset.date);
+  };
+  scroll.addEventListener('click', event => {
+    if (!suppressClick || event.detail === 0) selectTarget(event);
+  });
+  scroll.addEventListener('keydown', event => {
+    if (!event.target.matches('[data-session]') || !['Enter', ' '].includes(event.key) || !(event.shiftKey || event.ctrlKey || event.metaKey)) return;
+    event.preventDefault();
+    if (!event.repeat) selectTarget(event);
+  });
+  const at = (track, rail, x) => {
+    const {left, width} = rail.getBoundingClientRect();
+    return track.min + Math.max(0, Math.min(1, (x - left) / width)) * (track.max - track.min);
+  };
+  scroll.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressClick = false;
+    const rail = event.target.closest('.session-rail');
+    const row = event.target.closest('.session-select');
+    if (!rail && (!row || event.pointerType === 'touch')) return;
+    const track = tracks.get(rail);
+    const capture = event.target.closest('button') ?? rail;
+    capture.setPointerCapture(event.pointerId);
+    drag = {pointer: event.pointerId, rail, track, id: row?.dataset.session, x: event.clientX, y: event.clientY,
+      date: event.target.closest('[data-date]')?.dataset.date, start: rail && at(track, rail, event.clientX)};
+  });
+  scroll.addEventListener('pointermove', event => {
+    if (event.pointerId !== drag?.pointer) return;
+    const distance = drag.rail ? Math.abs(event.clientX - drag.x) : Math.hypot(event.clientX - drag.x, event.clientY - drag.y);
+    if (!drag.ids && distance < 5) return;
+    const under = document.elementFromPoint(event.clientX, event.clientY);
+    if (drag.rail) {
+      const end = at(drag.track, drag.rail, event.clientX);
+      const left = Math.min(drag.start, end), right = Math.max(drag.start, end);
+      drag.ids = new Set(drag.track.slots.filter(slot => slot.start < right && slot.end > left).map(slot => slot.session.id));
+    } else {
+      const id = under?.closest('.session-select')?.dataset.session;
+      if (!id || id === drag.end) return;
+      drag.end = id;
+      drag.ids = rowRange(drag.id, id);
+    }
+    if (paint(drag.ids)) actions(chronological(drag.ids));
+  });
+  scroll.addEventListener('pointerup', event => {
+    if (event.pointerId !== drag?.pointer) return;
+    if (drag.ids) {
+      suppressClick = true;
+      selection.automatic = false;
+      selection.anchor = drag.id ?? drag.ids.values().next().value ?? null;
+      select(drag.ids, drag.date);
+    }
+    drag = null;
+  });
+  const cancel = event => {
+    if (event.pointerId !== drag?.pointer) return;
+    drag = null;
+    if (paint(new Set(selectedIds))) actions(chronological(selectedIds));
+  };
+  scroll.addEventListener('pointercancel', cancel);
+  scroll.addEventListener('lostpointercapture', cancel);
+  const initialize = () => {
+    select(new Set(selectedIds), null, false);
+    if (!positions.has(selection.anchor)) selection.anchor = selectedIds.values().next().value ?? null;
+  };
+  const layout = el('div', {class: 'session-browser-layout'}, el('div', {class: 'session-browser-list'}, scroll, bar), evidence);
+  return {layout, scroll, evidence, observer, tracks, lists, rows, register, addRow, initialize};
+}
+
+const reviewSelections = new Map();
+const reviewObservers = new Set();
+let reviewQuery;
+onChange(() => {
+  for (const observer of reviewObservers) observer.disconnect();
+  reviewObservers.clear();
+});
+
+/** Reuse the browser selection and actions within a Review group, in its display order. */
+export function sessionRows(sessions, _siblings, owner, key) {
+  if (reviewQuery !== location.search) {
+    reviewSelections.clear();
+    reviewQuery = location.search;
+  }
+  const selection = reviewSelections.get(key) ?? {key, selected: [], anchor: null};
+  if (key !== undefined) reviewSelections.set(key, selection);
+  const partsFor = reportParts();
+  const slots = [...new Map(sessions.map(session => [session.id, session])).values()].map(session => {
+    const parts = partsFor(session).filter(part => owner === undefined || part.project_id === owner);
+    return {session, index: session.order ?? ms(session.start), parts: parts.length ? parts : session.parts.slice(0, 1), listed: true};
+  });
+  const byId = new Map(slots.map(slot => [slot.session.id, slot]));
+  const selectedIds = new Set(selection.selected.map(session => session.id).filter(id => byId.has(id)));
+  const {layout, scroll, observer, addRow, initialize} = sessionSelection(byId, selection, selectedIds, owner, true);
+  const list = el('ul');
+  for (const slot of slots) addRow(slot, list);
+  scroll.append(list);
+  initialize();
+  const node = el('div', {class: 'session-browser session-review-browser'}, layout);
+  queueMicrotask(() => {
+    if (!node.isConnected) return observer.disconnect();
+    reviewObservers.add(observer);
+    const group = node.closest('details');
+    group?.addEventListener('toggle', function release() {
+      if (group.open) return;
+      observer.disconnect();
+      reviewObservers.delete(observer);
+      group.removeEventListener('toggle', release);
+    });
+  });
+  return node;
+}
 
 /** All sessions of the report by day, the latest day first. */
 export function sessionDays() {
-  if (shownFor !== location.search) [shownFor, shownDays] = [location.search, DAYS];
-  const {sessions} = state.report;
-  const outside = ['none', 'excluded'].includes(query().get('project'));
-  const relevant = sessions.filter(item => outside || (item.status !== 'unclaimed' && !isRuledOut(item)));
-  const short = relevant.filter(isShort);
-  const listed = sessions.filter(item => expanded.has(item.id) || (relevant.includes(item) && (showShort || !isShort(item))));
-  const owner = project(query().get('project'))?.id;
-  const {start: from} = state.report.summary.period;
-  const days = Map.groupBy(listed, item => {
-    const date = localDate(new Date(item.start), timezone());
-    return from && date < from ? from : date;
+  const previous = browser.view;
+  if (browser.query !== location.search) Object.assign(browser, {query: location.search, shownDays: DAYS, selected: [], anchor: null, automatic: true});
+  const sameQuery = previous?.query === browser.query;
+  const listTop = sameQuery ? previous.scroll.scrollTop : 0;
+  const evidenceTop = sameQuery ? previous.evidence.scrollTop : 0;
+  const restoreScroll = ({scroll, evidence}) => queueMicrotask(() => {
+    scroll.scrollTop = listTop;
+    evidence.scrollTop = evidenceTop;
   });
-  const dates = [...days.keys()].sort().reverse();
-  return el('section', {class: 'days'},
-    dates.slice(0, shownDays).map(date => el('section', {class: 'card day'},
-      el('header', {class: 'day-header'},
-        el('h2', null, formatDate(date, {weekday: 'long', day: 'numeric', month: 'long'})),
-        el('button', {type: 'button', class: 'quiet', 'data-focus': `add-${date}`, onclick: event => addForm(event.currentTarget, date)}, '+ Session'),
-        el('strong', null, hours(dayTotal(date, relevant)))),
-      dayTrack(date, sessions),
-      el('ul', {class: 'sessions'}, days.get(date).map(item => sessionRow(item, listed, owner))))),
-    dates.length > shownDays && el('button', {type: 'button', onclick: () => { shownDays += DAYS; update(); }}, `Show ${dates.length - shownDays} more days`),
-    short.length > 0 && el('button', {type: 'button', class: 'quiet', 'data-focus': 'short', onclick: () => { showShort = !showShort; update(); }},
-      showShort ? 'Hide sessions that round to zero' : `Show ${countSessions(short.length)} that round to zero`));
+  if (sameQuery && !browser.jumpTo && previous.report === state.report && previous.days === browser.shownDays && previous.short === browser.showShort) {
+    restoreScroll(previous);
+    return previous.node;
+  }
+  previous?.observer.disconnect();
+  const zone = timezone();
+  const params = query();
+  const owner = project(params.get('project'));
+  const outside = ['none', 'excluded'].includes(params.get('project'));
+  const {sessions, summary: {period}} = state.report;
+  const shownParts = reportParts();
+  const slots = sessions.map((session, index) => {
+    const start = ms(session.start);
+    const date = localDate(start, zone);
+    const relevant = outside || (session.status !== 'unclaimed' && !isRuledOut(session));
+    const parts = shownParts(session);
+    const short = relevant && isShort(session);
+    return {session, index, start, end: ms(session.end), date: period.start && date < period.start ? period.start : date,
+      relevant, short, parts: parts.length ? parts : session.parts.slice(0, 1), rounded: rounded(parts), listed: relevant && (browser.showShort || !short)};
+  });
+  const slotById = new Map(slots.map(slot => [slot.session.id, slot]));
+  const selectedIds = new Set(browser.selected.flatMap(item => {
+    if (slotById.has(item.id)) return [item.id];
+    const start = ms(item.start), end = ms(item.end);
+    const found = [];
+    for (let i = firstAtEnd(slots, start); i < slots.length && slots[i].start <= end; i++) {
+      const slot = slots[i];
+      if (slot.start < end && slot.end > start || slot.start === start && slot.end === end) found.push(slot.session.id);
+    }
+    return found;
+  }));
+  const jump = slotById.has(browser.jumpTo) && browser.jumpTo;
+  browser.jumpTo = null;
+  if (jump) {
+    selectedIds.clear();
+    selectedIds.add(jump);
+    browser.anchor = jump;
+  }
+  const dates = [...new Set(slots.filter(slot => slot.listed).map(slot => slot.date))].reverse();
+  const shownDates = [...new Set([...dates.slice(0, browser.shownDays), ...[...selectedIds].map(id => slotById.get(id).date)])].sort().reverse();
+  const groups = new Map(shownDates.map(date => [date, []]));
+  let shortCount = 0;
+  for (const slot of slots) {
+    if (slot.short) shortCount++;
+    if (slot.listed || selectedIds.has(slot.session.id)) groups.get(slot.date)?.push(slot);
+  }
+  const initial = groups.get(shownDates[0])?.[0];
+  if (!selectedIds.size && initial && (browser.automatic || browser.selected.length)) selectedIds.add(initial.session.id);
+
+  const view = sessionSelection(slotById, browser, selectedIds, owner?.id);
+  const {layout, scroll, evidence, observer, tracks, lists, register, addRow} = view;
+  for (const [date, items] of groups) {
+    const list = el('ul');
+    lists.set(date, list);
+    for (const slot of items) addRow(slot, list);
+    const start = dayStart(ms(date), zone), end = dayStart(ms(addDays(date, 1)), zone);
+    const segments = [];
+    let total = 0;
+    for (let i = firstAtEnd(slots, start); i < slots.length && slots[i].start < end; i++) {
+      const slot = slots[i];
+      if (slot.end <= start || !hasDuration(slot.session)) continue;
+      if (slot.date === date) segments.push(slot);
+      if (slot.relevant && slot.end > slot.start) total += slot.rounded * (Math.min(slot.end, end) - Math.max(slot.start, start)) / (slot.end - slot.start);
+    }
+    scroll.append(el('section', {class: 'session-browser-day', 'data-date': date},
+      heading(dayLabel(date), hours(total), action('+ Session', anchor => addSession(anchor, date, pickTask), {class: 'quiet session-day-add', 'data-focus': `add-${date}`})),
+      dayTimeline(segments, start, zone, register, tracks), list));
+  }
+  if (!shownDates.length) scroll.append(el('p', {class: 'hint session-empty'}, 'No sessions to show.'));
+  if (dates.length > browser.shownDays) scroll.append(action(`Show ${dates.length - browser.shownDays} more days`, () => {
+    browser.shownDays += DAYS;
+    update();
+  }, {class: 'accent session-more', 'data-focus': 'more-days'}));
+  if (shortCount) scroll.append(action(browser.showShort ? 'Hide sessions that round to zero' : `Show ${countSessions(shortCount)} that round to zero`, () => {
+    browser.showShort = !browser.showShort;
+    update();
+  }, {class: 'quiet session-more', 'data-focus': 'short'}));
+
+  view.initialize();
+  const node = el('section', {class: 'card session-browser'}, el('header', {class: 'session-browser-header'},
+    heading(owner ? [dot(owner.color), owner.name, ' · Sessions'] : 'Sessions', null,
+      action('+ Session', anchor => addSession(anchor, slotById.get(browser.selected.at(-1)?.id)?.date ?? shownDates[0] ?? localDate(Date.now(), zone), pickTask),
+        {class: 'accent', 'data-focus': 'add-session'}))), layout);
+  browser.view = {query: browser.query, report: state.report, days: browser.shownDays, short: browser.showShort, observer, scroll, evidence, node};
+  if (jump) queueMicrotask(() => {
+    const target = view.rows.get(jump)?.button;
+    target?.focus({preventScroll: true});
+    target?.scrollIntoView({block: 'nearest'});
+  });
+  else if (sameQuery) restoreScroll(browser.view);
+  return node;
 }
