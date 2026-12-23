@@ -136,6 +136,12 @@ def needs_review(ledger: Ledger, session: Session, parts: Rounded) -> bool:
             or any(len(item.owners.projects) > 1 for item in session.items))
 
 
+def undecided(ledger: Ledger, session: Session) -> list[str]:
+    """List the projects whose part of the session needs a task."""
+    return [part.project or NONE for part, time in rounded(session, _increment(ledger.policy))
+            if _needs_task(ledger, session, part, time)]
+
+
 def _to_review(ledger: Ledger, session: Session, parts: Rounded) -> set[str]:
     """List the projects with a part of the session which needs a decision."""
     if not needs_review(ledger, session, parts):

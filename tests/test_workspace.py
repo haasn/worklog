@@ -298,6 +298,26 @@ class WorkspaceTest(unittest.TestCase):
         result = edit(op='label', task_id=self.task['id'])
         self.assertEqual(parts(result['report']), [{'work': self.task['id']}])
 
+    def test_deciding_only_what_needs_a_task(self):
+        for name in ('other', 'third'):
+            self.configure(name, {'name': name, 'project': name})
+            self.add('2026-03-02T10', name, step=7)
+        session, = self.workspace.report(DATE)['sessions']
+        result = self.change('session', {'op': 'label', 'ids': [session['id']], 'task_id': self.task['id'], 'project_id': 'work'})
+        other = self.change('tasks', {'name': 'Else', 'projects': ['other']})['saved'][0]
+        ids = [result['report']['sessions'][0]['id']]
+
+        def parts(result):
+            session, = result['report']['sessions']
+            return {part['project_id']: part['task_id'] for part in session['parts']}, session['needs_review']
+        result = self.change('session', {'op': 'label', 'ids': ids, 'task_id': other['id'], 'undecided': True})
+        self.assertEqual(parts(result), ({'work': self.task['id'], 'other': other['id'], 'third': other['id']}, False))
+        self.undo(result)
+        result = self.change('session', {'op': 'ignore', 'ids': ids, 'undecided': True})
+        self.assertEqual(parts(result), ({'work': self.task['id']}, False))
+        with self.assertRaisesRegex(ValueError, 'has changed'):
+            self.change('session', {'op': 'ignore', 'ids': ids, 'undecided': True})
+
     def test_merging_keeps_a_project_which_only_one_session_ignores(self):
         self.add('2026-03-02T15', 'work')
         first, second = (session['id'] for session in self.workspace.report(DATE)['sessions'])

@@ -209,30 +209,30 @@ def _snapshot(session: sessions.Session) -> dict:
     return {key: value for key, value in _edit(session).items() if key not in ('v', 'revision', 'deleted')}
 
 
-def _label(session: sessions.Session, task: str | None, project: str | None) -> dict:
-    """Choose the task of a session, or of a single project in it."""
+def _label(session: sessions.Session, task: str | None, projects: list[str] | None) -> dict:
+    """Choose the task of a session, or only of some projects in it."""
     owners = {part.project or sessions.NONE for part in session.parts}
-    if project is not None and project not in owners:
+    if projects is not None and (not projects or not owners.issuperset(projects)):
         raise ValueError('this session has changed; try again')
     record = _edit(session, excluded=False)
-    if project is not None and len(owners) > 1:
-        return record | {'tasks': {**record.get('tasks', {}), project: task}}
+    if projects is not None and len(owners) > 1:
+        return record | {'tasks': {**record.get('tasks', {}), **dict.fromkeys(projects, task)}}
     record.pop('tasks', None)
     return record | {'task_id': task}
 
 
-def _ignore(ledger: Ledger, session: sessions.Session, project: str) -> dict:
-    """Stop counting a session for a project, along with the task chosen for it."""
+def _ignore(ledger: Ledger, session: sessions.Session, projects: list[str]) -> dict:
+    """Stop counting a session for some projects, along with the tasks chosen for them."""
     owners = {part.project for part in session.parts} - {EXCLUDED}
-    if project not in owners:
+    if not projects or not owners.issuperset(projects):
         raise ValueError('this session has changed; try again')
-    left = owners - {project}
+    left = owners.difference(projects)
     record = _edit(session)
-    tasks = {key: task for key, task in record.pop('tasks', {}).items() if key != project}
+    tasks = {key: task for key, task in record.pop('tasks', {}).items() if key not in projects}
     links = next((row['projects'] for row in ledger.records['tasks'] if row['id'] == record.get('task_id')), [])
     if not (left.intersection(links) if links else left):
         record.pop('task_id', None)
-    return record | {'ignored': sorted({*record.get('ignored', ()), project})} | ({'tasks': tasks} if tasks else {})
+    return record | {'ignored': sorted({*record.get('ignored', ()), *projects})} | ({'tasks': tasks} if tasks else {})
 
 
 def _count_again(record: dict, projects: list[str]) -> dict:
@@ -286,6 +286,11 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
                 'split': {'id', 'at'}, 'merge': {'ids'}, 'reset': {'ids'}, 'add': {'start', 'end', 'task_id'}}
     if operation == 'label' and 'project_id' in body:
         expected['label'].add('project_id')
+    if operation in ('label', 'ignore') and 'undecided' in body:
+        # Instead of one project, whatever still needs a task in each session.
+        if body['undecided'] is not True:
+            raise ValueError('invalid session edit')
+        expected[operation] = expected[operation] - {'project_id'} | {'undecided'}
     if operation not in expected or body.keys() != expected[operation] | {'op'}:
         raise ValueError('invalid session edit')
     if 'task_id' in body and not saved:
@@ -308,12 +313,16 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
             return _merge(ledger, selected)
         if any(session.start == session.end for session in selected):
             raise ValueError('this session has no duration; add time instead')
+        def scope(session: sessions.Session) -> list[str] | None:
+            if 'undecided' in body:
+                return overview.undecided(ledger, session)
+            return [body['project_id']] if 'project_id' in body else None
         if operation == 'ignore':
-            return [('sessions', _ignore(ledger, session, body['project_id'])) for session in selected]
+            return [('sessions', _ignore(ledger, session, scope(session) or [])) for session in selected]
         if operation == 'label':
             tasks = [*ledger.records['tasks'], *(record for _, record in saved)]
             projects = [project for row in tasks if row['id'] == body['task_id'] for project in row.get('projects', ())]
-            return saved + [('sessions', _count_again(_label(session, body['task_id'], body.get('project_id')), projects))
+            return saved + [('sessions', _count_again(_label(session, body['task_id'], scope(session)), projects))
                             for session in selected]
         return [('sessions', _edit(session, excluded=body['excluded'])) for session in selected]
     session = find_session(ledger, body['id'])
