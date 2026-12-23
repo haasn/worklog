@@ -205,6 +205,12 @@ def _session_joins(session: Session) -> list[dict[str, str]]:
     return [{'left': left, 'right': right} for left, right in _joins(session.record) if start <= left <= right <= end]
 
 
+def _is_message(entry: Entry) -> bool:
+    """Whether an entry has text to read, unlike a command without arguments."""
+    text = next((value.strip() for key, value in entry.attributes if key == 'data.text'), '')
+    return bool(text) and (entry.event['type'] != 'agent.command' or len(text.split()) > 1)
+
+
 def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
     owners = {item.index: item.owners for item in session.items}
     entries = [ledger.entries[index] for index in owners]
@@ -225,9 +231,7 @@ def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
                              if len(owner.projects) > 1}),
         'sources': Counter(entry.event['source'] for entry in entries),
         'tags': _tags(entry.event for entry in entries),
-        'prompt_count': sum(entry.event['type'] == 'agent.prompt'
-                            and any(key == 'data.text' and value.strip() for key, value in entry.attributes)
-                            for entry in entries) if _in_project(session) else 0,
+        'message_count': sum(map(_is_message, entries)) if _in_project(session) else 0,
         'hints': [value for (_, value), _ in unmatched.most_common(3)],
         'needs_review': needs_review(ledger, session, parts),
         'edited': session.record is not None,

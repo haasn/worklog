@@ -53,8 +53,8 @@
 .session-select small { display: block; font-size: .85rem; font-weight: 400; }
 .session-select .session-row-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-select .session-row-more { display: inline; }
-.session-select small.session-row-line, .session-select .session-prompt-count { margin-top: .25rem; }
-.session-select .session-prompt-count { color: var(--primary); }
+.session-select small.session-row-line, .session-select .session-message-count { margin-top: .25rem; }
+.session-select .session-message-count { color: var(--primary); }
 .session-row-duration { text-align: right; white-space: nowrap; }
 .session-browser .session-actions { flex-wrap: wrap; gap: .25rem .5rem; padding: .65rem 0; border-top: 1px solid var(--border); background: var(--bg); }
 .session-actions :is(b, button, a) { font-size: .9rem; line-height: 21px; }

@@ -335,7 +335,7 @@ class WorkspaceTest(unittest.TestCase):
                               'ts': f'2026-03-02T{hour}:20:00Z', 'data': {'text': text}}
                              for hour, text in ((10, 'SHOWN'), (15, 'HIDDEN'))])
         rows = self.workspace.report(DATE)['sessions']
-        self.assertEqual([row['prompt_count'] for row in rows], [1, 0])
+        self.assertEqual([row['message_count'] for row in rows], [1, 0])
         claimed, unclaimed = (json.dumps(self.workspace.session(row['id'])) for row in rows)
         self.assertIn('SHOWN', claimed)
         self.assertNotIn('HIDDEN', unclaimed)

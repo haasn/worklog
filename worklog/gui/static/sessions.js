@@ -438,7 +438,7 @@ function rowButton(slot, focusPrefix = '') {
       el('span', {class: 'session-row-line'}, assigned || suggested && `${suggested}?` || context || (session.status === 'unclaimed' ? 'Outside your projects' : 'Unassigned'),
         assigned && session.status !== 'excluded' && more(parts.map(part => part.task_id).filter(Boolean))),
       context && el('small', {class: 'session-row-line'}, assigned || suggested ? context : 'Unassigned'),
-      session.prompt_count > 0 && el('small', {class: 'session-row-line session-prompt-count'}, `◫  ${plural(session.prompt_count, 'prompt', 'prompts')}`)),
+      session.message_count > 0 && el('small', {class: 'session-row-line session-message-count'}, `◫  ${plural(session.message_count, 'message', 'messages')}`)),
     el('small', {class: 'session-row-duration'}, hours(actual)));
 }
 
