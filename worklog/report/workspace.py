@@ -143,9 +143,9 @@ class Workspace:
     def session(self, identity: str, *, reviewed: bool = False) -> dict:
         with self._lock:
             ledger = self._ledger()
-            session = _session(ledger, identity)
+            session = find_session(ledger, identity)
             detail = overview.detail(ledger, session)
-            return detail | {'revision': _session_revision(ledger, session, detail)} if reviewed else detail
+            return detail | {'revision': session_revision(ledger, session, detail)} if reviewed else detail
 
     # Attribute discovery
 
@@ -254,7 +254,7 @@ class Workspace:
         counts: dict[str, Counter[str]] = {}
         with self._lock:
             ledger = self._ledger()
-            found = {item.index: item.owners for identity in body['ids'] for item in _session(ledger, identity).items}
+            found = {item.index: item.owners for identity in body['ids'] for item in find_session(ledger, identity).items}
             for index, owner in found.items():
                 if scope and not scope & owner.projects or part is not None and part not in (owner.projects or {sessions.NONE}):
                     continue
@@ -304,18 +304,18 @@ class Workspace:
                 if session_revisions.keys() != set(ids):
                     raise ValueError('expected reviewed revisions for the selected sessions')
                 for identity, revision in session_revisions.items():
-                    session = _session(ledger, identity)
-                    if revision != _session_revision(ledger, session, overview.detail(ledger, session)):
+                    session = find_session(ledger, identity)
+                    if revision != session_revision(ledger, session, overview.detail(ledger, session)):
                         raise ValueError('this session has changed; review it again before editing')
             if action == 'config':
-                result = _save_config(_config_changes(ledger, body))
+                result = save_config(config_changes(ledger, body))
             elif action == 'prefer':
-                result = _save_config(_prefer(ledger, body))
+                result = save_config(prefer_project(ledger, body))
             else:
-                edits = {'tasks': _task, 'session': _session_edit, 'entries': _entry_edit, 'undo': _undo}
+                edits = {'tasks': edit_task, 'session': edit_session, 'entries': edit_entries, 'undo': undo_edit}
                 if action not in edits:
                     raise ValueError('unknown report endpoint')
-                saved, undo = _save(edits[action](ledger, body))
+                saved, undo = save_records(edits[action](ledger, body))
                 result = {'saved': saved, 'undo': {'action': 'undo', 'body': {'changes': undo}}}
             return result if params is None else result | {'report': self._report(params)}
 
@@ -343,7 +343,7 @@ def _count(entries: Iterable[Entry]) -> dict[str, Counter[str]]:
     return counts
 
 
-def _save(changes: list[Change]) -> tuple[list[dict], list[list]]:
+def save_records(changes: list[Change]) -> tuple[list[dict], list[list]]:
     root = data_path()
     changes = [(kind, store.validate_record(kind, record)) for kind, record in changes]
     previous = store.load_records(root, include_deleted=True)
@@ -362,7 +362,7 @@ def _save(changes: list[Change]) -> tuple[list[dict], list[list]]:
     return saved, undo[::-1]
 
 
-def _config_changes(ledger: Ledger, body: dict) -> list[ConfigChange]:
+def config_changes(ledger: Ledger, body: dict) -> list[ConfigChange]:
     changes = body.get('changes')
     if (body.keys() != {'changes'} or not isinstance(changes, list) or not changes or not all(
             isinstance(item, dict) and item.keys() == {'table', 'value', 'expected'}
@@ -385,13 +385,13 @@ def _over(project: dict, over: list[str]) -> ConfigChange:
     return ('project', project['id']), config | ({'over': over} if over else {}), project['config']
 
 
-def _save_config(changes: list[ConfigChange]) -> dict:
+def save_config(changes: list[ConfigChange]) -> dict:
     settings.save_tables(changes)
     undo = [{'table': list(table), 'value': before, 'expected': after} for table, after, before in reversed(changes)]
     return {'undo': {'action': 'config', 'body': {'changes': undo}}}
 
 
-def _undo(ledger: Ledger, body: dict) -> list[Change]:
+def undo_edit(ledger: Ledger, body: dict) -> list[Change]:
     changes = body.get('changes')
     if (not isinstance(changes, list) or not all(
             isinstance(item, list) and len(item) == 2 and isinstance(item[1], dict) for item in changes)):
@@ -399,7 +399,7 @@ def _undo(ledger: Ledger, body: dict) -> list[Change]:
     return [(kind, record) for kind, record in changes]
 
 
-def _task(ledger: Ledger, body: dict) -> list[Change]:
+def edit_task(ledger: Ledger, body: dict) -> list[Change]:
     if body.keys() - {'v', 'id', 'revision', 'deleted', *_FIELDS}:
         raise ValueError('invalid fields for a task')
     if body.get('deleted'):
@@ -411,7 +411,7 @@ def _task(ledger: Ledger, body: dict) -> list[Change]:
     return [('tasks', dict(body, name=name))]
 
 
-def _prefer(ledger: Ledger, body: dict) -> list[ConfigChange]:
+def prefer_project(ledger: Ledger, body: dict) -> list[ConfigChange]:
     """Remember which project wins whenever both match."""
     projects = {row['id']: row for row in ledger.records['projects']}
     if (body.keys() != {'project_id', 'over'} or not isinstance(body['over'], list)
@@ -426,7 +426,7 @@ def _prefer(ledger: Ledger, body: dict) -> list[ConfigChange]:
     return changes
 
 
-def _entry_edit(ledger: Ledger, body: dict) -> list[Change]:
+def edit_entries(ledger: Ledger, body: dict) -> list[Change]:
     """Set the project of entries, or go back to matching their attributes."""
     refs = body.get('refs')
     if (body.keys() - {'refs', 'project_id'} or not isinstance(refs, list) or not refs
@@ -453,14 +453,14 @@ def _check(ledger: Ledger, kind: str, identity: str | None) -> None:
         raise ValueError(f'{kind[:-1]} no longer exists')
 
 
-def _session(ledger: Ledger, identity: object) -> sessions.Session:
+def find_session(ledger: Ledger, identity: object) -> sessions.Session:
     for session in ledger.sessions:
         if session.id == identity:
             return session
     raise ValueError('this session has changed; try again')
 
 
-def _session_revision(ledger: Ledger, session: sessions.Session, detail: dict) -> str:
+def session_revision(ledger: Ledger, session: sessions.Session, detail: dict) -> str:
     # Automatic IDs can stay the same as the session grows or rules change.
     parts = [(part.project, sorted(part.tasks), part.elapsed) for part in session.parts]
     state = session.start, session.end, session.excluded, parts, session.record, ledger.policy, detail
@@ -526,7 +526,7 @@ def _make_room(ledger: Ledger, start: int, end: int, *keep: str) -> list[Change]
     return changes
 
 
-def _session_edit(ledger: Ledger, body: dict) -> list[Change]:
+def edit_session(ledger: Ledger, body: dict) -> list[Change]:
     operation = body.get('op')
     if not all(isinstance(body.get(key, ''), str) for key in ('op', 'project_id')):
         raise ValueError('invalid session edit')
@@ -535,7 +535,7 @@ def _session_edit(ledger: Ledger, body: dict) -> list[Change]:
         # Changing the task first could change which sessions there are.
         if not isinstance(body['task'], dict) or body['task'].get('deleted') or 'task_id' in body:
             raise ValueError('expected a task to save')
-        (kind, record), = _task(ledger, body['task'])
+        (kind, record), = edit_task(ledger, body['task'])
         record = {'id': uuid4().hex, **record}
         saved.append((kind, record))
         body = {key: value for key, value in body.items() if key != 'task'} | {'task_id': record['id']}
@@ -556,7 +556,7 @@ def _session_edit(ledger: Ledger, body: dict) -> list[Change]:
     if 'ids' in body:
         if not isinstance(body['ids'], list) or not body['ids']:
             raise ValueError('choose a session')
-        selected = [_session(ledger, identity) for identity in body['ids']]
+        selected = [find_session(ledger, identity) for identity in body['ids']]
         if operation == 'reset':
             return [_remove(session.record) for session in selected if session.record is not None]
         if operation == 'merge':
@@ -566,7 +566,7 @@ def _session_edit(ledger: Ledger, body: dict) -> list[Change]:
         if operation == 'label':
             return saved + [('sessions', _label(session, body['task_id'], body.get('project_id'))) for session in selected]
         return [('sessions', _edit(session, excluded=body['excluded'])) for session in selected]
-    session = _session(ledger, body['id'])
+    session = find_session(ledger, body['id'])
     if operation == 'move':
         start, end = _time(ledger, body['start']), _time(ledger, body['end'])
         if start >= end:

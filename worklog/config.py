@@ -103,15 +103,15 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
     if options is None:
         if not create:
             raise ValueError(f'no profile for {name}; create one with worklog config {name} KEY=VALUE')
-        text = _add_table(text, table)
+        text = add_table(text, table)
         options = {}
         changes = {'enabled': False, **changes}
     if create:
         check_source(name, options | changes)
-    return _update_table(text, table, changes)
+    return update_table(text, table, changes)
 
 
-def _add_table(text: str, table: tuple[str, ...]) -> str:
+def add_table(text: str, table: tuple[str, ...]) -> str:
     return text + ('' if not text or text.endswith('\n') else '\n') + ('\n' if text.strip() else '') + f'[{".".join(table)}]\n'
 
 
@@ -162,7 +162,7 @@ def _assignment(lines: list[str], start: int, key: str) -> tuple[int, int, str, 
     return None
 
 
-def _update_table(text: str, table: tuple[str, ...], changes: dict) -> str:
+def update_table(text: str, table: tuple[str, ...], changes: dict) -> str:
     """Set keys of an existing table, or remove those set to None. Keys can be dotted."""
     # Edit only simple table assignments. Reparse before saving so unusual TOML
     # layouts cannot accidentally change another option or importer.
@@ -200,18 +200,18 @@ def _update_table(text: str, table: tuple[str, ...], changes: dict) -> str:
         else:
             target[name] = value
     result = ''.join(lines)
-    if _prune(tomllib.loads(result)) != _prune(expected):
+    if prune(tomllib.loads(result)) != prune(expected):
         raise problem
     return result
 
 
-def _prune(config: dict, depth: int = 2) -> dict:
+def prune(config: dict, depth: int = 2) -> dict:
     """Drop the empty tables left by removing their last dotted key."""
-    tables = {key: _prune(value, depth - 1) if isinstance(value, dict) else value for key, value in config.items()}
+    tables = {key: prune(value, depth - 1) if isinstance(value, dict) else value for key, value in config.items()}
     return {key: value for key, value in tables.items() if value != {} or depth > 0}
 
 
-def _remove_table(text: str, table: tuple[str, ...]) -> str:
+def remove_table(text: str, table: tuple[str, ...]) -> str:
     expected = tomllib.loads(text)
     parent = expected
     for part in table[:-1]:
@@ -258,12 +258,12 @@ def edit_tables(changes: list[tuple[Table, dict | None, dict | None]], validate:
             if current != previous:
                 raise ValueError(f'[{".".join(table)}] has changed; reload before saving')
             if value is None:
-                text = _remove_table(text, table) if current is not None else text
+                text = remove_table(text, table) if current is not None else text
                 continue
             if current is None:
-                text = _add_table(text, table)
+                text = add_table(text, table)
             keys = flatten(value)
-            text = _update_table(text, table, dict.fromkeys(flatten(current or {}).keys() - keys.keys()) | keys)
+            text = update_table(text, table, dict.fromkeys(flatten(current or {}).keys() - keys.keys()) | keys)
         validate(tomllib.loads(text))
         return text
 
