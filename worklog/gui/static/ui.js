@@ -8,6 +8,16 @@ export function showDialog({label, content, className = '', onclose}) {
     if (document.activeElement === document.body) restoreFocus(previous);
     onclose?.(event);
   }}, content);
+  // Native light dismissal can close both layers on one click. Re-enable the
+  // dialog's backdrop dismissal after the popover finishes closing.
+  dialog.addEventListener('beforetoggle', event => {
+    if (event.newState === 'open' && event.target.matches('[popover]')) dialog.setAttribute('closedby', 'closerequest');
+  }, true);
+  dialog.addEventListener('toggle', event => {
+    if (event.newState === 'closed' && event.target.matches('[popover]') && !dialog.querySelector(':popover-open')) {
+      dialog.setAttribute('closedby', 'any');
+    }
+  }, true);
   document.body.append(dialog);
   dialog.showModal();
   return dialog;

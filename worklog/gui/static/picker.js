@@ -15,7 +15,8 @@ export function openPopover(anchor, content, {label, onclose, className = '', ro
   closePopover();
   const node = el('div', {class: className ? `popover ${className}` : 'popover', popover: 'auto', role, 'aria-label': label}, content);
   // A popover inside a modal must remain in its subtree to be interactive.
-  (anchor.closest('dialog') ?? document.body).append(node);
+  const dialog = anchor.closest('dialog');
+  (dialog ?? document.body).append(node);
   node.showPopover({source: anchor});
   current = node;
   const size = node.getBoundingClientRect();
@@ -31,7 +32,8 @@ export function openPopover(anchor, content, {label, onclose, className = '', ro
   }
   node.addEventListener('toggle', event => {
     if (event.newState !== 'closed') return;
-    const focused = node.contains(document.activeElement) || document.activeElement === document.body;
+    const active = document.activeElement;
+    const focused = node.contains(active) || active === document.body || active === dialog;
     node.remove();
     if (current === node) {
       current = undefined;
