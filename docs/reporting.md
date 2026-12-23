@@ -52,6 +52,6 @@ In version 3:
 
 ## Storage and sync
 
-Worklog stores tasks, and edits to sessions and entries as versioned JSON files under `reporting/`, a sibling of the **resolved** `activity/` directory. If `activity/` is a symlink into a synced directory, look for `reporting/` next to its target. Sync both directories to share evidence and reporting records, including deletion records. Do not edit the same record on different machines before changes sync: saves use atomic writes and revision checks, but they do not merge concurrent sync edits. If a sync tool leaves a renamed JSON conflict copy, resolve it before reloading the report.
+Worklog stores tasks, and edits to sessions and entries as versioned JSON files under `~/.local/share/worklog/reporting/`, next to `activity/`. Sync both directories, or make them symlinks into a synced one, to share evidence and reporting records, including deletion records. Do not edit the same record on different machines before changes sync: saves use atomic writes and revision checks, but they do not merge concurrent sync edits. If a sync tool leaves a renamed JSON conflict copy, resolve it before reloading the report.
 
 The policy in `[report]`, the projects and `[exclude]` are in `~/.config/worklog/config.toml` (or under `$XDG_CONFIG_HOME`). Use the same ones on all machines to produce matching reports from the same synchronized inputs. The reporting cache is in memory and rebuilds from the journal, records and config; there is no derived data to sync.

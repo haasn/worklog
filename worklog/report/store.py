@@ -109,10 +109,6 @@ def validate_record(kind: str, record: dict) -> dict:
     return result
 
 
-def _reporting(root: Path) -> Path:
-    return (root / 'activity').resolve().parent / 'reporting'
-
-
 def _record_paths(directory: Path) -> list[Path]:
     paths = sorted(directory.glob('*.json'))
     for path in paths:
@@ -135,7 +131,7 @@ def _read_record(path: Path, kind: str) -> dict:
 
 def load_records(root: Path, *, include_deleted: bool = False) -> dict[str, list[dict]]:
     records = {}
-    reporting = _reporting(root)
+    reporting = root / 'reporting'
     for kind in _FIELDS:
         found = (_read_record(path, kind) for path in _record_paths(reporting / kind))
         records[kind] = [record for record in found if include_deleted or not record.get('deleted')]
@@ -151,7 +147,7 @@ def save_record(root: Path, kind: str, record: dict, *, new_id: str | None = Non
         raise ValueError('editing requires a record ID and its current revision')
     if not editing and record.get('deleted'):
         raise ValueError('cannot delete a new record')
-    reporting = _reporting(root)
+    reporting = root / 'reporting'
     directory = reporting / kind
     if not editing:
         reporting.mkdir(mode=0o700, parents=True, exist_ok=True)
