@@ -23,6 +23,21 @@ export function showDialog({label, content, className = '', onclose}) {
   return dialog;
 }
 
+export function showSheet({label, content, className = '', action, compact = false,
+  submitClass = 'primary', cancelAttrs, onsubmit, onclose}) {
+  const close = () => dialog.close();
+  const spacer = el('span', {class: 'spacer'});
+  const submit = el('button', {type: 'submit', class: submitClass}, action);
+  const form = el('form', {onsubmit: event => { event.preventDefault(); onsubmit(dialog, submit); }},
+    el(compact ? 'div' : 'header', {class: compact ? 'dialog-header row' : 'dialog-header'}, el('h2', null, label),
+      compact && [spacer, el('button', {type: 'button', class: 'quiet', 'aria-label': 'Close', onclick: close}, '×')]),
+    el('div', {class: 'dialog-body'}, content),
+    el(compact ? 'div' : 'footer', {class: compact ? 'dialog-footer actions' : 'dialog-footer'}, !compact && spacer,
+      el('button', {...cancelAttrs, type: 'button', onclick: close}, 'Cancel'), submit));
+  const dialog = showDialog({label, content: form, className: `sheet ${className}`.trimEnd(), onclose});
+  return {dialog, submit};
+}
+
 export function heading(title, count, ...actions) {
   return el('div', {class: 'section-heading'}, el('h2', null, title),
     count != null && count !== '' && el('span', {class: 'count muted'}, count),
