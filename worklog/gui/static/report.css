@@ -134,16 +134,15 @@
 .stat small { font-size: 12px; }
 a.stat:hover { border-color: var(--primary); text-decoration: none; }
 
-.chart { margin: 0; padding: clamp(14px, 2vw, 23px) clamp(12px, 1.8vw, 20px) 6px; }
+.chart { margin: 0; padding: 14px 16px 6px; }
 .chart figcaption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 7px 20px; }
-.chart figcaption p { font-size: .85rem; }
 .chart .legend { display: flex; flex-wrap: wrap; gap: 5px 14px; color: var(--text-2); font-size: .82rem; overflow-wrap: anywhere; }
 .chart .swatch { display: inline-block; width: 9px; height: 9px; margin-inline-end: 6px; border-radius: 2px; }
-.chart .plot-area { position: relative; margin-top: 12px; border-radius: 10px; background: var(--bg-2); }
+.chart .plot-area { position: relative; margin-top: 8px; }
 .chart .plot { min-height: 240px; overflow: hidden; }
 .chart .plot svg { display: block; }
-.chart :is(.axis, .grid) { stroke: var(--border); }
-.chart .grid { stroke-dasharray: 2 3; }
+.chart .axis { stroke: var(--border-strong); }
+.chart .grid { stroke: var(--grid); }
 .chart .axis-label { fill: var(--text-2); font-size: .73rem; font-variant-numeric: tabular-nums; }
 .chart .hit { fill: transparent; cursor: pointer; }
 .chart .hit:is(:hover, :focus-visible) { fill: color-mix(in srgb, var(--primary) 9%, transparent); }
@@ -171,22 +170,21 @@ a.stat:hover { border-color: var(--primary); text-decoration: none; }
 .chart .tip-total { margin-top: 4px; padding: 4px 0 0; border-top: 1px solid var(--border); }
 
 .breakdown { overflow: clip; }
-.breakdown-header { padding: 12px clamp(12px, 2vw, 20px); }
+.breakdown-header { padding: 10px 16px; }
 .breakdown-header .muted { font-size: .85rem; }
 .breakdown-scroll { overflow-x: auto; }
 .breakdown-scroll table { width: 100%; border-collapse: collapse; }
 .breakdown-scroll th { text-align: left; font-size: 12px; color: var(--text-2); font-weight: 600; }
-.breakdown-scroll thead { background: var(--bg-2); }
-.breakdown-scroll thead tr { border-block: 1px solid var(--border); }
+.breakdown-scroll thead tr { border-bottom: 2px solid var(--border); }
 .breakdown-scroll tbody tr + tr { border-top: 1px solid var(--border); }
 .breakdown-scroll tbody tr:hover { background: var(--bg-2); }
-.breakdown-scroll :is(td, th) { padding: .5rem clamp(7px, 1.5vw, 18px); }
-.breakdown-scroll td { overflow-wrap: anywhere; }
+.breakdown-scroll :is(td, th) { padding: .45rem clamp(8px, 1.25vw, 16px); }
+.breakdown-scroll td { overflow-wrap: break-word; }
 .breakdown-scroll td a { display: inline-flex; align-items: center; gap: .45rem; color: inherit; }
 .breakdown-scroll td a:hover { color: var(--primary); }
 .breakdown-scroll .number { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.breakdown-scroll .bar-cell { width: 30%; }
-.breakdown-scroll .bar { display: block; min-width: 2px; height: 6px; border-radius: 6px; }
+.breakdown-scroll .bar-cell { width: 34%; }
+.breakdown-scroll .bar { display: block; min-width: 2px; height: 10px; border-radius: 0 4px 4px 0; }
 
 .review-section, .settings-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
 .review-section + .review-section, .settings-section + .settings-section { margin-top: 6px; }

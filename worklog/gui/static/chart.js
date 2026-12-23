@@ -4,7 +4,7 @@ import {navigate, project, state} from './state.js';
 import {formatDate, hours} from './time.js';
 
 const HEIGHT = 240;
-const MARGIN = {top: 16, right: 16, bottom: 28, left: 42};
+const MARGIN = {top: 18, right: 8, bottom: 26, left: 40};
 const SERIES = 8;
 // Reused so that a new chart can be drawn, and focused, before it is measured.
 let width = 0;
@@ -123,8 +123,8 @@ export function chart() {
   });
   observer.observe(plot);
   return el('figure', {class: 'card chart', onpointerleave: () => { tip.hidden = true; }},
-    el('figcaption', null, el('div', null, el('h2', null, `Hours per ${data.unit}`), el('p', {class: 'muted'}, 'Rounded time by project')),
-      el('div', {class: 'legend'}, series.map(({label, color}) => {
+    el('figcaption', null, el('h2', null, `Hours per ${data.unit}`),
+      series.length > 1 && el('div', {class: 'legend'}, series.map(({label, color}) => {
         const key = el('span', {class: 'swatch'});
         key.style.background = color;
         return el('span', null, key, label);
