@@ -139,4 +139,3 @@
   .session-review-browser .session-transcript { padding: .65rem; }
   .session-review-browser .session-recorded .attributes { grid-template-columns: minmax(0, 1fr); }
 }
-EOF
