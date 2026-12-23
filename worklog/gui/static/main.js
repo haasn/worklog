@@ -83,7 +83,7 @@ function totals() {
     return node;
   };
   return el('section', {class: 'stats', 'aria-label': 'Work totals'},
-    el('div', {class: 'stat stat-total', title: 'Work on several projects or tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total time', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
+    el('div', {class: 'stat', title: 'Work on several projects or tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total time', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
     !outside && sums.unclaimed_seconds > 0 && tileLink({project: 'none', task: null}, 'report', tile('Outside your projects', hours(sums.unclaimed_seconds), 'Not in the total')),
     count > 0 && tileLink({}, 'review', tile('To review', count, count === 1 ? 'session' : 'sessions')),
     sums.excluded_seconds > 0 && tileLink({project: 'excluded', task: null}, 'report', tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));

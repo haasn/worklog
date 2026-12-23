@@ -69,7 +69,7 @@
 [hidden] { display: none !important; }
 body { margin: 0; }
 h1, h2, h3, p { margin: 0; }
-h1 { font-size: clamp(1.6rem, 3.2vw, 2.2rem); font-weight: 650; letter-spacing: -.035em; line-height: 1.15; }
+h1 { font-size: 1.6rem; font-weight: 650; letter-spacing: -.03em; line-height: 1.2; }
 h2 { font-size: 17px; font-weight: 650; letter-spacing: -.3px; }
 h3 { font-size: .8rem; color: var(--text-2); }
 ul { margin: 0; padding: 0; list-style: none; }
@@ -116,7 +116,7 @@ input[type=checkbox] { min-height: 0; accent-color: var(--primary); margin: 0; }
 #toast button { background: transparent; border-color: color-mix(in srgb, currentColor 35%, transparent); color: inherit; }
 #toast button:hover { background: color-mix(in srgb, currentColor 15%, transparent); }
 #toast.error { background: var(--bad); color: var(--bg); }
-.card { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
+.card { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
 .padded { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); padding: 1rem; }
 .empty { padding: 2.5rem 1rem; text-align: center; color: var(--text-2); }
 

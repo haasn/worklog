@@ -63,7 +63,7 @@
   #navigation .nav-item.nav-scoped { background: var(--bg-3); color: var(--primary); }
 }
 
-#app-main { width: 100%; max-width: 74rem; margin-inline: auto; padding: clamp(12px, 2vw, 24px) clamp(14px, 3vw, 36px) 4rem; }
+#app-main { width: 100%; max-width: 84rem; padding: clamp(12px, 2vw, 24px) clamp(14px, 3vw, 36px) 4rem; }
 .report-toolbar { display: grid; gap: 14px; }
 .report-toolbar-heading, .report-toolbar-filters, .breakdown-header {
   display: flex;
@@ -72,7 +72,6 @@
   justify-content: space-between;
   gap: 10px 20px;
 }
-.report-toolbar-filters { padding-top: 12px; border-top: 1px solid var(--border); }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; }
 .report-select {
   display: inline-flex;
@@ -129,28 +128,11 @@
 .calendar-grid .outside { opacity: .6; }
 .calendar-body .hint { margin: 5px 4px 0; text-align: center; }
 
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: clamp(8px, 1.5vw, 16px); }
-.stat {
-  position: relative;
-  display: grid;
-  align-content: start;
-  min-width: 0;
-  padding: clamp(12px, 1.75vw, 22px);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--bg);
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-.stat-total { background: color-mix(in srgb, var(--bg) 95%, var(--primary)); }
-.stat strong { margin: 3px 0; font-size: clamp(1.45rem, 3vw, 2.2rem); font-weight: 600; line-height: 1.12; letter-spacing: -.035em; }
-.stat-total strong { color: var(--primary); }
-.stat small { font-size: .8rem; }
-.stat small:first-child { font-weight: 600; }
-a.stat { padding-inline-end: 24px; }
+.stats { display: flex; flex-wrap: wrap; gap: 12px; }
+.stat { display: grid; align-content: start; min-width: 160px; padding: 10px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-2); color: var(--text); font-variant-numeric: tabular-nums; }
+.stat strong { font-size: 18px; font-weight: 600; }
+.stat small { font-size: 12px; }
 a.stat:hover { border-color: var(--primary); text-decoration: none; }
-a.stat::after { content: '›'; position: absolute; inset-block-end: 10px; inset-inline-end: 12px; color: var(--primary); }
 
 .chart { margin: 0; padding: clamp(14px, 2vw, 23px) clamp(12px, 1.8vw, 20px) 6px; }
 .chart figcaption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 7px 20px; }
