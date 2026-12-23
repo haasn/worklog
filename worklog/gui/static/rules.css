@@ -26,6 +26,7 @@
 .evidence-groups h3 { margin-bottom: .15rem; }
 .evidence-groups .check { display: flex; padding: .3rem 0; cursor: pointer; }
 .evidence-value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.evidence-value small { display: block; }
 .evidence-regex { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem .7rem; margin-inline-start: .9rem; text-align: left; }
 .evidence-regex::after { content: '›'; color: var(--primary); }
 .rule-evidence .hint:not(:empty) { margin-top: .75rem; }

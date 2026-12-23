@@ -25,7 +25,7 @@ _ITEM = re.compile(r'[^/]+/(?:(.+?)/-|([^/]+/[^/]+))/(merge_requests|pulls?|issu
 SECOND = 10**6
 _REWRITE = re.compile(r'(?:(?:fixup|squash|amend)! )+')
 # Branches with all kinds of work.
-_TRUNKS = {'master', 'main', 'trunk', 'develop'}
+TRUNKS = {'master', 'main', 'trunk', 'develop'}
 
 
 def microseconds(value: str) -> int:
@@ -191,7 +191,7 @@ def inherit(items: list[Entry], trailers: Iterable[str]) -> list[Entry]:
             works.append((project, branch, subject, own))
             if subject and own:
                 subjects[project, subject] = own
-            if subject and branch and branch not in _TRUNKS:
+            if subject and branch and branch not in TRUNKS:
                 branches[project, branch].add(subject)
         typical = {}
         for (project, branch), found in branches.items():

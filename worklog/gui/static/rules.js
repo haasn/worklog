@@ -1,5 +1,5 @@
 import {post} from './api.js';
-import {el} from './dom.js';
+import {el, external} from './dom.js';
 import {fieldName, patternName, rank} from './fields.js';
 import {addRegex, patternKey, valueRegex} from './patterns.js';
 import {pickRule, regexText} from './rule-picker.js';
@@ -45,7 +45,7 @@ export async function askRules(anchor, {title, action, describe = () => '', patt
     }, 150);
   }
 
-  const rows = attributes.sort((a, b) => order(a.field) - order(b.field) || b.count - a.count).map(({field, value, count}) => {
+  const rows = attributes.sort((a, b) => order(a.field) - order(b.field) || b.count - a.count).map(({field, value, count, url, title}) => {
     const rule = {key: patternKey(field), regex: valueRegex(field, value)};
     const change = el('button', {type: 'button', class: 'quiet evidence-regex', hidden: true, 'aria-haspopup': 'dialog',
       'aria-label': `Edit rule for ${fieldName(field)} ${value}`, onclick: () => pickRule(change, {...rule, projects: projects.join(), onpick: (key, regex) => {
@@ -58,7 +58,9 @@ export async function askRules(anchor, {title, action, describe = () => '', patt
       change.replaceChildren(el('small', {class: 'muted'}, patternName(rule.key)), regexText(rule.regex));
     }
     showRule();
-    return {field, rule, box, node: el('li', null, el('label', {class: 'check'}, box, el('span', {class: 'evidence-value'}, value),
+    const page = field === 'data.page' && title;
+    return {field, rule, box, node: el('li', null, el('label', {class: 'check'}, box, el('span', {class: 'evidence-value'}, page ? title : value,
+      url && el('small', null, external(url, page ? value : title || url))),
       el('small', {class: 'muted'}, `×${count.toLocaleString()}`)), change)};
   });
   const groups = [...Map.groupBy(rows, row => row.field)].map(([field, items]) =>

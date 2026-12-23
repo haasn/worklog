@@ -454,6 +454,20 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(values(patterns={}), [('project', 'work'), ('project', 'other'), ('branch', 'one'),
                                                ('branch', 'two'), ('branch', 'three')])
 
+    def test_evidence_links_to_pages_and_pull_requests(self):
+        pages = {'git.example/a/work/pulls/4': 'Fix it', 'git.example/a/work/pulls': 'Pull requests'}
+        self.journal.append([
+            {'v': 1, 'source': 'forgejo', 'id': 'git.example:event:1', 'machine': 'machine', 'type': 'pull_request.opened',
+             'ts': '2026-03-01T10:00:00Z', 'branch': 'topic',
+             'data': {'repository': 'a/work', 'item_kind': 'pull_request', 'item_number': 4, 'item_title': 'Fix'}},
+            *({'v': 1, 'source': 'firefox', 'id': page, 'machine': 'machine', 'type': 'web.visit', 'ts': '2026-03-04T10:00:00Z',
+               'data': {'page': page, 'page_title': title}} for page, title in pages.items())])
+        ids = [row['id'] for row in self.workspace.report({'date': '2026-03-04'})['sessions']]
+        found = self.workspace.evidence({'ids': ids, 'patterns': {}})['attributes']
+        self.assertEqual([(row['value'], row['title'], row['url']) for row in found if 'url' in row], [
+            ('git.example/a/work/pulls', 'Pull requests', 'https://git.example/a/work/pulls'),
+            ('topic', '!4 Fix', 'https://git.example/a/work/pulls/4')])
+
     def test_attribute_values_and_draft_matches(self):
         self.journal.append([{'v': 1, 'source': 'pi', 'id': name, 'machine': 'machine', 'type': 'agent.prompt',
                               'ts': '2026-03-04T10:00:00Z', 'data': {'cwd': f'/home/me/src/{name}'}}

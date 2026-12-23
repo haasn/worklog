@@ -75,6 +75,15 @@ def _read_day(paths: Iterable[Path]) -> list[Event]:
     return list(index.values())
 
 
+def _describe(entry: Entry, field: str) -> dict[str, str]:
+    """Explain a page, or the branch of a pull request, by its title and address."""
+    data = entry.event.get('data', {})
+    if 'url' not in data or not (field == 'data.page' or field == 'branch' and 'item_number' in data):
+        return {}
+    title = data.get('page_title') if field == 'data.page' else f"!{data['item_number']} {data.get('item_title', '')}".strip()
+    return {'url': data['url'].partition('#')[0]} | ({'title': title} if title else {})
+
+
 class _Rules:
     """Count which patterns match, and what."""
 
@@ -309,7 +318,8 @@ class Workspace:
     def evidence(self, body: dict) -> dict:
         """List attributes of sessions which could identify a draft task, but do not yet match it.
 
-        With `project_id`, only consider that part of the sessions.
+        With `project_id`, only consider that part of the sessions. Pages and
+        the branches of pull requests have a `url`, and a `title` if known.
         """
         draft = _draft(body, 'ids', 'project_id')
         if not isinstance(body.get('ids'), list):
@@ -321,6 +331,7 @@ class Workspace:
         scope = set(draft['projects'])
         skipped = UNSPECIFIC | ({'project', 'repository'} if scope else set())
         counts: dict[str, Counter[str]] = {}
+        links: dict[matching.Attribute, dict[str, str]] = {}
         with self._lock:
             ledger = self._ledger()
             found = {item.index: item.owners for identity in body['ids'] for item in find_session(ledger, identity).items}
@@ -330,9 +341,12 @@ class Workspace:
                 entry = ledger.entries[index]
                 for field, value in entry.attributes:
                     name = TITLE if field == 'data.title_matches' else field
+                    if field == 'data.page' and entry.event.get('branch', 'master') not in matching.TRUNKS:
+                        continue  # The branch finds the same pull request, and work on it.
                     if field not in skipped and not matcher(entry.event['source'], ((name, value),)).best:
                         counts.setdefault(field, Counter())[value] += 1
-        return {'attributes': [{'field': field, 'value': value, 'count': count} for field, values in counts.items()
+                        links.setdefault((field, value), {}).update(_describe(entry, field))
+        return {'attributes': [{'field': field, 'value': value, 'count': count} | links[field, value] for field, values in counts.items()
                                for value, count in values.most_common(10)]}
 
     def suggestions(self) -> dict:
