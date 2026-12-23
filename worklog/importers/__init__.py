@@ -29,6 +29,11 @@ class FileSource:
 class Importer(Protocol):
     # Increase this when recording more, to replay the retained history once.
     revision: int = 1
+    # What the settings select, as a JSON value. The retained history is replayed when it changes.
+    selection: object = None
+
+    # Importers with a method `use_patterns` get the attribute, or None for any, and the regular
+    # expression of each pattern of a project which applies to them, before anything else.
 
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
         """Yield independently checkpointable batches, starting with None on first run."""

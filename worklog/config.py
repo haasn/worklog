@@ -211,11 +211,15 @@ def load_config() -> dict:
     return tomllib.loads(read_config(config_path()))
 
 
-def load_profiles() -> dict[str, dict]:
+def _load_sections() -> dict:
     config = load_config()
     if config.keys() - {'source', 'project', 'report', 'exclude'}:
         raise ValueError('expected [source.NAME], [project.NAME], [report] or [exclude] sections')
-    return sources(config)
+    return config
+
+
+def load_profiles() -> dict[str, dict]:
+    return sources(_load_sections())
 
 
 @dataclass
@@ -225,6 +229,7 @@ class Config:
     options: dict[str, dict]
     disabled: set[str] = field(default_factory=set)
     intervals: dict[str, int] = field(default_factory=dict)
+    projects: dict = field(default_factory=dict)  # Not validated, as most importers do not need them.
 
     @property
     def enabled(self) -> dict[str, dict]:
@@ -232,8 +237,9 @@ class Config:
 
     @classmethod
     def load(cls):
-        config = cls(data_path(), socket.gethostname(), {})
-        for name, options in load_profiles().items():
+        sections = _load_sections()
+        config = cls(data_path(), socket.gethostname(), {}, projects=sections.get('project', {}))
+        for name, options in sources(sections).items():
             enabled, interval, config.options[name] = split_options(name, options)
             if not enabled:
                 config.disabled.add(name)
