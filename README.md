@@ -88,7 +88,7 @@ The dashboard has no login: any local user who can reach the port can read and e
 
 - **Projects** claim activity by regular expressions on its attributes, such as a branch, directory, command or window title. Any one match is enough. They are saved in `config.toml`; see [Projects](#projects). With no projects yet, the dashboard suggests some from recent activity.
 - **Tasks** are labels for the work on a project in a session. Click the label to choose or create one, then optionally which attributes of that work should detect the task from now on. A branch is usually the best one; the tasks page lists those without a task.
-- Text typed as a **pattern** is used unchanged: `motion_` matches anywhere, `^motion_` only at the start. Choosing a recorded value matches exactly that value.
+- Text typed as a **pattern** is used unchanged: `parser` matches anywhere, `^parser` only at the start. Choosing a recorded value matches exactly that value.
 - The **sidebar** lists your projects and tasks with their hours in the selected period. Click one to see only its time; this replaces all other filters. **Project settings** or **Task settings** at the top right then edits it.
 - **Report** covers one period, which you choose at the top, next to any filters. Click a column of the chart to open that day, month or year. Open a session to split it, change its times, merge it with another or exclude it. When excluding, you can choose attributes such as its directory or detected project to always exclude. Every change applies at once and can be undone.
 - **Parallel work** counts for every project and task it belongs to, so the total can exceed the elapsed time below it. See [Accounting](docs/reporting.md#accounting).
@@ -110,13 +110,13 @@ Run `worklog mcp` as a local stdio server to review reports and edit tasks, proj
 ## Projects
 
 ```toml
-[project.ffmpeg]
-name = "FFmpeg"
-match = 'ffmpeg|swscale'        # any attribute of any source
-branch = '^sws_'                # this attribute of any source
-git.component = '^swscale'      # this attribute of one source
-fish.command = '^(make|ninja)'  # the program and its arguments
-over = ["libplacebo"]           # wins if both match
+[project.website]
+name = "Website"
+match = 'website|example\.org'  # any attribute of any source
+branch = '^web-'                # this attribute of any source
+git.component = '^frontend'     # this attribute of one source
+fish.command = '^npm run'       # the program and its arguments
+over = ["server"]               # wins if both match
 ```
 
 Patterns are Python regular expressions which match anywhere in a value and ignore case. Use a list for several. An attribute is the name shown by `worklog events --json`, without `data.`; directories in the home directory start with `~`. Changes apply to everything already recorded. See [Projects and tasks](docs/reporting.md#projects-and-tasks) for how matches are settled.
