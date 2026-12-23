@@ -1,7 +1,7 @@
 """Attribute observations to user-defined projects and tasks."""
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from datetime import datetime
 from fnmatch import translate
@@ -19,6 +19,9 @@ _HOME = re.compile(r'/(?:(?:home|Users)/[^/]+|root)(?=/|$)')
 _ZED = re.compile(r'(.+) — (.+)')
 _KONSOLE = re.compile(r'(.+) : (\S+) — Konsole')
 SECOND = 10**6
+_REWRITE = re.compile(r'(?:(?:fixup|squash|amend)! )+')
+# Branches with all kinds of work.
+_TRUNKS = {'master', 'main', 'trunk', 'develop'}
 
 
 def microseconds(value: str) -> int:
@@ -137,6 +140,43 @@ class Matcher:
                 owners = self._cache[attribute] = self._lookup(attribute)
             found |= owners
         return found
+
+
+def _value(entry: Entry, field: str) -> str | None:
+    return next((value for key, value in entry.attributes if key == field), None)
+
+
+def inherit(items: list[Entry], trailers: Iterable[str]) -> list[Entry]:
+    """Add trailers to work on a commit from before it had them.
+
+    They come from commits of the same project with the same subject, or else
+    from the branch, if they are typical of its commits.
+    """
+    for name in trailers:
+        field = f'data.{name}'
+        works = []
+        subjects: dict[tuple, tuple[str, ...]] = {}
+        branches: dict[tuple, set[str]] = defaultdict(set)
+        for entry in items:
+            project, branch, subject = (_value(entry, key) for key in ('project', 'branch', 'data.subject'))
+            subject = subject and _REWRITE.sub('', subject)
+            own = tuple(value for key, value in entry.attributes if key == field)
+            works.append((project, branch, subject, own))
+            if subject and own:
+                subjects[project, subject] = own
+            if subject and branch and branch not in _TRUNKS:
+                branches[project, branch].add(subject)
+        typical = {}
+        for (project, branch), found in branches.items():
+            counts = Counter(subjects.get((project, subject)) for subject in found)
+            untagged = counts.pop(None, 0)
+            ranked = counts.most_common(2)
+            if ranked and ranked[0][1] * 2 >= untagged and (len(ranked) < 2 or ranked[0][1] > ranked[1][1]):
+                typical[project, branch] = ranked[0][0]
+        items = [entry if own else entry._replace(attributes=entry.attributes + tuple(
+                     (field, value) for value in subjects.get((project, subject)) or typical.get((project, branch), ())))
+                 for entry, (project, branch, subject, own) in zip(items, works)]
+    return items
 
 
 def reveal(items: Iterable[Entry], titles: Titles) -> list[Entry]:

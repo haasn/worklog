@@ -12,7 +12,7 @@ from .projects import SELECTORS
 TITLE = 'title'
 # Text which can mention anything, so another attribute says more about an entry.
 FREE_TEXT = {TITLE, 'data.title_matches', 'data.args', 'data.text', 'data.subject', 'data.item_title',
-             'data.command'}
+             'data.command', 'data.page_title'}
 # Too generic to match without asking for them, or repeating another attribute.
 _EXPLICIT = {'source', 'type', 'machine', 'data.repository', 'data.repository_id', 'data.category',
              'data.item_kind', 'data.item_number', 'data.url'}

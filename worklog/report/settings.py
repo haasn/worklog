@@ -34,12 +34,12 @@ def _local_timezone() -> str:
 
 
 def validate_policy(policy: dict) -> dict:
-    if not isinstance(policy, dict) or policy.keys() - {'timezone', 'inactivity_grace', 'rounding', 'block'}:
-        raise ValueError('expected timezone, inactivity_grace, rounding and block in [report]')
-    result = {'inactivity_grace': '10m', 'rounding': '15m', 'block': '5m', **policy}
+    if not isinstance(policy, dict) or policy.keys() - {'timezone', 'inactivity_grace', 'lead_in', 'rounding', 'block'}:
+        raise ValueError('expected timezone, inactivity_grace, lead_in, rounding and block in [report]')
+    result = {'inactivity_grace': '10m', 'lead_in': '0m', 'rounding': '15m', 'block': '5m', **policy}
     result['timezone'] = _timezone(result['timezone']) if 'timezone' in result else _local_timezone()
-    for key in ('inactivity_grace', 'rounding', 'block'):
-        if (key, result[key]) != ('rounding', '0m'):
+    for key in ('inactivity_grace', 'lead_in', 'rounding', 'block'):
+        if result[key] != '0m' or key not in ('lead_in', 'rounding'):
             seconds(f'report.{key}', result[key])
     # Shorter blocks would only make reports slow.
     if seconds('report.block', result['block']) < 60:

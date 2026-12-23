@@ -29,10 +29,10 @@ class ReportSettingsTest(unittest.TestCase):
         secrets = self.path.with_name('secrets.toml')
         secrets.write_text('# synthetic credentials\n')
         before = load_policy()
-        self.assertEqual(before, {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '15m', 'block': '5m'})
+        self.assertEqual(before, {'timezone': 'UTC', 'inactivity_grace': '10m', 'lead_in': '0m', 'rounding': '15m', 'block': '5m'})
         configure('pi', ['enabled=true'])
         save_policy(timezone='Europe/Berlin', rounding='0m')
-        self.assertEqual(load_policy(), {'timezone': 'Europe/Berlin', 'inactivity_grace': '10m', 'rounding': '0m', 'block': '5m'})
+        self.assertEqual(load_policy(), {'timezone': 'Europe/Berlin', 'inactivity_grace': '10m', 'lead_in': '0m', 'rounding': '0m', 'block': '5m'})
         self.assertIn('[source.pi]\nenabled = true # manual', self.path.read_text())
         self.assertIn('timezone = "Europe/Berlin" # reporting timezone', self.path.read_text())
         self.assertIn('[report] # local', self.path.read_text())
@@ -46,4 +46,4 @@ class ReportSettingsTest(unittest.TestCase):
                 save_policy(**fields)
         self.assertFalse(self.path.exists())
         self.assertEqual(validate_policy({'timezone': 'UTC', 'rounding': '0m'}),
-                         {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '0m', 'block': '5m'})
+                         {'timezone': 'UTC', 'inactivity_grace': '10m', 'lead_in': '0m', 'rounding': '0m', 'block': '5m'})

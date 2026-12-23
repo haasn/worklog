@@ -28,7 +28,16 @@ Each entry records its local ref update time, the main repository directory name
 - New commits have their `data.subject`, up to 64 changed `data.files`, and the trailers `data.fixes`, `data.closes` and `data.see-also`. `data.component` is the prefix of a subject like `component: title`, split at commas. Commits which no longer exist have none of these.
 - To record other trailers, list all of them with `worklog config git trailers=fixes,reviewed-by`. Commits which are already imported only get the new ones with `worklog import git --rescan`, and keep any others.
 
+- With `identities`, your commits in any ref are also recorded as `git.authored`, at their author date. Unlike reflogs, these don't expire. All copies of a commit count once.
+- Trailers are often only added in the end. With `worklog config git inherit=sponsored-by`, reports apply that trailer to earlier versions of a commit with the same subject, and to branches where it is typical, but never to `master` or `main`. This doesn't change the journal.
+
 Each worktree resumes independently. Rewritten logs are replayed; expired entries cannot be recovered unless previously imported. Identical transitions of the same kind within a second are distinguished by occurrence. Moving the main repository changes the log identities and can cause reimports.
+
+## Firefox history
+
+`worklog config firefox match='example\.org|Example'` chooses which pages to record, by address or title. **Other visits are never recorded.** Add `ignore=REGEX` for exceptions, such as login pages. All profiles in the default locations are read, or only `path=PROFILE`.
+
+Each visit produces a `web.visit` point with `data.page`, the address without its query, and `data.page_title`. Firefox locks its database, so every poll reads a temporary copy; consider `interval=1h`. Visits synced between machines count once. Existing visits are only checked against a changed pattern with `--rescan`.
 
 ## Fish history
 

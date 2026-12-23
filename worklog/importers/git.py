@@ -1,4 +1,4 @@
-"""Import file-backed HEAD reflogs, one per Git worktree."""
+"""Import file-backed HEAD reflogs, one per Git worktree, and the commits of their author."""
 
 import os
 import re
@@ -6,7 +6,7 @@ import subprocess
 from collections import Counter
 from collections.abc import Container, Iterable, Iterator
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -28,7 +28,7 @@ def common_dir(repo: Path) -> Path:
     return git.resolve(strict=True)
 
 
-def reflogs(root: Path) -> Iterator[tuple[str, Path]]:
+def repositories(root: Path) -> Iterator[tuple[str, Path]]:
     repos = [root] if (root / '.git').exists() else sorted(
         child for child in root.iterdir() if (child / '.git').exists())
     if not repos:
@@ -36,10 +36,11 @@ def reflogs(root: Path) -> Iterator[tuple[str, Path]]:
     for git in sorted({common_dir(repo) for repo in repos}):
         if (git / 'reftable').is_dir():
             raise ValueError(f'reftable reflogs not supported: {git}')
-        project = git.parent.name if git.name == '.git' else git.name
-        for path in [git / 'logs/HEAD', *sorted(git.glob('worktrees/*/logs/HEAD'))]:
-            if path.is_file():
-                yield project, path
+        yield git.parent.name if git.name == '.git' else git.name, git
+
+
+def reflogs(git: Path) -> Iterator[Path]:
+    return (path for path in [git / 'logs/HEAD', *sorted(git.glob('worktrees/*/logs/HEAD'))] if path.is_file())
 
 
 HEADER = re.compile(rb'([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) (.*) (\d+) [+-]\d{4}')
@@ -107,9 +108,11 @@ TRAILERS = ('fixes', 'closes', 'see-also')
 RESERVED = {'subject', 'component', 'files', 'worktree'}
 MAX_FILES = 64
 FORMAT = '%x01%H%x02%s%x02%(trailers:only,unfold)'
+# Refs can be updated long after their commits were made, such as by a fetch.
+OVERLAP = timedelta(days=60)
 
 
-def run_git(git: Path, *args: str, stdin: Iterable[str]) -> str:
+def run_git(git: Path, *args: str, stdin: Iterable[str] = ()) -> str:
     # Ignore any repository chosen by the caller, as in a hook.
     env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
     # Do not download objects missing from a partial clone.
@@ -119,6 +122,17 @@ def run_git(git: Path, *args: str, stdin: Iterable[str]) -> str:
     if result.returncode:
         raise ValueError(f'git {args[0]} failed in {git}')
     return result.stdout.decode('utf-8', 'replace')
+
+
+def parse_message(subject: str, trailers: str, wanted: Container[str]) -> dict[str, object]:
+    details: dict[str, object] = {'subject': subject} if subject else {}
+    if match := COMPONENT.match(subject):
+        details['component'] = [part.strip() for part in match[1].split(',') if part.strip()]
+    for line in trailers.splitlines():
+        key, _, value = line.partition(':')
+        if key.lower() in wanted and value.strip():
+            details.setdefault(key.lower(), []).append(value.strip())
+    return details
 
 
 def describe(git: Path, commits: Iterable[str], wanted: Container[str]) -> dict[str, dict[str, object]]:
@@ -134,13 +148,7 @@ def describe(git: Path, commits: Iterable[str], wanted: Container[str]) -> dict[
     for record in re.split(r'\x01(?=[0-9a-f]{40,64}\x02)', log)[1:]:
         commit, subject, rest = record.split('\x02', 2)
         trailers, _, files = rest.partition('\0')
-        details: dict[str, object] = {'subject': subject} if subject else {}
-        if match := COMPONENT.match(subject):
-            details['component'] = [part.strip() for part in match[1].split(',') if part.strip()]
-        for line in trailers.splitlines():
-            key, _, value = line.partition(':')
-            if key.lower() in wanted and value.strip():
-                details.setdefault(key.lower(), []).append(value.strip())
+        details = parse_message(subject, trailers, wanted)
         if names := [name for name in files.removeprefix('\n').split('\0') if name]:
             details['files'] = names[:MAX_FILES]
         result[commit] = details
@@ -203,9 +211,31 @@ def changes(path: Path, machine: str, project: str, key: str, position: dict | N
         yield event, position, new.decode() if event['type'] in COMMITS else None
 
 
+def authored(git: Path, machine: str, project: str, identities: frozenset[str],
+             wanted: Container[str], since: datetime | None) -> list[Event]:
+    """List the commits in any ref by their author date, which outlives reflogs and rebases."""
+    log = run_git(git, 'log', '--exclude=refs/stash', '--all', '-z', '--fixed-strings',
+                  *(f'--author={identity}' for identity in sorted(identities)),
+                  *([f'--since={since.isoformat()}'] if since else []), '--no-show-signature', '--no-notes',
+                  '--no-color', '--encoding=UTF-8', '--format=%at%x02%an <%ae>%x02%s%x02%(trailers:only,unfold)')
+    result: dict[str, Event] = {}
+    for record in filter(None, log.split('\0')):
+        seconds, author, subject, trailers = record.split('\x02', 3)
+        if not mine(author.encode(), identities):
+            continue
+        # The same for all copies of a commit, on any machine. The newest one comes first.
+        event = Event(v=1, machine=machine, source='git', type='git.authored', id=f'authored:{project}:{seconds}',
+                      ts=datetime.fromtimestamp(int(seconds), UTC).isoformat(), project=project)
+        details = parse_message(subject, trailers, wanted)
+        if data := details | result.get(event['id'], {}).get('data', {}):
+            event['data'] = data
+        result[event['id']] = event
+    return list(result.values())
+
+
 @dataclass
 class Git(FileSource):
-    revision = 3
+    revision = 4
     # Reflog identities to keep, as `Name <email>` or a bare email; None keeps all.
     identities: list[str] | None = None
     trailers: list[str] = field(default_factory=lambda: list(TRAILERS))
@@ -230,7 +260,8 @@ class Git(FileSource):
         trailers = {name.lower() for name in self.trailers}
         events = []
         pending = False
-        for project, path in reflogs(root):
+        repos = list(repositories(root))
+        for project, path in ((project, path) for project, git in repos for path in reflogs(git)):
             key = sha256(os.fsencode(path)).hexdigest()
             found = list(changes(path, machine, project, key, positions.get(key), identities))
             commits = [commit for _, _, commit in found if commit is not None]
@@ -248,3 +279,22 @@ class Git(FileSource):
                     pending = False
         if pending:
             yield Batch(events, positions)
+        if identities:
+            yield from self.poll_authored(repos, machine, positions, identities, trailers)
+
+    def poll_authored(self, repos: Iterable[tuple[str, Path]], machine: str, positions: dict,
+                      identities: frozenset[str], trailers: set[str]) -> Iterator[Batch]:
+        for project, git in repos:
+            key = 'refs:' + sha256(os.fsencode(git)).hexdigest()
+            started = datetime.now(UTC)
+            refs = run_git(git, 'for-each-ref', '--format=%(objectname) %(refname)')
+            digest = sha256(refs.encode()).hexdigest()
+            previous = positions.get(key)
+            if not refs or previous and previous['digest'] == digest:
+                continue
+            since = datetime.fromisoformat(previous['scanned']) - OVERLAP if previous else None
+            events = authored(git, machine, project, identities, trailers, since)
+            for start in range(0, len(events), 512):
+                yield Batch(events[start:start + 512], positions.copy())
+            positions[key] = {'digest': digest, 'scanned': started.isoformat()}
+            yield Batch([], positions.copy())

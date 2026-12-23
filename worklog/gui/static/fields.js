@@ -10,7 +10,7 @@ const names = {
   'data.program': 'Program', 'data.args': 'Arguments', 'data.command': 'Command', 'data.file': 'File', 'data.files': 'Changed file',
   'data.text': 'Prompt or comment', 'data.url': 'Link', 'data.subject': 'Commit subject', 'data.component': 'Component', 'data.sponsored-by': 'Sponsor', 'data.fixes': 'Fixes',
   'data.closes': 'Closes', 'data.see-also': 'See also', 'data.worktree': 'Worktree', 'data.item_title': 'Issue or pull request title',
-  'data.title_matches': 'Window title', 'data.category': 'App category',
+  'data.page': 'Web page', 'data.page_title': 'Web page title', 'data.title_matches': 'Window title', 'data.category': 'App category',
   'data.item_kind': 'Issue or pull request', 'data.item_number': 'Issue or pull request number',
 };
 // The same as `repository`, and its ID.
@@ -20,7 +20,7 @@ export const rank = field => order.includes(field) ? order.indexOf(field) : orde
 
 export const fieldName = field => names[field] ?? (field === 'data.repository' ? names.repository : field);
 
-const sources = {activitywatch: 'ActivityWatch', claude: 'Claude', fish: 'Fish', forgejo: 'Forgejo', git: 'Git', github: 'GitHub', gitlab: 'GitLab', pi: 'Pi', zed: 'Zed'};
+const sources = {activitywatch: 'ActivityWatch', claude: 'Claude', firefox: 'Firefox', fish: 'Fish', forgejo: 'Forgejo', git: 'Git', github: 'GitHub', gitlab: 'GitLab', pi: 'Pi', zed: 'Zed'};
 export const sourceName = name => sources[name] ?? name;
 
 /** Name the attribute of a pattern, which can be limited to a source and leaves out `data.`. */

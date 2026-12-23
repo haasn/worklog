@@ -11,9 +11,13 @@ const options = {
     {key: 'window_title', label: 'Show these parts of window titles', lines: true, regex: true, hint: 'Regular expressions, one per line. Parts matched by a project are shown too.'},
     {key: 'window_id', label: 'Show full titles of these apps', lines: true, regex: true, hint: 'Regular expressions, one per line.'},
   ],
+  firefox: [{...path, label: 'Profile', placeholder: 'All profiles'},
+    {key: 'match', label: 'Record only these pages', lines: true, regex: true, hint: 'Regular expressions for the address or title, one per line. Nothing else is recorded.'},
+    {key: 'ignore', label: 'Except these', lines: true, regex: true, hint: 'Regular expressions, one per line.'}],
   claude: [path], fish: [path], pi: [path], zed: [path],
   git: [{...path, placeholder: 'The directory of your repositories'}, {key: 'identities', label: 'Only updates by', lines: true, hint: 'Your email addresses, one per line. Leave empty for everyone.'},
-    {key: 'trailers', label: 'Trailers of commit messages to record', lines: true, hint: 'One per line, by default fixes, closes and see-also.'}],
+    {key: 'trailers', label: 'Trailers of commit messages to record', lines: true, hint: 'One per line, by default fixes, closes and see-also.'},
+    {key: 'inherit', label: 'Trailers which apply to the whole commit and branch', lines: true, hint: 'One per line, such as sponsored-by. Work from before a commit had them counts too.'}],
   github: account, gitlab: [...account, backfill], forgejo: [...account, backfill],
 };
 const interval = {key: 'interval', label: 'At most every', placeholder: 'Every import, or for example 12h'};
