@@ -66,6 +66,14 @@ class ActivityWatchTest(unittest.TestCase):
             if path.is_file():
                 self.assertNotRegex(path.read_text(), 'private-window|private/game|URL')
 
+    def test_ignored_windows_are_not_recorded(self):
+        self.config.options['activitywatch']['ignore'] = 'PRIVATE title'
+        self.assertEqual(self.collect()['new'], 2)
+        self.assertNotIn('private title', json.dumps(events(self.journal.directory.parent)))
+        self.assertEqual(self.collect()['new'], 0)
+        del self.config.options['activitywatch']['ignore']
+        self.assertEqual(self.collect()['new'], 1)
+
     def test_app_categories(self):
         apps = ['mpv', 'plplay', 'steam_app_123456', 'steam_app_123456-private', 'dev.zed.Zed']
         self.windows = [row(i, i, app=app, title='private') for i, app in enumerate(apps)]

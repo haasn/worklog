@@ -10,6 +10,7 @@ const options = {
     {key: 'port', label: 'Port', type: 'number', min: 1, max: 65535, placeholder: '5600'},
     {key: 'window_title', label: 'Also show these parts of window titles', lines: true, regex: true, hint: 'Regular expressions, one per line. For parts which no project or task matches.'},
     {key: 'window_id', label: 'Show full titles of these apps', lines: true, regex: true, hint: 'Regular expressions, one per line.'},
+    {key: 'ignore', label: 'Never record windows with these titles', lines: true, regex: true, hint: 'Regular expressions, one per line. Windows already recorded stay.'},
   ],
   firefox: [{...path, label: 'Profile', placeholder: 'All profiles'},
     {key: 'match', label: 'Also record these pages', lines: true, regex: true, hint: 'Regular expressions for the address or title, one per line. Pages matched by a project are always recorded, and no others.'},
