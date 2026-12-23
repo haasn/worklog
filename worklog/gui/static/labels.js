@@ -37,6 +37,12 @@ export function editLabel(kind, record = {}) {
   const noun = kind === 'projects' ? 'project' : 'task';
   const draft = {name: '', color: nextColor(state.report[kind]), archived: false, patterns: {}, projects: [], ...record};
   const winners = new Map();
+  /** Which project already wins over the other, if either. */
+  const winner = id => {
+    const own = record.over?.includes(id);
+    const other = record.id && project(id)?.over.includes(record.id);
+    return own === other ? null : own ? 'this' : other ? 'other' : null;
+  };
   let generation = 0;
   const name = el('input', {value: draft.name, required: true, autocomplete: 'off', placeholder: 'Name'});
   const color = el('input', {type: 'color', value: draft.color ?? '#8a93a6', 'aria-label': 'Color', oninput: () => { draft.color = color.value; }});
@@ -101,15 +107,14 @@ export function editLabel(kind, record = {}) {
       const result = await post('/api/match', {patterns: draft.patterns, ...(draft.id && {id: draft.id}), ...(kind === 'tasks' && {projects: draft.projects})});
       if (request !== generation) return;
       const latest = result.last && `, last on ${timeLabel(result.last, timezone(), true)}`;
-      // Projects which already have an order need no question.
-      const shared = kind === 'projects' ? result.shared.filter(({project_id: id}) =>
-        !record.over?.includes(id) && !project(id)?.over.includes(draft.id)) : [];
+      const shared = kind === 'projects' ? result.shared : [];
       matches.replaceChildren(el('p', null, describeMatches(result) + (latest ?? '')),
         ...shared.map(({project_id: id, count: number}) => {
           const other = project(id);
-          const option = (value, label) => el('label', null, el('input', {type: 'radio', name: `over-${id}`, checked: winners.get(id) === value,
-            onchange: () => winners.set(id, value)}), label);
-          return el('fieldset', {class: 'shared'}, el('legend', null, `${number.toLocaleString()} of them also match ${other.name}. Count them as:`),
+          const settled = winner(id);
+          const option = (value, label) => el('label', null, el('input', {type: 'radio', name: `over-${id}`, checked: (winners.get(id) ?? settled) === value,
+            onchange: () => { if (value === settled) winners.delete(id); else winners.set(id, value); }}), label);
+          return el('fieldset', {class: `shared${settled ? '' : ' unsettled'}`}, el('legend', null, `${number.toLocaleString()} of them also match ${other.name}. Count them as:`),
             option('this', name.value || 'This project'), option('other', other.name));
         }));
     } catch (error) {
@@ -200,8 +205,8 @@ export function editLabel(kind, record = {}) {
     draft.name = name.value.trim();
     const own = record.id ?? projectId(draft.name, projectIds());
     const steps = [kind === 'projects' ? saveProjects({id: own, draft, record}) : saveTask(draft)];
-    for (const [id, winner] of winners) {
-      steps.push(['prefer', winner === 'this' ? {project_id: own, over: [id]} : {project_id: id, over: [own]}]);
+    for (const [id, chosen] of winners) {
+      steps.push(['prefer', chosen === 'this' ? {project_id: own, over: [id]} : {project_id: id, over: [own]}]);
     }
     save([`${record.id ? 'Saved' : 'Created'} ${draft.name}`, ...steps]);
   }},
