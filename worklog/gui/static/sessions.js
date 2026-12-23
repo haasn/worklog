@@ -219,7 +219,7 @@ function sessionPanel(session, owner, showDate) {
   const controls = el('header', {class: 'session-evidence-header'},
     el('div', {class: 'row session-evidence-controls'},
       action([sessionTimes(session, zone), ' ', el('small', null, hours(session.actual_seconds)), el('span', {'aria-hidden': 'true'}, '✎')],
-        anchor => adjustTime(anchor, session), {class: 'session-adjust', title: 'Adjust start and end', 'data-focus': `time-${session.start}`}),
+        anchor => adjustTime(anchor, session), {class: 'quiet session-adjust', title: 'Adjust start and end', 'data-focus': `time-${session.start}`}),
       el('span', {class: 'spacer'}),
       session.status !== 'excluded' && session.parts.filter(part => part.project_id !== 'excluded').map(part => taskButton(session, part))),
     el('small', {class: 'session-evidence-date', hidden: !showDate}, formatDate(localDate(new Date(session.start), zone), {weekday: 'short', day: 'numeric', month: 'short'})),
