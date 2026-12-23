@@ -27,7 +27,7 @@ const aliases = {window_title: 'data.title_matches', window_id: 'data.app', titl
 
 /** Find recorded values of a pattern's attribute, without its optional source qualifier. */
 export function patternField(key) {
-  const attribute = key.split('.').at(-1);
+  const attribute = key.slice(key.indexOf('.') + 1);
   return Object.hasOwn(aliases, attribute) ? aliases[attribute] : knownFields.includes(attribute) ? attribute : `data.${attribute}`;
 }
 
