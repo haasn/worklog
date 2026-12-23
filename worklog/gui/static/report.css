@@ -72,6 +72,8 @@
   justify-content: space-between;
   gap: 10px 20px;
 }
+.title-edit { display: inline-flex; align-items: center; gap: .5rem; max-width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 4px; font: inherit; letter-spacing: inherit; text-align: start; overflow-wrap: break-word; }
+.title-edit:hover:not(:disabled) { background: transparent; color: var(--primary); }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; }
 .report-select {
   display: inline-flex;

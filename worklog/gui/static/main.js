@@ -140,20 +140,32 @@ function breakdown() {
         el('td', {class: 'number muted'}, hours(row.actual_seconds)), el('td', {class: 'number muted'}, row.session_count)))))));
 }
 
-/** Edit the project and task on screen. */
-function editButtons() {
-  return Object.entries({project, task}).map(([key, find]) => {
-    const row = query().has(key) && find(query().get(key));
-    return row && el('button', {type: 'button', 'data-focus': `edit-${key}`, title: `Edit ${row.name}`, onclick: () => editLabel(`${key}s`, row)}, `${groupings[key]} settings`);
+/** The project and task on screen, which a report is named after. */
+function reportSubjects() {
+  const none = {project: 'Outside your projects', task: 'No task'};
+  return Object.entries({project, task}).filter(([key]) => query().get(key)).map(([key, find]) => {
+    const value = query().get(key);
+    const row = find(value);
+    const name = row?.name ?? (value === 'none' ? none[key] : key === 'project' && value === 'excluded' ? 'Excluded' : value);
+    return {key, row, name};
   });
+}
+
+/** Click a project or task in the title to edit it. */
+function reportTitle() {
+  const subjects = reportSubjects();
+  if (!subjects.length) return pages.report;
+  return subjects.map(({key, row, name}, index) => [index > 0 && el('span', {class: 'muted'}, ' · '),
+    row ? el('button', {type: 'button', class: 'title-edit', 'data-focus': `edit-${key}`, 'aria-haspopup': 'dialog', title: `Edit ${key}`,
+      onclick: () => editLabel(`${key}s`, row)}, dot(row.color), name) : name]);
 }
 
 function reportPage() {
   const {projects, summary, sessions} = state.report;
-  if (!projects.length) return [toolbar('Report'), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
+  if (!projects.length) return [toolbar(reportTitle()), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
   const outside = query().get('project') === 'none';
   const visible = outside || sessions.some(item => item.status !== 'unclaimed');
-  return [toolbar('Report', el('button', {type: 'button', class: 'quiet', onclick: () => downloadSummary(summary)}, 'Download JSON'), editButtons()), totals(),
+  return [toolbar(reportTitle(), el('button', {type: 'button', class: 'quiet', onclick: () => downloadSummary(summary)}, 'Download JSON')), totals(),
     outside && suggestionPanel(), visible && chart(), visible && summary.rows.length > 0 && breakdown(),
     visible ? sessionDays() : el('p', {class: 'card empty'}, 'Nothing here. Try another period or remove a filter.')];
 }
@@ -308,7 +320,8 @@ function show() {
   postponed = false;
   const name = Object.hasOwn(pages, page()) ? page() : 'report';
   const focus = document.activeElement?.closest?.('#content, #navigation') && document.activeElement.dataset.focus;
-  document.title = `${pages[name]} · Worklog`;
+  const subjects = name === 'report' && state.report ? reportSubjects().map(subject => subject.name) : [];
+  document.title = `${subjects.join(' · ') || pages[name]} · Worklog`;
   const nav = byId('navigation');
   const scroll = nav.querySelector('.sidebar-shortcuts')?.scrollTop ?? 0;
   nav.replaceChildren(...navigation(name));
