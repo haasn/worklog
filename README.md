@@ -250,12 +250,12 @@ Each recorded submission produces one `agent.prompt` or `agent.command` point. C
 ```text
 ~/.local/share/worklog/
 ├── activity/<hostname>/<YYYY-MM-DD>   UTC start date, one JSON object per line
-├── reporting/{tasks,sessions,entries}/  reporting records (beside the resolved activity directory)
+├── reporting/{tasks,sessions,entries}/  tasks, and edits to sessions and entries
 ├── state/<importer>.json               private checkpoint and poll status
 └── import.lock                         local writer lock
 ```
 
-`XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the respective base directories. Sync `activity/` and, if sharing tasks and edits, its `reporting/` sibling and `config.toml`, which has the projects. Keep checkpoints, locks and credentials local. Each journal writer needs a unique hostname. `events` reads all machines, collapses duplicate observations and duration updates, and sorts by timestamp. `--source` selects the observation's producer, not necessarily its importer.
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the respective base directories. Sync `activity/` and, if sharing tasks and edits, `reporting/` and `config.toml`, which has the projects. Either directory can be a symlink into a synced one. Keep checkpoints, locks and credentials local. Each journal writer needs a unique hostname. `events` reads all machines, collapses duplicate observations and duration updates, and sorts by timestamp. `--source` selects the observation's producer, not necessarily its importer.
 
 ## Development
 

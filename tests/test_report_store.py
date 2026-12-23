@@ -10,15 +10,10 @@ from worklog.report.store import load_records, save_record, validate_record
 
 class ReportStoreTest(unittest.TestCase):
     def setUp(self):
-        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.root = tmp / 'local'
-        self.root.mkdir()
-        activity = tmp / 'synced' / 'activity'
-        activity.mkdir(parents=True)
-        (self.root / 'activity').symlink_to(activity, target_is_directory=True)
-        self.reporting = activity.parent / 'reporting'
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.reporting = self.root / 'reporting'
 
-    def test_round_trip_in_resolved_activity_sibling(self):
+    def test_round_trip(self):
         self.assertEqual(load_records(self.root), {'tasks': [], 'sessions': [], 'entries': []})
         self.assertFalse(self.reporting.exists())
         task = save_record(self.root, 'tasks', {'name': 'Maintenance', 'color': '#a0B1c2', 'projects': ['work'], 'patterns': {'git': {'branch': 'x'}, 'match': ['y']}})
