@@ -73,7 +73,8 @@ def _review_tools(server: FastMCP, workspace: Workspace) -> None:
         """Find sessions by period, project, task, entry selectors or review status, newest first.
         Parts are the time per project and task; parallel work counts for each, so they can overlap."""
         result = workspace.review(query.params() if query else {})
-        rows = [row for row in reversed(result['sessions']) if status is None or row['status'] == status]
+        rows = [{key: value for key, value in row.items() if key != 'lanes'}
+                for row in reversed(result['sessions']) if status is None or row['status'] == status]
         return {'period': result['summary']['period'], **_page('sessions', rows, offset, limit)}
 
     @server.tool(annotations=_READ)

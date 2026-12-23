@@ -145,6 +145,18 @@ class OverviewTest(unittest.TestCase):
                 self.assertEqual((chart['unit'], len(chart['columns'])), (unit, count))
                 self.assertAlmostEqual(sum(sum(column['projects'].values()) for column in chart['columns']),
                                        result['summary']['totals']['rounded_seconds'], places=3)
+                self.assertAlmostEqual(sum(row['seconds'] for column in chart['columns'] for row in column['elapsed']),
+                                       result['summary']['totals']['elapsed_seconds'], places=3)
+
+    def test_chart_shows_which_projects_were_worked_on_at_once(self):
+        work = [('01-01T10:00', 60, 'a', 'pi'), ('01-01T10:30', 10, 'b', 'git')]
+        for params, expected in (({}, {'a': 50, 'ab': 10}), ({'project': 'B'}, {'b': 10})):
+            with self.subTest(params=params):
+                result = self.report({'date': '2026-01'} | params, *work)
+                self.assertEqual({''.join(row['projects']): row['seconds'] / 60
+                                  for row in result['chart']['columns'][0]['elapsed']}, expected)
+        self.assertEqual([(lane['start'] / 60, lane['end'] / 60, lane['projects']) for lane in result['sessions'][0]['lanes']],
+                         [(0, 30, ['a']), (30, 40, ['a', 'b']), (40, 60, ['a'])])
 
     def test_invalid_queries_are_rejected(self):
         for params in ({'date': '202603'}, {'after': '2026-03-01', 'before': '2026-03-01'},

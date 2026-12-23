@@ -187,6 +187,39 @@ def _raw_label(ledger: Ledger, session: Session, name: str) -> str | None:
     return '(multiple)' if len(labels) > 1 else next(iter(labels), None)
 
 
+def _together(session: Session, parts: Iterable[Part]) -> dict[frozenset[str], float]:
+    """Divide the elapsed time of some parts by which of their projects were worked on at once."""
+    chosen = {(part.project, part.tasks): part.project or NONE for part in parts if part.project != EXCLUDED}
+    result: dict[frozenset[str], float] = defaultdict(float)
+    if not session.shares:
+        for part in session.parts:
+            if (part.project, part.tasks) in chosen:
+                result[frozenset((part.project or NONE,))] += part.elapsed
+        return result
+    length, matched = session.end - session.start, sum(share.end - share.start for share in session.shares)
+    for share in session.shares:
+        if projects := frozenset(chosen[work] for work in share.works if work in chosen):
+            result[projects] += length * (share.end - share.start) / matched
+    return result
+
+
+def _lanes(session: Session) -> list[dict]:
+    """List which projects to show when, if there are several. Time without a match continues what was before."""
+    order = list(dict.fromkeys(part.project for part in session.parts))
+    result: list[dict] = []
+    if len(order) < 2:
+        return result
+    for share in session.shares:
+        projects = [project or NONE for project in order if any(project == other for other, _ in share.works)]
+        if result and result[-1]['projects'] == projects:
+            continue
+        start = share.start - session.start if result else 0
+        if result:
+            result[-1]['end'] = _seconds(start)
+        result.append({'start': _seconds(start), 'end': _seconds(session.end - session.start), 'projects': projects})
+    return result
+
+
 @dataclass
 class _Row:
     actual: float = 0
@@ -257,6 +290,7 @@ def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
                    'actual_seconds': _seconds(part.elapsed), 'rounded_seconds': _seconds(time),
                    'needs_review': _needs_task(ledger, session, part, time)}
                   for part, time in parts],
+        'lanes': _lanes(session),
         'ambiguous': sorted({tuple(sorted(owner.projects)) for owner in owners.values()
                              if len(owner.projects) > 1}),
         'sources': Counter(entry.event['source'] for entry in entries),
@@ -307,6 +341,7 @@ def report(ledger: Ledger, query: Query) -> dict:
     review_counts: Counter[str] = Counter()
     unit, dates = _columns(ledger, query)
     columns: dict[str, dict[str, float]] = {name: defaultdict(float) for name in dates}
+    together: dict[str, dict[frozenset[str], float]] = {name: defaultdict(float) for name in dates}
     sessions = []
     for order, session in enumerate(ledger.sessions):
         start, end = moment(session.start), moment(session.end)
@@ -347,8 +382,10 @@ def report(ledger: Ledger, query: Query) -> dict:
                 continue
         totals['excluded'] += sum(part.elapsed for part, _ in parts if part.project == EXCLUDED) * overlap
         parts = [(part, time) for part, time in parts if part.project != EXCLUDED]
-        # Without the overlap between parts, but never more than the selected ones.
-        totals['elapsed'] += min(length, sum(part.elapsed for part, _ in parts)) * overlap
+        for projects, time in _together(session, (part for part, _ in parts)).items():
+            totals['elapsed'] += time * overlap
+            for day, elapsed in calendar_slices(left, right, query.zone, unit):
+                together[day[:CALENDAR[unit]]][projects] += time * overlap * (elapsed / (right - left))
         labels = {name: _raw_label(ledger, session, name) for name in query.groups if name in _RAW}
         for part, time in parts:
             actual, billed = part.elapsed * overlap, time * overlap
@@ -392,7 +429,8 @@ def report(ledger: Ledger, query: Query) -> dict:
         'review_count': review_count,
         'review_counts': review_counts,
         'chart': {'unit': unit, 'columns': [
-            {'date': name, 'projects': {project: _seconds(value) for project, value in values.items()}}
+            {'date': name, 'projects': {project: _seconds(value) for project, value in values.items()},
+             'elapsed': [{'projects': sorted(projects), 'seconds': _seconds(value)} for projects, value in together[name].items()]}
             for name, values in columns.items()]},
         'sessions': sessions,
     }
