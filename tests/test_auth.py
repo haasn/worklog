@@ -22,9 +22,7 @@ class AuthTest(unittest.TestCase):
         self.secrets = self.config.with_name('secrets.toml')
 
     def test_auth_stores_secrets_separately_and_import_uses_them(self):
-        unused_token = self.config.parent / 'unused-legacy-token'
-        settings = ('[source.github]\nusername = "octocat" # keep\ninterval = "12h"\n'
-                    f'token_files = {{ "github.com" = "{unused_token}" }}\n')
+        settings = '[source.github]\nusername = "octocat" # keep\ninterval = "12h"\n'
         self.config.write_text(settings)
         output = io.StringIO()
         with patch('worklog.credentials.getpass', return_value='fixture-secret'), redirect_stdout(output):

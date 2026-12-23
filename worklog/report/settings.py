@@ -80,7 +80,7 @@ def describe(config: dict) -> dict:
         row = {'name': name, 'value': profiles.get(name)}
         if name in AUTH_SOURCES:
             try:
-                row['token'] = bool(tokens_for(name)) or 'token_files' in profiles.get(name, {})
+                row['token'] = bool(tokens_for(name))
             except ValueError:
                 row['token'] = None
         rows.append(row)

@@ -81,9 +81,9 @@ def configure_token(name: str, token_file: str | None) -> str:
         token = _prompt(name, forge.origin)
     else:
         try:
-            token = forge.read_token(Path(token_file).expanduser())
-        except RuntimeError as err:
-            raise ValueError(str(err)) from None
+            token = token_text(read_private(Path(token_file).expanduser(), 4096))
+        except (OSError, ValueError):
+            raise ValueError('token file must be private, owned by you and contain one token') from None
 
     secret_file = config.with_name('secrets.toml')
     directory = os.open(config.parent, os.O_DIRECTORY | os.O_RDONLY)

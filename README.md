@@ -147,7 +147,7 @@ The **entire match** is shown, so a broad pattern like `.*` shows the whole titl
 
 Each forge source polls one instance and one account. Set `username` and optionally `instance` (a domain or URL) in `[source.NAME]` in `~/.config/worklog/config.toml` (or under `$XDG_CONFIG_HOME`). For example, `worklog config gitlab username=alice instance=git.example.org` creates a manual profile. The forge importers work anonymously unless a token is configured.
 
-To include private activity, run `worklog auth github` (or `gitlab` or `forgejo`). Paste an existing API token at the hidden prompt, or use `--token-file PATH` to copy one from a file already owned by you and inaccessible to other users. Worklog writes `secrets.toml` with mode `0600` next to `config.toml`. Existing `token_files` settings still work; a token in `secrets.toml` takes precedence for the same instance.
+To include private activity, run `worklog auth github` (or `gitlab` or `forgejo`). Paste an existing API token at the hidden prompt, or use `--token-file PATH` to copy one from a file already owned by you and inaccessible to other users. Worklog writes `secrets.toml` with mode `0600` next to `config.toml`.
 
 `auth` does not enable the source or verify the token. Use `worklog import NAME --dry-run` to verify it. Tokens are used only for the corresponding HTTPS instance. Use a separate, unsynced journal if private activity metadata should stay local.
 
