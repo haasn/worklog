@@ -37,9 +37,6 @@ const rounded = parts => parts.reduce((sum, part) => sum + part.rounded_seconds,
 const actualTime = (session, parts, scoped) => scoped ? parts.reduce((sum, part) => sum + part.actual_seconds, 0) : session.actual_seconds;
 const filtersParts = params => params.has('project') || params.has('task');
 
-/** The rounded time of the parts of a session which the report covers. */
-export const share = session => rounded(reportParts()(session));
-
 const change = (message, ...steps) => edit(message, ...steps).catch(() => {});
 
 /** Choose the task of whole sessions, or only of their parts in the project `owner`. */
