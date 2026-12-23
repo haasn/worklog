@@ -21,6 +21,7 @@
 .session-browser-day .session-browser-layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); border-top: 1px solid var(--border); }
 .session-rail { position: relative; height: 18px; border-radius: 4px; background: var(--bg-2); touch-action: none; cursor: crosshair; }
 .session-rail .session-segment { position: absolute; min-height: 0; min-width: 2px; height: 100%; padding: 0; border: 1px solid var(--bg); border-radius: 4px; }
+.session-lanes { display: block; width: 100%; height: 100%; border-radius: 3px; shape-rendering: crispEdges; pointer-events: none; }
 .session-rail .session-segment.excluded { background: repeating-linear-gradient(45deg, var(--stripe) 0 3px, var(--bg-2) 3px 6px); }
 .session-rail .session-segment[aria-pressed=true] { outline: 2px solid var(--text-2); outline-offset: 0; z-index: 1; }
 .session-rail .session-segment.pending::after { content: ''; position: absolute; inset: auto 0 -6px; height: 3px; border-radius: 2px; background: var(--warn); }

@@ -1,6 +1,6 @@
 import {api} from './api.js';
 import {shade} from './colors.js';
-import {el, external} from './dom.js';
+import {el, external, svg} from './dom.js';
 import {describeLoss, saveExclusions} from './exclude.js';
 import {fieldName, hidden, nextColor, patternName, rank} from './fields.js';
 import {editLabel} from './labels.js';
@@ -120,6 +120,8 @@ function detail(session) {
   return cache.get(session.id);
 }
 
+const shareColor = id => id === 'excluded' ? 'var(--stripe)' : shade(project(id)?.color);
+
 function fill(session) {
   if (session.status === 'unclaimed') return 'var(--unclaimed)';
   const total = session.parts.reduce((sum, part) => sum + part.actual_seconds, 0);
@@ -128,9 +130,17 @@ function fill(session) {
   const stops = session.parts.map(part => {
     const from = position;
     position += 100 * part.actual_seconds / total;
-    return `${part.project_id === 'excluded' ? 'var(--stripe)' : shade(project(part.project_id)?.color)} ${from}% ${position}%`;
+    return `${shareColor(part.project_id)} ${from}% ${position}%`;
   });
   return `linear-gradient(90deg, ${stops})`;
+}
+
+/** Stack the projects worked on at the same time, from one time to another. */
+function lanes(session, from, to) {
+  const offset = (from - ms(session.start)) / 1000;
+  return svg('svg', {class: 'session-lanes', viewBox: `${offset} 0 ${(to - from) / 1000} 1`, preserveAspectRatio: 'none', 'aria-hidden': 'true'},
+    ...session.lanes.flatMap(({start, end, projects}) => projects.map((id, index) =>
+      svg('rect', {x: start, width: end - start, y: index / projects.length, height: 1 / projects.length, fill: shareColor(id)}))));
 }
 
 const describe = session => [
@@ -488,7 +498,10 @@ function dayTimeline({slots, start, end, zone}, register, focusPrefix) {
       title, 'data-focus': `${focusPrefix}segment-${session.start}`, 'aria-label': `Select ${title}`, 'aria-pressed': 'false'});
     button.style.left = pct(from - min);
     button.style.width = pct(to - from);
-    if (session.status !== 'excluded') button.style.background = fill(session);
+    if (session.status !== 'excluded') {
+      if (session.lanes.length && to > from) button.append(lanes(session, from, to));
+      else button.style.background = fill(session);
+    }
     register(session.id, button);
     rail.append(button);
   }
