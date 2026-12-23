@@ -10,7 +10,7 @@ from pathlib import Path
 from .model import Event, normalize
 
 Index = dict[tuple[str, str], Event]
-_FORGE_DETAILS = ('repository', 'item_kind', 'item_number', 'item_title')
+_FORGE_DETAILS = ('repository', 'item_kind', 'item_number', 'item_title', 'text', 'url')
 # Metadata a replay may add to an observation that was recorded without it, besides the branch.
 _ENRICHABLE = {'github': _FORGE_DETAILS, 'gitlab': _FORGE_DETAILS, 'forgejo': _FORGE_DETAILS,
                'activitywatch': ('app', 'title'), 'fish': ('program', 'args'),

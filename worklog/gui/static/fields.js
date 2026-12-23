@@ -8,7 +8,7 @@ const names = {
   match: 'Anything', project: 'Detected project', source: 'Source', machine: 'Machine', type: 'Event type', branch: 'Branch',
   repository: 'Repository', 'data.cwd': 'Directory', 'data.directory': 'Directory (other)', 'data.app': 'App',
   'data.program': 'Program', 'data.args': 'Arguments', 'data.command': 'Command', 'data.file': 'File', 'data.files': 'Changed file',
-  'data.text': 'Prompt', 'data.subject': 'Commit subject', 'data.component': 'Component', 'data.sponsored-by': 'Sponsor', 'data.fixes': 'Fixes',
+  'data.text': 'Prompt or comment', 'data.url': 'Link', 'data.subject': 'Commit subject', 'data.component': 'Component', 'data.sponsored-by': 'Sponsor', 'data.fixes': 'Fixes',
   'data.closes': 'Closes', 'data.see-also': 'See also', 'data.worktree': 'Worktree', 'data.item_title': 'Issue or pull request title',
   'data.title_matches': 'Window title', 'data.category': 'App category',
   'data.item_kind': 'Issue or pull request', 'data.item_number': 'Issue or pull request number',

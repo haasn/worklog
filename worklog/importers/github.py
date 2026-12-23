@@ -1,6 +1,6 @@
 """Import GitHub user events, including GitHub Enterprise Server feeds."""
 
-from .forge import PublicForge, has_next, reference
+from .forge import ForgeHTTPError, PublicForge, has_next, reference
 
 
 _ACTIONS = {
@@ -21,6 +21,7 @@ class GitHub(PublicForge):
     api_path = '/api/v3'
     headers = {'Accept': 'application/vnd.github+json'}
     auth_scheme = 'Bearer'
+    _limited = False
 
     def parse_instance(self, value):
         origin, url = super().parse_instance(value)
@@ -38,6 +39,17 @@ class GitHub(PublicForge):
                 yield rows
             if not has_next(headers):
                 break
+
+    def lookup(self, url, resource, auth) -> dict:
+        # Rate limits are low without a token. Polls replay the whole feed, so a later one can fill the gaps.
+        if resource not in self._found and not self._limited:
+            try:
+                found, _ = self.request(url, resource, auth)
+                self._found[resource] = found if isinstance(found, dict) else {}
+            except ForgeHTTPError as exc:
+                self._limited = exc.status in (403, 429)
+                self._found[resource] = {}
+        return self._found.get(resource, {})
 
     def classify(self, row, *, private):
         if not private and row.get('public') is False:
@@ -60,11 +72,26 @@ class GitHub(PublicForge):
         repository = (row.get('repo') or {}).get('name')
         event_type = row.get('type')
         payload = row.get('payload') or {}
+        written = payload.get('comment') or payload.get('review') or payload.get('release') or {}
+        if event_type == 'PushEvent':
+            url = self.changes_url(repository, payload.get('before'), payload.get('head'))
+            return reference(repository) | {'url': url}
         if event_type in ('PullRequestEvent', 'PullRequestReviewEvent', 'PullRequestReviewCommentEvent'):
             pull = payload.get('pull_request') or {}
-            return reference(repository, 'pull_request', pull.get('number') or payload.get('number'), pull.get('title'))
+            number = pull.get('number') or payload.get('number')
+            # The feed only has an excerpt.
+            pull = pull | self.lookup(url, f'repos/{repository}/pulls/{number}', auth)
+            data = reference(repository, 'pull_request', number, pull.get('title'))
+            data['branch'] = (pull.get('head') or {}).get('ref')
+            text = pull.get('body') if kind == 'pull_request.opened' else written.get('body')
+            return data | {'url': written.get('html_url') or f'{self.web_url}/{repository}/pull/{number}', 'text': text}
         if event_type in ('IssuesEvent', 'IssueCommentEvent'):
             issue = payload.get('issue') or {}
             item = 'pull_request' if isinstance(issue.get('pull_request'), dict) else 'issue'
-            return reference(repository, item, issue.get('number'), issue.get('title'))
-        return reference(repository)
+            data = reference(repository, item, issue.get('number'), issue.get('title'))
+            if item == 'pull_request':
+                pull = self.lookup(url, f"repos/{repository}/pulls/{issue.get('number')}", auth)
+                data['branch'] = (pull.get('head') or {}).get('ref')
+            text = issue.get('body') if kind == 'issue.opened' else written.get('body')
+            return data | {'url': written.get('html_url') or issue.get('html_url'), 'text': text}
+        return reference(repository) | {'url': written.get('html_url'), 'text': written.get('body')}

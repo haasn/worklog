@@ -19,6 +19,8 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 _open = build_opener(_NoRedirect()).open
+# An all-zero ID means there is no commit.
+_commit = re.compile(r'(?!0+$)[0-9a-f]{40,64}')
 _next = re.compile(r'<[^>]+>\s*;\s*rel="next"')
 
 
@@ -62,7 +64,7 @@ def timestamp(row, field):
 
 
 class PublicForge:
-    revision = 2
+    revision = 3
     source: str
     domain: str
     api_path: str
@@ -87,6 +89,7 @@ class PublicForge:
         elif instance is None:
             instance = self.domain
         self.origin, self.api_url = self.parse_instance(instance)
+        self.web_url = f'{urlsplit(self.api_url).scheme}://{self.origin}'
         if backfill_days is not None:
             if not self.windowed:
                 raise ValueError(f'{self.source} always reads the full retained feed')
@@ -95,6 +98,7 @@ class PublicForge:
         self.backfill_days = 30 if backfill_days is None else backfill_days
         self.token: str | None = None
         self.token_file: Path | None = None
+        self._found: dict[str, dict] = {}
         if token_files is not None:
             if not isinstance(token_files, dict) or self.auth_scheme is None:
                 raise ValueError(f'{self.source} does not accept this token_files configuration')
@@ -171,6 +175,21 @@ class PublicForge:
             raise RuntimeError(f'{self.source} API returned invalid JSON') from None
         return data, headers
 
+    def lookup(self, url, resource, auth) -> dict:
+        """Read an object once per poll. It is empty if missing or not accessible."""
+        if resource not in self._found:
+            found = None
+            # A token which can read events may be rejected here, even for public objects.
+            for credentials in (None, auth) if auth else (None,):
+                try:
+                    found, _ = self.request(url, resource, credentials)
+                    break
+                except ForgeHTTPError as exc:
+                    if exc.status == 429 or exc.status >= 500:
+                        raise
+            self._found[resource] = found if isinstance(found, dict) else {}
+        return self._found[resource]
+
     def page(self, url, resource, *, auth=None, **query):
         rows, headers = self.request(url, resource, auth, **query)
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
@@ -188,11 +207,21 @@ class PublicForge:
             event['data'] = {'repository_id': repository_id}
         return event
 
+    def changes_url(self, repository, before, after, separator=''):
+        """Link the commits of a push, or only the last one for a new branch."""
+        if not repository or not isinstance(after, str) or not _commit.fullmatch(after):
+            return None
+        page = f'commit/{after}'
+        if isinstance(before, str) and _commit.fullmatch(before):
+            page = f'compare/{before}...{after}'
+        return f'{self.web_url}/{repository}{separator}/{page}'
+
     def pushed_ref(self, row):
         """Return the full name of the ref changed by a push."""
         return None
 
     def details(self, row, kind, repository_id, url, auth):
+        """Return what to record as `data`, and the source `branch` of a pull request."""
         return {}
 
     def poll(self, machine, cursor):
@@ -231,6 +260,14 @@ class PublicForge:
                 if kind:
                     event = self.event(row, stamp, kind, machine, repository_id)
                     details = self.details(row, kind, repository_id, url, auth)
+                    if not str(details.get('url')).startswith(('https://', 'http://')):
+                        details.pop('url', None)
+                    text = details.pop('text', None)
+                    if isinstance(text, str) and text.strip():
+                        details['text'] = text.replace('\r\n', '\n').strip()
+                    branch = details.pop('branch', None)
+                    if isinstance(branch, str) and branch:
+                        event['branch'] = branch
                     if details:
                         event.setdefault('data', {}).update(details)
                     ref = self.pushed_ref(row) if kind == 'git.push' else None

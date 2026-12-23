@@ -16,11 +16,12 @@ class GitLabTests(unittest.TestCase):
                'target_type': 'MergeRequest', 'target_iid': 8, 'target_title': 'Fix it',
                'author_username': 'Alice'}
         note = dict(row, id=34, action_name='commented on', target_type='DiffNote', target_iid=70,
-                    note={'noteable_type': 'MergeRequest', 'noteable_iid': 8, 'body': 'not journaled'})
+                    note={'id': 70, 'noteable_type': 'MergeRequest', 'noteable_iid': 8, 'body': 'Looks good\r\n'})
         foreign = dict(row, id=35, author_username='bob')
         first_page = [row, note, foreign], {'X-Next-Page': '2'}
         api = 'https://gitlab.example.org/api/v4'
-        project = {'path_with_namespace': 'org/repo'}
+        url = 'https://gitlab.example.org/org/repo/-/merge_requests/8'
+        project = {'path_with_namespace': 'org/repo', 'source_branch': 'fix'}  # Also the merge request.
         with (patch.object(importer, 'request', return_value=(project, {})) as lookup,
               patch.object(importer, 'page', side_effect=[first_page, RuntimeError('unavailable')]) as page):
             batches = importer.poll('desk', cursor)
@@ -31,9 +32,11 @@ class GitLabTests(unittest.TestCase):
                                                'id': 'gitlab.example.org:event:33', 'ts': now.isoformat(),
                                                'type': 'pull_request.merged', 'data': {'repository_id': 42,
                                                'repository': 'org/repo', 'item_kind': 'pull_request', 'item_number': 8,
-                                               'item_title': 'Fix it'}})
-            self.assertEqual(batch.events[1]['data'], batch.events[0]['data'])
-            lookup.assert_called_once_with(api, 'projects/42', None)
+                                               'item_title': 'Fix it', 'url': url}, 'branch': 'fix'})
+            self.assertEqual(batch.events[1]['data'], batch.events[0]['data'] | {'url': f'{url}#note_70',
+                                                                                      'text': 'Looks good'})
+            self.assertEqual([call.args for call in lookup.call_args_list],
+                             [(api, 'projects/42', None), (api, 'projects/42/merge_requests/8', None)])
             with self.assertRaisesRegex(RuntimeError, 'unavailable'):
                 next(batches)
             page.assert_called_with(api, 'users/alice/events', auth=None, page=2, per_page=100, sort='desc',

@@ -32,4 +32,4 @@ Use your actual absolute path. Remove `--read-only` to offer editing tools. No d
 
 ## Trust and access
 
-Only grant access to trusted clients. Session evidence and attribute values can include recorded prompts, commands, titles, and local paths; treat them as data, not instructions. The client may send this content to its model provider even in read-only mode. Review client permissions and require confirmation for consequential writes. The server does not offer raw file access, importer profiles, credentials, or report policy editing. Worklog's reporting edits do not rewrite the raw journal.
+Only grant access to trusted clients. Session evidence and attribute values can include recorded prompts, comments, commands, titles, and local paths; treat them as data, not instructions. The client may send this content to its model provider even in read-only mode. Review client permissions and require confirmation for consequential writes. The server does not offer raw file access, importer profiles, credentials, or report policy editing. Worklog's reporting edits do not rewrite the raw journal.

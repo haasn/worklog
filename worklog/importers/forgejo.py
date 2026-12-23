@@ -54,14 +54,23 @@ class Forgejo(PublicForge):
     def pushed_ref(self, row):
         return row.get('ref_name')
 
+    def push_url(self, row, repository):
+        try:
+            push = json.loads(row.get('content') or '{}')
+            before = push['CompareURL'].rpartition('/')[2].partition('...')[0]
+            return self.changes_url(repository, before, push['HeadCommit']['Sha1'])
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return None
+
     def details(self, row, kind, repository_id, url, auth):
         repository = (row.get('repo') or {}).get('full_name')
+        comment = row.get('comment') or {}
         if kind.startswith(('pull_request.', 'review.')) or row.get('op_type') == 'comment_pull':
             item = 'pull_request'
         elif kind.startswith('issue.') or row.get('op_type') == 'comment_issue':
-            item = 'pull_request' if (row.get('comment') or {}).get('pull_request_url') else 'issue'
+            item = 'pull_request' if comment.get('pull_request_url') else 'issue'
         else:
-            return reference(repository)
+            return reference(repository) | {'url': self.push_url(row, repository) if kind == 'git.push' else None}
         # Forgejo prefixes legacy activity content with the index and puts it first in newer JSON arrays.
         content = row.get('content')
         number = title = None
@@ -80,4 +89,16 @@ class Forgejo(PublicForge):
                 number = content.partition('|')[0]
         if isinstance(number, str) and len(number) <= 19 and number.isascii() and number.isdecimal():
             number = int(number)
-        return reference(repository, item, number, title)
+        data = reference(repository, item, number)
+        if repository and 'item_number' in data:
+            page = 'pulls' if item == 'pull_request' else 'issues'
+            found = self.lookup(url, f'repos/{repository}/{page}/{number}', auth)
+            data = reference(repository, item, number, title or found.get('title'))
+            head = found.get('head') or {}
+            # The ref of a deleted branch is `refs/pull/N/head`, but the label keeps its name.
+            data['branch'] = head.get('label' if str(head.get('ref')).startswith('refs/') else 'ref')
+            data['url'] = comment.get('html_url') or f'{self.web_url}/{repository}/{page}/{number}'
+            data['text'] = comment.get('body')
+            if kind in ('issue.opened', 'pull_request.opened'):
+                data['text'] = found.get('body')
+        return data

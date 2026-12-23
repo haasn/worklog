@@ -14,7 +14,7 @@ FREE_TEXT = {TITLE, 'data.title_matches', 'data.args', 'data.text', 'data.subjec
              'data.command'}
 # Too generic to match without asking for them, or repeating another attribute.
 _EXPLICIT = {'source', 'type', 'machine', 'data.repository', 'data.repository_id', 'data.category',
-             'data.item_kind', 'data.item_number'}
+             'data.item_kind', 'data.item_number', 'data.url'}
 # Says too little about an entry, or is different for each, to suggest as a pattern.
 UNSPECIFIC = _EXPLICIT | FREE_TEXT - {'data.title_matches'}
 _NAMES = {'title': TITLE, 'window_title': TITLE, 'window_id': 'data.app', 'title_regex': TITLE}
