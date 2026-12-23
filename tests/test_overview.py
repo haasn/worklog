@@ -109,7 +109,11 @@ class OverviewTest(unittest.TestCase):
                 ('01-01T16:00', 30, 'x', 'pi')]
         for tasks, params, count in (([task], {}, 1), ([task], {'source': 'git'}, 1), ([], {}, 0)):
             with self.subTest(tasks=tasks, params=params):
-                self.assertEqual(self.report({'date': 'all', **params}, *work, tasks=tasks)['review_count'], count)
+                result = self.report({'date': 'all', **params}, *work, tasks=tasks)
+                self.assertEqual((result['review_count'], result['review_counts']), (count, {'a': 1} if count else {}))
+                self.assertEqual([session['start'][11:13] for session in result['sessions']
+                                  if any(part['needs_review'] for part in session['parts'])],
+                                 ['12'] if count and not params else [])
 
     def test_chart_adds_up_to_the_total(self):
         work = [('01-31T23:40', 30, 'a', 'pi'), ('02-01T00:10', 10, 'b', 'pi'), ('02-02T10:00', 40, 'c', 'pi')]

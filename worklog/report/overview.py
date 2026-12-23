@@ -122,13 +122,27 @@ def _task(part: Part) -> str | None:
     return next(iter(part.tasks)) if len(part.tasks) == 1 else None
 
 
+def _needs_task(ledger: Ledger, session: Session, part: Part, time: int) -> bool:
+    """Whether a part needs a decision. Without any tasks, there is nothing to choose from."""
+    return bool(time) and not session.unclaimed and (
+        len(part.tasks) > 1 or bool(ledger.records['tasks']) and not part.tasks and not part.chosen)
+
+
 def needs_review(ledger: Ledger, session: Session, parts: Rounded) -> bool:
-    """Whether a session needs a decision. Without any tasks, there is nothing to choose from."""
-    counted = [part for part, time in parts if time]
-    if session.unclaimed or not counted:
+    """Whether a session needs a decision, either on a task or between projects."""
+    if session.unclaimed or not any(time for _, time in parts):
         return False
-    return (any(len(part.tasks) > 1 for part in counted) or any(len(item.owners.projects) > 1 for item in session.items)
-            or bool(ledger.records['tasks']) and any(not part.tasks and not part.chosen for part in counted))
+    return (any(_needs_task(ledger, session, part, time) for part, time in parts)
+            or any(len(item.owners.projects) > 1 for item in session.items))
+
+
+def _to_review(ledger: Ledger, session: Session, parts: Rounded) -> set[str]:
+    """List the projects with a part of the session which needs a decision."""
+    if not needs_review(ledger, session, parts):
+        return set()
+    shared = set().union(*(item.owners.projects for item in session.items if len(item.owners.projects) > 1))
+    return {part.project or NONE for part, time in parts
+            if part.project in shared or _needs_task(ledger, session, part, time)}
 
 
 def _round(value: int, increment: int) -> int:
@@ -225,7 +239,8 @@ def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
         'status': status(session, parts), 'task_id': tasks.pop() if len(tasks) == 1 else None,
         'parts': [{'project_id': part.project, 'task_id': _task(part),
                    'candidates': sorted(part.tasks) if len(part.tasks) > 1 else [], 'labelled': part.chosen,
-                   'actual_seconds': _seconds(part.elapsed), 'rounded_seconds': _seconds(time)}
+                   'actual_seconds': _seconds(part.elapsed), 'rounded_seconds': _seconds(time),
+                   'needs_review': _needs_task(ledger, session, part, time)}
                   for part, time in parts],
         'ambiguous': sorted({tuple(sorted(owner.projects)) for owner in owners.values()
                              if len(owner.projects) > 1}),
@@ -274,6 +289,7 @@ def report(ledger: Ledger, query: Query) -> dict:
     by_project: dict[str, float] = defaultdict(float)
     by_task: dict[str, float] = defaultdict(float)
     review_count = 0
+    review_counts: Counter[str] = Counter()
     unit, dates = _columns(ledger, query)
     columns: dict[str, dict[str, float]] = {name: defaultdict(float) for name in dates}
     sessions = []
@@ -287,6 +303,7 @@ def report(ledger: Ledger, query: Query) -> dict:
         overlap = (right - left) / (end - start) if length else 0
         everything = rounded(session, increment)
         review_count += needs_review(ledger, session, everything)
+        review_counts.update(_to_review(ledger, session, everything))
         if session.unclaimed:
             by_project[NONE] += length * overlap
         else:
@@ -358,6 +375,7 @@ def report(ledger: Ledger, query: Query) -> dict:
         'project_seconds': {key: _seconds(value) for key, value in by_project.items()},
         'task_seconds': {key: _seconds(value) for key, value in by_task.items()},
         'review_count': review_count,
+        'review_counts': review_counts,
         'chart': {'unit': unit, 'columns': [
             {'date': name, 'projects': {project: _seconds(value) for project, value in values.items()}}
             for name, values in columns.items()]},
