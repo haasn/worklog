@@ -47,7 +47,7 @@ export function openPopover(anchor, content, {label, onclose, className = '', ro
 let count = 0;
 
 /**
- * Choose from a searchable list of {label, detail, color, heading, code, pick}.
+ * Choose from a searchable list of {label, detail, color, heading, pick}.
  *
  * `items` is a list, or a function which searches for a text. `create` turns a
  * text without an exact match into another item.
@@ -128,7 +128,7 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
       item.heading && item.heading !== shown[number - 1]?.heading && el('li', {class: 'picker-heading', role: 'presentation'}, item.heading),
       el('li', {id: `${id}-${number}`, role: 'option', 'aria-selected': 'false', class: item.checked ? 'checked' : null,
         title: item.label, onclick: () => choose(item), onpointermove: () => { if (active !== number) move(number); }},
-      item.color !== undefined && dot(item.color), el('span', {class: 'picker-label'}, item.code ? el('code', null, item.label) : item.label),
+      item.color !== undefined && dot(item.color), el('span', {class: 'picker-label'}, item.label),
       item.detail != null && el('small', null, item.detail)),
     ]).filter(Boolean), ...(shown.length ? [] : [el('li', {class: 'picker-empty'}, 'Nothing found')]));
     if (shown.length) move(Math.min(index, shown.length - 1));
