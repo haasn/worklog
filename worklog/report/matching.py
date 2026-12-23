@@ -153,6 +153,10 @@ def _value(entry: Entry, field: str) -> str | None:
     return next((value for key, value in entry.attributes if key == field), None)
 
 
+# Git's temporary message while squashing, which says nothing about the commit.
+_SQUASHING = '# This is a combination of '
+
+
 def inherit(items: list[Entry], trailers: Iterable[str]) -> list[Entry]:
     """Add trailers to work on a commit from before it had them.
 
@@ -167,6 +171,8 @@ def inherit(items: list[Entry], trailers: Iterable[str]) -> list[Entry]:
         for entry in items:
             project, branch, subject = (_value(entry, key) for key in ('project', 'branch', 'data.subject'))
             subject = subject and _REWRITE.sub('', subject)
+            if subject and subject.startswith(_SQUASHING):
+                subject = None
             own = tuple(value for key, value in entry.attributes if key == field)
             works.append((project, branch, subject, own))
             if subject and own:

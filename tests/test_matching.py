@@ -36,6 +36,8 @@ class MatchingTest(unittest.TestCase):
     def test_trailers_are_inherited_by_commits_and_typical_branches(self):
         rows = [('topic', 'fixup! a', None, 'X'), ('topic', 'a', 'X', 'X'), ('topic', 'b', None, 'X'),
                 ('topic', 'c', 'Y', 'Y'), ('topic', 'd', 'X', 'X'), ('topic', None, None, 'X'),
+                ('other', '# This is a combination of 2 commits.', 'X', 'X'),
+                ('squash', '# This is a combination of 2 commits.', None, None),
                 ('main', 'e', 'X', 'X'), ('main', 'f', None, None), ('main', 'a', None, 'X'),
                 ('mixed', 'g', 'X', 'X'), ('mixed', 'h', 'Y', 'Y'), ('mixed', 'i', None, None),
                 ('mostly', 'j', 'X', 'X'), *(('mostly', name, None, None) for name in 'klm')]
