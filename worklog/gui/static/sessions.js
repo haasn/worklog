@@ -386,6 +386,25 @@ function firstAtEnd(slots, time) {
   return left;
 }
 
+/** A time edit can replace the ID of an automatically detected session. */
+function retainedSelection(previous, byId, inTimeOrder) {
+  const ids = new Set();
+  let slots;
+  for (const session of previous) {
+    if (byId.has(session.id)) {
+      ids.add(session.id);
+      continue;
+    }
+    slots ??= inTimeOrder();
+    const start = ms(session.start), end = ms(session.end);
+    for (let i = firstAtEnd(slots, start); i < slots.length && slots[i].start <= end; i++) {
+      const slot = slots[i];
+      if (slot.start < end && slot.end > start || slot.start === start && slot.end === end) ids.add(slot.session.id);
+    }
+  }
+  return ids;
+}
+
 function rowButton(slot, focusPrefix = '') {
   const {session, parts, actual, rounded: counted} = slot;
   const times = sessionTimes(session, timezone());
@@ -651,11 +670,12 @@ export function sessionRows(sessions, _siblings, owner, key) {
   const partsFor = reportParts(params);
   const slots = [...new Map(sessions.map(session => [session.id, session])).values()].map(session => {
     const parts = partsFor(session).filter(part => owner === undefined || part.project_id === owner);
-    return {session, index: session.order ?? ms(session.start), parts: parts.length ? parts : session.parts.slice(0, 1),
+    const start = ms(session.start), end = ms(session.end);
+    return {session, start, end, index: session.order ?? start, parts: parts.length ? parts : session.parts.slice(0, 1),
       actual: actualTime(session, parts, scoped), rounded: rounded(parts), listed: true};
   });
   const byId = new Map(slots.map(slot => [slot.session.id, slot]));
-  const selectedIds = new Set(selection.selected.map(session => session.id).filter(id => byId.has(id)));
+  const selectedIds = retainedSelection(selection.selected, byId, () => [...slots].sort((a, b) => a.index - b.index));
   const {layout, scroll, observer, addRow, initialize} = sessionSelection(byId, selection, selectedIds, owner, true);
   const list = el('ul');
   for (const slot of slots) addRow(slot, list);
@@ -710,16 +730,7 @@ export function sessionDays() {
       rounded: rounded(parts), listed: relevant && (browser.showShort || !short)};
   });
   const slotById = new Map(slots.map(slot => [slot.session.id, slot]));
-  const selectedIds = new Set(browser.selected.flatMap(item => {
-    if (slotById.has(item.id)) return [item.id];
-    const start = ms(item.start), end = ms(item.end);
-    const found = [];
-    for (let i = firstAtEnd(slots, start); i < slots.length && slots[i].start <= end; i++) {
-      const slot = slots[i];
-      if (slot.start < end && slot.end > start || slot.start === start && slot.end === end) found.push(slot.session.id);
-    }
-    return found;
-  }));
+  const selectedIds = retainedSelection(browser.selected, slotById, () => slots);
   const jump = slotById.has(browser.jumpTo) && browser.jumpTo;
   browser.jumpTo = null;
   if (jump) {
