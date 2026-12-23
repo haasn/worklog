@@ -18,7 +18,7 @@ from ..model import Event
 from . import matching, overview, sessions, settings, store
 from .matching import SECOND, Entry, Owners
 from .overview import Ledger, stamp
-from .patterns import TITLE, UNSPECIFIC, Patterns, Titles, parse_projects
+from .patterns import EXCLUDED, TITLE, UNSPECIFIC, Patterns, Titles, parse_exclude, parse_projects
 from .projects import git_projects
 
 Records = dict[str, list[dict]]
@@ -103,14 +103,17 @@ class Workspace:
         config = settings.load_config()
         policy = settings.validate_policy(config.get('report', {}))
         root = _root()
-        records = {'projects': parse_projects(config), **store.load_records(root)}
+        records = {'projects': parse_projects(config),
+                   'exclude': [{'id': EXCLUDED, 'patterns': parse_exclude(config)}], **store.load_records(root)}
         self._journal.refresh((root / 'activity').resolve())
         # Names and colors do not affect accounting.
         key: object = (self._journal.revision, sources(config).get('activitywatch'),
                        [(row['id'], row['patterns'], row['over']) for row in records['projects']],
-                       [(row['id'], row['patterns'], row['projects']) for row in records['tasks']], records['entries'])
+                       [(row['id'], row['patterns'], row['projects']) for row in records['tasks']],
+                       records['exclude'], records['entries'])
         if self._owners[0] != key:
-            entries = matching.reveal(self._journal.entries, Titles(config, records['projects'] + records['tasks']))
+            entries = matching.reveal(self._journal.entries, Titles(
+                config, records['projects'] + records['tasks'] + records['exclude']))
             self._owners = key, entries, matching.classify(entries, records)
         _, entries, owners = self._owners
         grace = settings.duration(policy['inactivity_grace']) // timedelta(microseconds=1)
@@ -197,7 +200,8 @@ class Workspace:
             links = {row['id']: set(row['projects']) for row in ledger.records['tasks']}
             matcher = Patterns(ledger.records['tasks'])
             for entry, owner in zip(ledger.entries, ledger.owners):
-                if (name := entry.event.get('branch')) is None or scope is not None and not scope & owner.projects:
+                if ((name := entry.event.get('branch')) is None or EXCLUDED in owner.projects
+                        or scope is not None and not scope & owner.projects):
                     continue
                 row = found.setdefault(name, {'branch': name, 'count': 0, 'projects': set(), 'task': False})
                 row['count'] += 1

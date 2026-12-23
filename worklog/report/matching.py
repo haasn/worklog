@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from typing import NamedTuple
 
 from ..model import Event
-from .patterns import TITLE, Patterns, Titles
+from .patterns import EXCLUDED, TITLE, Patterns, Titles
 from .projects import SELECTORS, _data_values, git_projects, resolve_project, scalar_values, selector_path, selector_value
 
 Attribute = tuple[str, str]
@@ -168,6 +168,7 @@ def classify(items: list[Entry], records: dict[str, list[dict]]) -> list[Owners]
                  if entry['project_id'] is None or entry['project_id'] in projects}
     match_projects = Patterns(records['projects'])
     match_tasks = Patterns(task for task in records['tasks'] if task['id'] not in orphaned)
+    match_excluded = Patterns(records['exclude'])
     result = []
     for entry in items:
         source, attributes = entry.event['source'], entry.attributes + entry.hidden
@@ -175,7 +176,12 @@ def classify(items: list[Entry], records: dict[str, list[dict]]) -> list[Owners]
             chosen = overrides[entry.ref]
             owners = frozenset((chosen,)) if chosen is not None else frozenset()
         else:
-            owners = _prefer(match_projects(source, attributes).best, projects)
+            found = match_projects(source, attributes)
+            excluded = match_excluded(source, attributes)
+            if excluded.strong or excluded.weak and not found.strong:
+                result.append(Owners(frozenset((EXCLUDED,))))
+                continue
+            owners = _prefer(found.best, projects)
         tasks = [frozenset(task for task in found if not links[task] or links[task] & owners)
                  for found in match_tasks(source, attributes)]
         result.append(Owners(owners, tasks[0] or tasks[1]))

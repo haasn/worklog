@@ -16,6 +16,8 @@ Tasks have the same patterns, but the dashboard stores them as records.
 - The ID of a project identifies it in tasks and edits. Change the `name` instead of the ID to rename one.
 - Archived projects and tasks are no longer offered, but still match.
 
+An `[exclude]` table has the same patterns, for activity which is not work, such as `cwd = '^~/dev/foo(/|$)'`. It only counts towards the excluded time, along with unmatched activity around it. It wins over projects, unless only free text matches it and something else matches a project. While other work is going on, that gets the time instead. A focused window needs no other evidence to be excluded. Choosing a project for an entry by hand, or a task for a session with nothing else in it, makes it count again.
+
 The detected project (`project`) is the one recorded with the observation. Otherwise it is the deepest component of `data.cwd` or `data.directory` which is a project seen by the Git importer, then the directory name for Pi and Claude, then the last component of `data.repository`.
 
 ## Sessions
@@ -35,7 +37,7 @@ The detected project (`project`) is the one recorded with the observation. Other
 - Entries matching several projects or tasks only count as such in blocks without a clear match.
 - Each part is rounded to the nearest increment, halves rounding up. If all parts of a session round to zero, the longest gets the rounded time of the whole session. `0m` disables rounding. The defaults are `5m` blocks (`block`), `15m` rounding, a `10m` grace and the system timezone.
 - Rounded time is divided by elapsed time between local dates. Parts of a session therefore need not be multiples of the increment.
-- Totals include sessions without a task or with conflicting ones. They leave out excluded sessions, and unclaimed ones unless filtered for.
+- Totals include sessions without a task or with conflicting ones. They leave out excluded sessions and activity, and unclaimed sessions unless filtered for.
 - The project and task filters select matching parts. Any other filter selects whole sessions with a matching entry. Its value is exact, except that a directory includes everything below it and `*` matches anything. Different filters must match the same entry.
 
 ## JSON summaries
@@ -52,4 +54,4 @@ In version 3:
 
 Worklog stores tasks, and edits to sessions and entries as versioned JSON files under `reporting/`, a sibling of the **resolved** `activity/` directory. If `activity/` is a symlink into a synced directory, look for `reporting/` next to its target. Sync both directories to share evidence and reporting records, including deletion records. Do not edit the same record on different machines before changes sync: saves use atomic writes and revision checks, but they do not merge concurrent sync edits. If a sync tool leaves a renamed JSON conflict copy, resolve it before reloading the report.
 
-The policy in `[report]` and the projects are in `~/.config/worklog/config.toml` (or under `$XDG_CONFIG_HOME`). Use the same ones on all machines to produce matching reports from the same synchronized inputs. The reporting cache is in memory and rebuilds from the journal, records and config; there is no derived data to sync.
+The policy in `[report]`, the projects and `[exclude]` are in `~/.config/worklog/config.toml` (or under `$XDG_CONFIG_HOME`). Use the same ones on all machines to produce matching reports from the same synchronized inputs. The reporting cache is in memory and rebuilds from the journal, records and config; there is no derived data to sync.

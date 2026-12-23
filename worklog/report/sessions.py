@@ -8,6 +8,7 @@ from hashlib import sha256
 from typing import NamedTuple
 
 from .matching import SECOND, Entry, Owners, microseconds
+from .patterns import EXCLUDED
 
 # Shorter runs of another task do not end a session.
 MIN_SWITCH = 15 * 60 * SECOND
@@ -48,7 +49,7 @@ class Span(NamedTuple):
 
 class Part(NamedTuple):
     """Time spent on a task within a project. Parts of a session can overlap."""
-    project: str | None  # Or SEVERAL.
+    project: str | None  # Or SEVERAL or EXCLUDED.
     tasks: frozenset[str]  # Several tasks are alternatives.
     elapsed: int
     chosen: bool = False  # The task was chosen or removed by hand.
@@ -275,6 +276,11 @@ def _detect(items: list[Item], grace: int, links: dict[str, set[str]]) -> Iterat
 
 def _edited(record: dict, cover: Window, items: list[Item], grace: int) -> Session:
     start, end = max(microseconds(record['start']), cover[0]), min(microseconds(record['end']), cover[1])
+    chosen = (record.get('task_id'), *record.get('tasks', {}).values())
+    if any(task is not None for task in chosen) and all(
+            item.owners.projects == {EXCLUDED} for item in items if item.claimed):
+        # Choosing a task says that this was work after all.
+        items = [item._replace(owners=Owners()) for item in items]
     spans = _spans(items, grace) if items else []
     session = Session(start, end, excluded=record['excluded'], record=record, items=items, spans=spans,
                       measured=_measured(items, start, end), id=record['id'])
@@ -361,7 +367,8 @@ def _choice(record: dict, projects: set[str | None], links: dict[str, set[str]])
 
 def _clear(works: set[tuple[str | None, frozenset[str]]]) -> set[tuple[str | None, frozenset[str]]]:
     """Drop ambiguous work if something else explains the same time."""
-    works = {work for work in works if work[0] != SEVERAL} or works
+    for unclear in (EXCLUDED, SEVERAL):
+        works = {work for work in works if work[0] != unclear} or works
     return {(project, tasks) for project, tasks in works if not (
         len(tasks) > 1 and any(other == project and len(others) == 1 for other, others in works)
         or project is None and any(other is not None and others == tasks for other, others in works))}
@@ -389,7 +396,7 @@ def _parts(session: Session, links: dict[str, set[str]], block: int) -> list[Par
         tasks = _choice(record, {project}, links).get(project)
         return [Part(project, tasks if tasks is not None else span.key, length, tasks is not None)]
     projects = [SEVERAL if len(item.owners.projects) > 1 else next(iter(item.owners.projects), None) for item in items]
-    choice = _choice(record, set(projects), links)
+    choice = _choice(record, set(projects) - {EXCLUDED}, links)
     # Work without a task belongs to the last task of its project, or else to the next.
     tasks = [item.owners.tasks for item in items]
     for order in (range(len(items)), range(len(items) - 1, -1, -1)):
@@ -496,7 +503,8 @@ def _confirm(sessions: list[Session], owners: list[Owners], soft: set[int],
     kept: dict[int, Owners] = {}
     for stretch in _stretches(sessions, grace):
         items = [item for session in stretch for item in session.items]
-        projects = set().union(*(item.owners.projects for item in items if item.index not in soft))
+        # Excluding a window needs no other evidence.
+        projects = {EXCLUDED}.union(*(item.owners.projects for item in items if item.index not in soft))
         tasks = set().union(*(item.owners.tasks for item in items if item.index not in soft))
         for record in (session.record for session in stretch if session.record is not None):
             chosen = {record.get('task_id'), *record.get('tasks', {}).values()} & links.keys()

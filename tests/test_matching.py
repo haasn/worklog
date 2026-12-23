@@ -15,8 +15,9 @@ def record(identity, *patterns, **fields):
 
 
 class MatchingTest(unittest.TestCase):
-    def classify(self, event, projects=(), tasks=(), overrides=()):
-        owners, = classify(entries([event]), {'projects': projects, 'tasks': tasks, 'entries': overrides})
+    def classify(self, event, projects=(), tasks=(), overrides=(), exclude=()):
+        owners, = classify(entries([event]), {'projects': projects, 'tasks': tasks, 'entries': overrides,
+                                               'exclude': exclude})
         return set(owners.projects), set(owners.tasks)
 
     def test_filters(self):

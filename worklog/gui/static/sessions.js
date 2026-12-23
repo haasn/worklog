@@ -20,7 +20,7 @@ let showEverything = false;
 
 const iso = value => new Date(value).toISOString();
 const ms = value => Date.parse(value);
-const names = ids => ids.map(id => project(id)?.name ?? id).join(' or ');
+const names = ids => ids.map(id => id === 'excluded' ? 'Excluded' : project(id)?.name ?? id).join(' or ');
 const byName = (a, b) => a.name.localeCompare(b.name);
 const current = kind => state.report[kind].filter(row => !row.archived).sort(byName);
 export const isShort = session => !session.rounded_seconds && session.status !== 'excluded';
@@ -120,14 +120,14 @@ function fill(session) {
   const stops = session.parts.map(part => {
     const from = position;
     position += 100 * part.actual_seconds / total;
-    return `${shade(project(part.project_id)?.color)} ${from}% ${position}%`;
+    return `${part.project_id === 'excluded' ? 'var(--stripe)' : shade(project(part.project_id)?.color)} ${from}% ${position}%`;
   });
   return `linear-gradient(90deg, ${stops})`;
 }
 
 const describe = session => [
   sessionTimes(session, timezone()), hours(session.actual_seconds), task(session.task_id)?.name,
-  session.status === 'unclaimed' ? 'Outside your projects' : projectsOf(session).map(id => project(id)?.name ?? 'Several projects').join(', '),
+  session.status === 'unclaimed' ? 'Outside your projects' : session.parts.map(partName).filter((name, index, all) => all.indexOf(name) === index).join(', '),
 ].filter(Boolean).join(' · ');
 
 const starts = new Map();
@@ -187,7 +187,7 @@ function taskButton(session, part) {
   chosen && dot(chosen.color), label);
 }
 
-const partName = part => project(part.project_id)?.name ?? (part.project_id ? 'Several projects' : 'No project');
+const partName = part => part.project_id === 'excluded' ? 'Excluded' : project(part.project_id)?.name ?? (part.project_id ? 'Several projects' : 'No project');
 
 function projectName(session, part) {
   if (session.status === 'unclaimed') return el('span', {class: 'muted'}, session.hints.map(hint => hint.replace(/^(org|com|dev)\.([^.]+\.)*/, '')).join(', ') || 'No project');
@@ -215,7 +215,7 @@ function sessionRow(session, siblings, owner) {
   // The parts which round to zero are only worth showing among the details.
   const parts = open ? session.parts : counted.length ? counted : selected.slice(0, 1);
   const duration = (rounded, actual) => el('div', {class: 'session-duration'}, el('strong', null, hours(rounded)), el('small', null, hours(actual)));
-  const taskCell = part => el('div', {class: 'session-task'}, session.status === 'excluded' ? el('span', {class: 'badge'}, 'Excluded') : taskButton(session, part));
+  const taskCell = part => el('div', {class: 'session-task'}, session.status === 'excluded' || part.project_id === 'excluded' ? el('span', {class: 'badge'}, 'Excluded') : taskButton(session, part));
   const single = parts.length === 1 || session.status === 'excluded';
   const [part] = parts;
   const details = [ownerButtons(session), session.tags.map(tagLink)];
@@ -289,7 +289,7 @@ function editTrack(session, spans) {
   node.append(
     ...others.map(item => block('neighbor', ms(item.start), ms(item.end), null, describe(item))),
     ...spans.map(span => block('span', ms(span.start), ms(span.end),
-      span.projects.length ? shade(span.projects.length === 1 ? project(span.projects[0])?.color : null) : 'var(--unclaimed)',
+      span.projects[0] === 'excluded' ? 'var(--stripe)' : span.projects.length ? shade(span.projects.length === 1 ? project(span.projects[0])?.color : null) : 'var(--unclaimed)',
       `${timeLabel(span.start, timezone())} – ${timeLabel(span.end, timezone())} · ${names(span.projects) || 'No project'}`)),
     range);
   const cursor = el('span', {class: 'cursor', hidden: true});
@@ -456,13 +456,14 @@ function entryList(session, entries) {
   const rows = groups.map(group => {
     const [entry] = group.entries;
     const owner = entry.projects.length === 1 ? project(entry.projects[0]) : null;
+    const excluded = entry.projects[0] === 'excluded';
     return el('tr', null,
       el('td', null, timeLabel(group.start, timezone())),
       el('td', null, entry.type, group.entries.length > 1 && el('span', {class: 'muted'}, ` ×${group.entries.length}`)),
       el('td', {class: 'entry-text', title: entry.attributes.map(([field, value]) => `${fieldName(field)}: ${value}`).join('\n')}, external(group.url, group.text)),
-      el('td', null, el('button', {type: 'button', class: `label ${owner ? '' : entry.projects.length ? 'warning' : 'empty-label'}`,
+      el('td', null, el('button', {type: 'button', class: `label ${owner || excluded ? '' : entry.projects.length ? 'warning' : 'empty-label'}`,
         onclick: event => pickEntryProject(event.currentTarget, session, group.entries)},
-      owner && dot(owner.color), owner?.name ?? (entry.projects.length ? `${names(entry.projects)}?` : '+ Project'))));
+      owner && dot(owner.color), owner?.name ?? (excluded ? 'Excluded' : entry.projects.length ? `${names(entry.projects)}?` : '+ Project'))));
   });
   const table = el('tbody', null, rows.splice(0, 100));
   const more = rows.length > 0 && el('button', {type: 'button', class: 'quiet', onclick: event => {
