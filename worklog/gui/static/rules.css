@@ -1,0 +1,15 @@
+.rule-regex { overflow-wrap: anywhere; white-space: pre-wrap; }
+.rule-picker { width: min(32rem, calc(100vw - 2rem)); }
+.rule-picker > input { width: 100%; margin-block: .5rem; }
+.rule-picker > .accent { padding-inline: 0; }
+.rule-options { max-height: min(30rem, 55vh); overflow: auto; scrollbar-width: thin; }
+.rule-options h3 { position: sticky; top: 0; margin: 0; padding: .5rem .65rem .25rem; background: var(--panel); color: var(--muted); font-size: .78rem; }
+.rule-options h3:not(:first-child) { margin-top: .5rem; border-top: 1px solid var(--line); }
+.rule-options button { display: flex; align-items: baseline; gap: .6rem; width: 100%; padding: .35rem .65rem; text-align: left; overflow-wrap: anywhere; }
+.rule-options button:not(.add) { border-color: transparent; background: transparent; }
+.rule-options button:not(.add):hover { background: var(--well); }
+.rule-options .rule-offer > :first-child, .rule-options .rule-suggestion code { flex: 1; min-width: 0; }
+.rule-options .rule-suggestion > small:first-child { flex: 0 0 27%; }
+.rule-options button > small:last-child { white-space: nowrap; }
+.rule-options .rule-attribute::after { content: '›'; margin-left: auto; color: var(--muted); }
+.rule-options .rule-hint { margin: .4rem .65rem; }
