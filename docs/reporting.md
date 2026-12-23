@@ -14,7 +14,7 @@ Tasks have the same patterns, but the dashboard stores them as records.
 - An entry belongs to one project. If several match equally well, choose which one wins, either always (`over`) or only for some entries. With `over`, it also gets all of the time in which both have entries, see [Accounting](#accounting).
 - A session is divided into parts, one for each task within a project. A task can be linked to any number of projects, and then only matches within them.
 - The ID of a project identifies it in tasks and edits. Change the `name` instead of the ID to rename one.
-- Archived projects and tasks are no longer offered or listed in the sidebar, but still match.
+- Archived projects and tasks still match, but **Jump to…** hides them unless already selected.
 
 An `[exclude]` table has the same patterns, for activity which is not work, such as `cwd = '^~/dev/foo(/|$)'`. It only counts towards the excluded time, along with unmatched activity around it. It wins over projects, unless only free text matches it and something else matches a project. While other work is going on, that gets the time instead. A focused window needs no other evidence to be excluded. Choosing a project for an entry by hand, or a task for a session with nothing else in it, makes it count again.
 
@@ -23,10 +23,11 @@ The detected project (`project`) is the one recorded with the observation. Other
 ## Sessions
 
 - A session ends after a gap longer than the inactivity grace, or once activity moves to another task, or outside all projects, for 15 minutes. Work without a task also ends once it moves to another project for that long. Shorter switches stay in the session, and so does unmatched activity of less than 30 minutes between matches of the same task or project.
-- Opening a session within a project shows its agent prompts, and comments and descriptions from forges, in full. Outside your projects, prompts are never shown, neither in the dashboard nor over MCP, and forge text is only listed shortened among the other entries. Patterns still match hidden prompts.
+- Agent prompts are shown only for sessions in a project, both in the dashboard and over MCP. Patterns still match hidden prompts.
 - `lead_in` starts a detected session up to that much before its first activity, as most sources only record when something was finished. It never overlaps another session or recorded idle time.
 - Overlapping activity counts once, across sources and machines. Recorded desktop idle time ends measured activity on that machine; forge events and other single points are unaffected.
 - An edited session replaces detection in the time it covers. It keeps growing with matching activity, except at an edge you moved. It is never split automatically. **Back to automatic** drops the edit.
+- Splitting at a saved join restores the previous boundary and any gap. Previously automatic sessions are detected again from current activity and rules; previously edited sessions are restored from their saved records. For older merges without join history, **Split** only divides the session at a time you choose.
 - Work without a task belongs to the previous task of its project in the session, or else to the next one. Only entries which match several tasks conflict until you choose one.
 - Choosing a task for a part applies to all work on that project in the session. If the session has a single project, or the edit does not name one, it applies to the whole session as far as the task is linked to its projects.
 - A session outside all projects without a task is **unclaimed** as a whole. Otherwise, all of its time counts towards its parts.
