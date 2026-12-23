@@ -3,7 +3,7 @@ import {shade} from './colors.js';
 import {el} from './dom.js';
 import {exclusionList} from './exclude.js';
 import {fieldName, pickAttribute, pickValue} from './fields.js';
-import {ambiguityButton, branchReview, editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
+import {ambiguityButton, branchPanel, editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {isShort, pickTask, preferProject, sessionDays, sessionRows} from './sessions.js';
@@ -163,9 +163,11 @@ function reportPage() {
   const {projects, summary, sessions} = state.report;
   if (!projects.length) return [toolbar(reportTitle()), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
   const outside = query().get('project') === 'none';
+  const owner = project(query().get('project'));
   const visible = outside || sessions.some(item => item.status !== 'unclaimed');
   return [toolbar(reportTitle()), totals(),
     outside && suggestionPanel(), visible && el('div', {class: 'report-overview'}, chart(), summary.rows.length > 0 && breakdown()),
+    owner && branchPanel(owner),
     visible ? sessionDays() : el('p', {class: 'card empty'}, 'Nothing here. Try another period or remove a filter.')];
 }
 
@@ -214,7 +216,6 @@ function reviewPage() {
           pickTask(event.currentTarget, {sessions, owner: id});
         }}, 'Assign all…'), {owner: id, seconds: total(rows)});
     })),
-    branchReview(unassigned),
   ];
 }
 

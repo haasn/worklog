@@ -371,7 +371,6 @@ export function labelPage(kind) {
         el('div', {class: 'label-page-rules'}, owners.map(owner => el('span', {class: 'row'}, dot(owner.color), owner.name)),
           listPatterns(row.patterns).map(item => el('span', null, patternText(item)))));
     })) : el('p', {class: 'card empty'}, `No ${kind} yet.`),
-    isTask && branchPanel(),
   ];
 }
 
@@ -388,8 +387,6 @@ function pickBranchTask(anchor, row) {
   });
 }
 
-const branchOwners = row => row.projects.map(id => project(id)?.name).filter(Boolean).join(', ');
-
 function branchRow(row, name, detail) {
   return el('li', {class: 'label-assignment'},
     el('div', {class: 'spacer'}, el('span', {class: 'row label-assignment-name'}, row.projects.map(id => dot(project(id)?.color)), name),
@@ -399,74 +396,46 @@ function branchRow(row, name, detail) {
     }));
 }
 
-/** List all branches which no task matches. */
-function branchPanel() {
-  const title = heading('Branches without a task', 0);
-  const list = el('ul', {class: 'label-assignment-list'});
-  const panel = el('section', {class: 'card labels-panel', hidden: true}, title, list);
-  freeBranches([]).then(rows => {
-    const item = row => branchRow(row, el('code', null, row.branch), branchOwners(row));
-    setCount(title, rows.length);
-    list.replaceChildren(...rows.slice(0, 16).map(item));
-    if (rows.length > 16) {
-      const more = action(`Show ${(rows.length - 16).toLocaleString()} more`, 'accent', () => {
-        list.append(...rows.slice(16).map(item));
-        list.children[16].querySelector('button').focus();
-        more.remove();
-      });
-      panel.append(more);
-    }
-    panel.hidden = !rows.length;
-  }).catch(() => {});
-  return panel;
-}
+const BRANCHES = 5;
+let known = {rows: []};
+let allBranches = null;
 
-let known = [];
-let allBranches = false;
-
-/**
- * List the branches of the sessions on screen which no task matches.
- *
- * `unassigned` has the parts of sessions without a task. Branches of other
- * sessions come last, as they can still deserve their own task.
- */
-export function branchReview(unassigned) {
+/** List the branches of a project in the sessions on screen which no task matches. */
+export function branchPanel({id}) {
+  if (known.id !== id) known = {id, rows: []};
   const seen = new Map();
-  const visit = (sessions, change) => {
-    for (const session of sessions) {
-      for (const branch of new Set(session.tags.map(tag => tag.branch).filter(Boolean))) {
-        if (!seen.has(branch)) seen.set(branch, {parts: [], last: ''});
-        change(seen.get(branch), session);
-      }
+  for (const session of state.report.sessions) {
+    const seconds = session.parts.filter(part => part.project_id === id && part.needs_review).reduce((sum, part) => sum + part.rounded_seconds, 0);
+    for (const branch of new Set(session.tags.map(tag => tag.branch).filter(Boolean))) {
+      const item = seen.get(branch) ?? {last: '', sessions: 0, seconds: 0};
+      seen.set(branch, {last: session.end > item.last ? session.end : item.last, sessions: item.sessions + (seconds > 0), seconds: item.seconds + seconds});
     }
-  };
-  visit(state.report.sessions, (item, session) => { if (session.end > item.last) item.last = session.end; });
-  for (const {item, part} of unassigned) visit([item], ({parts}) => parts.push({item, part}));
+  }
   const title = heading('Branches without a task', 0);
   const list = el('ul', {class: 'label-assignment-list'});
   const more = action('', 'accent', () => {
-    allBranches = true;
+    allBranches = id;
     fill();
-    list.children[10]?.querySelector('a').focus();
+    list.children[BRANCHES]?.querySelector('a').focus();
   });
   const panel = el('section', {class: 'card labels-panel'}, title, list, more);
   function fill() {
-    const rows = known.filter(row => seen.has(row.branch)).map(row => {
-      const parts = seen.get(row.branch).parts.filter(({part}) => row.projects.includes(part.project_id));
-      return {...row, last: seen.get(row.branch).last, sessions: new Set(parts.map(({item}) => item)).size,
-        seconds: parts.reduce((sum, {part}) => sum + part.rounded_seconds, 0)};
-    }).sort((a, b) => b.seconds - a.seconds || b.last.localeCompare(a.last));
+    const rows = known.rows.filter(row => seen.has(row.branch)).map(row => ({...row, ...seen.get(row.branch)}))
+      .sort((a, b) => b.seconds - a.seconds || b.last.localeCompare(a.last));
     setCount(title, rows.length);
-    list.replaceChildren(...rows.slice(0, allBranches ? rows.length : 10).map(row => branchRow(row,
-      link({branch: row.branch}, 'report', row.branch),
-      row.seconds ? `${countSessions(row.sessions)}, ${hours(row.seconds)} without a task` : branchOwners(row))));
-    more.hidden = allBranches || rows.length <= 10;
-    more.textContent = `Show ${(rows.length - 10).toLocaleString()} more`;
+    list.replaceChildren(...rows.slice(0, allBranches === id ? rows.length : BRANCHES).map(row => branchRow(row,
+      link({branch: row.branch}, 'report', row.branch), row.seconds > 0 && `${countSessions(row.sessions)}, ${hours(row.seconds)} without a task`)));
+    more.hidden = allBranches === id || rows.length <= BRANCHES;
+    more.textContent = `Show ${(rows.length - BRANCHES).toLocaleString()} more`;
     panel.hidden = !rows.length;
   }
   // Show what is known already, so that nothing moves unless it changed.
   fill();
-  freeBranches([]).then(rows => { known = rows; if (panel.isConnected) fill(); }).catch(() => {});
+  freeBranches([id]).then(rows => {
+    if (known.id !== id) return;
+    known.rows = rows;
+    if (panel.isConnected) fill();
+  }).catch(() => {});
   return panel;
 }
 
