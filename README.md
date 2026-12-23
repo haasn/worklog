@@ -98,7 +98,7 @@ The dashboard has no login: any local user who can reach the port can read and e
 - **Review** lists branches without a task, work without a task or with several possible ones, and activity matching several projects. The most time comes first.
 - **Settings** has the timezone, rounding, how finely parallel work is counted, the gap which ends a session, how early it starts, what is never counted, and the sources to import. It edits the same `config.toml` and keeps your comments.
 
-**Download JSON** exports the summary on screen. To get the same format from the CLI:
+To export a summary as JSON:
 
 ```sh
 worklog report --date 2026-06 --group-by task --json

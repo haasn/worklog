@@ -1,4 +1,3 @@
-import {downloadSummary} from './api.js';
 import {chart} from './chart.js';
 import {shade} from './colors.js';
 import {el} from './dom.js';
@@ -165,14 +164,14 @@ function reportPage() {
   if (!projects.length) return [toolbar(reportTitle()), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
   const outside = query().get('project') === 'none';
   const visible = outside || sessions.some(item => item.status !== 'unclaimed');
-  return [toolbar(reportTitle(), el('button', {type: 'button', class: 'quiet', onclick: () => downloadSummary(summary)}, 'Download JSON')), totals(),
+  return [toolbar(reportTitle()), totals(),
     outside && suggestionPanel(), visible && chart(), visible && summary.rows.length > 0 && breakdown(),
     visible ? sessionDays() : el('p', {class: 'card empty'}, 'Nothing here. Try another period or remove a filter.')];
 }
 
-const toolbar = (title, ...actions) => el('header', {class: 'report-toolbar'},
+const toolbar = title => el('header', {class: 'report-toolbar'},
   el('div', {class: 'report-toolbar-heading'}, el('h1', null, title), periodBar()),
-  el('div', {class: 'report-toolbar-filters'}, filterBar(), actions.length > 0 && el('div', {class: 'actions'}, actions)));
+  el('div', {class: 'report-toolbar-filters'}, filterBar()));
 
 function reviewPage() {
   const {conflicts, ambiguous, unassigned, count} = pending();
