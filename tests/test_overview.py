@@ -1,7 +1,7 @@
 import unittest
 
 from worklog.report.matching import classify, entries
-from worklog.report.overview import Ledger, parse, pending_dates, report
+from worklog.report.overview import Ledger, detail, parse, pending_dates, report
 from worklog.report.sessions import build
 
 POLICY = {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '30m'}
@@ -117,6 +117,15 @@ class OverviewTest(unittest.TestCase):
                 self.assertEqual([session['start'][11:13] for session in result['sessions']
                                   if any(part['needs_review'] for part in session['parts'])],
                                  ['12'] if count and not params else [])
+
+    def test_sessions_explain_which_rules_detected_their_tasks(self):
+        tasks = [{'id': name, 'name': name, 'projects': ['a'], 'patterns': patterns}
+                 for name, patterns in (('x', {'source': ['^p'], 'machine': ['i$', 'none']}), ('y', {'type': ['other']}))]
+        ledger = self.ledger(('01-01T10:00', 20, 'a', 'pi'), ('01-01T10:20', 20, 'a', 'git'),
+                             ('01-01T10:40', 20, 'a', 'pi'), tasks=tasks)
+        rules = detail(ledger, ledger.sessions[0])['task_rules']
+        self.assertEqual([(rule['task_id'], rule['key'], rule['regex'], rule['count'], rule['values']) for rule in rules],
+                         [('x', 'machine', 'i$', 2, [['machine', 'pi']]), ('x', 'source', '^p', 2, [['source', 'pi']])])
 
     def test_pending_dates_are_local(self):
         task = {'id': 't', 'name': 'T', 'projects': [], 'patterns': {'source': ['^git$']}}

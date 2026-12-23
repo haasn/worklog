@@ -1,5 +1,6 @@
 """Summarize sessions over a local period."""
 
+import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -11,7 +12,7 @@ from zoneinfo import ZoneInfo
 from ..config import seconds
 from ..model import Event
 from .matching import SECOND, Entry, Matcher, Owners
-from .patterns import EXCLUDED
+from .patterns import EXCLUDED, TITLE, Patterns, Reason
 from .periods import CALENDAR, calendar_slices, midnight, next_date, parse_date
 from .projects import SELECTORS, selector_path, selector_value
 from .sessions import NONE, SEVERAL, Part, Session
@@ -413,6 +414,37 @@ def visible(ledger: Ledger) -> list[Entry]:
     return [entry if index in shown else _without_prompt(entry) for index, entry in enumerate(ledger.entries)]
 
 
+def _matched(rule: Reason, attributes: Iterable[tuple[str, str]]) -> str | None:
+    """Return the value which a rule matched, or only the matching part of free text."""
+    if rule.value is not None:
+        return rule.value
+    regex = re.compile(rule.regex, re.IGNORECASE)
+    return next((match[0] for field, value in attributes if field == rule.field and (match := regex.search(value))), None)
+
+
+def _task_rules(ledger: Ledger, session: Session) -> list[dict]:
+    """Explain which rules detected the tasks of a session, those matching most entries first."""
+    detected = frozenset().union(*(item.owners.tasks for item in session.items))
+    rules = Patterns(task for task in ledger.records['tasks'] if task['id'] in detected)
+    entries: dict[tuple[str, str, str], set[int]] = defaultdict(set)
+    values: dict[tuple[str, str, str], Counter[tuple[str, str]]] = defaultdict(Counter)
+    for index, tasks in sorted({item.index: item.owners.tasks for item in session.items}.items()):
+        entry = ledger.entries[index]
+        found = rules.reasons(entry.event['source'], entry.attributes + entry.hidden) if tasks else {}
+        shown = (entry if _in_project(session) else _without_prompt(entry)).attributes + entry.hidden
+        for task in tasks & found.keys():
+            matches = {(rule.key, rule.regex, 'data.title_matches' if rule.field == TITLE else rule.field,
+                        _matched(rule, shown)) for rule in found[task]}
+            for key, regex, field, value in matches:
+                entries[task, key, regex].add(index)
+                if value:
+                    values[task, key, regex][field, value] += 1
+    return [{'task_id': task, 'key': key, 'regex': regex, 'count': len(found),
+             'start': stamp(ledger.entries[min(found)].start), 'distinct': len(values[task, key, regex]),
+             'values': [list(pair) for pair, _ in values[task, key, regex].most_common(3)]}
+            for (task, key, regex), found in sorted(entries.items(), key=lambda item: (-len(item[1]), item[0]))]
+
+
 def detail(ledger: Ledger, session: Session) -> dict:
     """Describe the entries of one session, and what was being worked on when."""
     overridden = {tuple(entry['ref']) for entry in ledger.records['entries']}
@@ -428,7 +460,8 @@ def detail(ledger: Ledger, session: Session) -> dict:
                      'attributes': [list(pair) for pair in entry.attributes]})
     spans = [{'start': stamp(span.start), 'end': stamp(span.end), 'projects': sorted(span.projects),
               'tasks': sorted(span.key or ())} for span in _joined(session.spans)]
-    return {'id': session.id, 'entries': rows, 'spans': spans, 'joins': _session_joins(session)}
+    return {'id': session.id, 'entries': rows, 'spans': spans, 'joins': _session_joins(session),
+            'task_rules': _task_rules(ledger, session)}
 
 
 def _joined(spans: Iterable) -> list:
