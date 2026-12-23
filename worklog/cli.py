@@ -153,7 +153,7 @@ def execute(args):
         except ModuleNotFoundError as exc:
             if exc.name != 'mcp':
                 raise
-            raise ValueError("MCP support requires the MCP Python SDK, such as the python3-mcp package on Fedora") from None
+            raise ValueError('this needs the MCP Python SDK; see docs/mcp.md') from None
         serve(read_only=args.read_only)
         return 0
     if args.command == 'gui':

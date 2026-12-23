@@ -1,9 +1,9 @@
 # Worklog MCP
 
-`worklog mcp` needs the MCP Python SDK, which is `python3-mcp` on Fedora:
+`worklog mcp` needs the [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk). Install it from your distribution (such as `python3-mcp` on Fedora), or along with Worklog:
 
 ```sh
-sudo dnf install python3-mcp
+pip install '.[mcp]'
 ```
 
 Then add the server to Claude Code or Pi:
