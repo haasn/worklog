@@ -137,6 +137,10 @@ class Found(NamedTuple):
     weak: set[int]
 
 
+def _key(patterns: dict[str, list[str]]) -> tuple:
+    return tuple((name, *regexes) for name, regexes in patterns.items())
+
+
 class Lookup:
     """Entries by their distinct attributes, so that each pattern only searches a value once."""
 
@@ -148,6 +152,9 @@ class Lookup:
                 self._values[source, field][value].append(number)
 
     def search(self, patterns: dict[str, list[str]]) -> Found:
+        """Find the entries matching any pattern. The result may be shared, so do not modify it."""
+        if (known := self._found.get(_key(patterns))) is not None:
+            return known
         result = Found(set(), set())
         for pattern in compile_patterns(patterns):
             for (source, field), values in self._values.items():
@@ -161,14 +168,10 @@ class Lookup:
         return result
 
     def find(self, records: Iterable[dict]) -> dict[str, Found]:
-        """Search for the patterns of all records, which are kept for the next call."""
-        previous, self._found = self._found, {}
-        result = {}
-        for record in records:
-            key = tuple((name, *regexes) for name, regexes in record['patterns'].items())
-            if key not in self._found:
-                self._found[key] = previous.get(key) or self.search(record['patterns'])
-            result[record['id']] = self._found[key]
+        """Search for the patterns of all records, and only remember these."""
+        records = list(records)
+        result = {record['id']: self.search(record['patterns']) for record in records}
+        self._found = {_key(record['patterns']): result[record['id']] for record in records}
         return result
 
 

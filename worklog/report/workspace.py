@@ -250,29 +250,33 @@ class Workspace:
         scope = set(draft['projects'])
         with self._lock:
             ledger = self._ledger()
-            others = Patterns(row for row in ledger.records['projects'] if row['id'] != body.get('id'))
-            count = 0
-            last = None
+            entries, owners, lookup = ledger.entries, ledger.owners, self._revealed[2]
+            own = lookup.search(draft['patterns'])
+            rows = [row for row in ledger.records['projects'] if row['id'] != body.get('id')]
+            others = Patterns(rows)
+            matched = sorted(number for number in own.strong | own.weak if not scope or scope & owners[number].projects)
+            found = {row['id']: lookup.search(row['patterns']) for row in rows}
+            certain = set().union(*(strong for strong, _ in found.values()))
             shared: Counter[str] = Counter()
             reasons: dict[str, _Rules] = defaultdict(_Rules)
             claimed: Counter[str] = Counter()
             overridden = {tuple(row['ref']) for row in ledger.records['entries']}
-            for entry, owner in zip(ledger.entries, ledger.owners):
-                source, attributes = entry.event['source'], entry.attributes + entry.hidden
-                own = matcher(source, attributes)
-                if own.best and (not scope or scope & owner.projects):
-                    count += 1
-                    last = entry.start
-                    other = others(source, attributes)
-                    # Matching only free text gives way to any other match.
-                    if also := other.strong if own.strong else () if other.strong else other.weak:
-                        shared.update(also)
-                        mine, theirs = (rules.reasons(source, attributes) for rules in (matcher, others))
-                        for project in also:
-                            reasons[project].add(None, mine['draft'])
-                            reasons[project].add(project, theirs[project])
-                    if (own.strong or not other.strong) and entry.ref not in overridden:
-                        claimed.update(owner.projects - {EXCLUDED})
+            for number in matched:
+                entry = entries[number]
+                # Matching only free text gives way to any other match.
+                strong = number in own.strong
+                if not strong and number in certain:
+                    continue
+                if also := [project for project, other in found.items() if number in (other.strong if strong else other.weak)]:
+                    shared.update(also)
+                    source, attributes = entry.event['source'], entry.attributes + entry.hidden
+                    mine, theirs = (rules.reasons(source, attributes) for rules in (matcher, others))
+                    for project in also:
+                        reasons[project].add(None, mine['draft'])
+                        reasons[project].add(project, theirs[project])
+                if entry.ref not in overridden:
+                    claimed.update(owners[number].projects - {EXCLUDED})
+            count, last = len(matched), entries[matched[-1]].start if matched else None
             return {'count': count, 'last': stamp(last) if last is not None else None,
                     'shared': [{'project_id': project, 'count': number, 'rules': reasons[project].describe()}
                                for project, number in shared.most_common()],
