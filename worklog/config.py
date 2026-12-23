@@ -73,15 +73,23 @@ def _check_regexes(name: str, value: object) -> None:
             raise ValueError(f'{name}: {exc}') from None
 
 
-def check_source(name: str, options: dict) -> None:
+def split_options(name: str, options: dict) -> tuple[bool, int | None, dict]:
+    """Return whether a source is automatic, the seconds between polls, and the settings of its importer."""
     settings = dict(options)
-    if not isinstance(settings.pop('enabled', True), bool):
+    enabled = settings.pop('enabled', True)
+    if not isinstance(enabled, bool):
         raise ValueError(f'{name}.enabled must be boolean')
-    if 'interval' in settings:
-        seconds(f'{name}.interval', settings.pop('interval'))
+    interval = seconds(f'{name}.interval', settings.pop('interval')) if 'interval' in settings else None
     if name == 'activitywatch':
         for key in SHOWN_TITLES:
-            _check_regexes(f'{name}.{key}', settings.pop(key, []))
+            settings.pop(key, None)
+    return enabled, interval, settings
+
+
+def check_source(name: str, options: dict) -> None:
+    _, _, settings = split_options(name, options)
+    for key in SHOWN_TITLES:
+        _check_regexes(f'{name}.{key}', options.get(key, []))
     try:
         SOURCES[name](**settings)
     except TypeError:
@@ -343,18 +351,11 @@ class Config:
 
     @classmethod
     def load(cls):
-        profiles = load_profiles()
-        disabled = set()
-        intervals = {}
-        for name, options in profiles.items():
-            active = options.pop('enabled', True)
-            if not isinstance(active, bool):
-                raise ValueError(f'{name}.enabled must be boolean')
-            if not active:
-                disabled.add(name)
-            if 'interval' in options:
-                intervals[name] = seconds(f'{name}.interval', options.pop('interval'))
-            if name == 'activitywatch':
-                for key in SHOWN_TITLES:
-                    options.pop(key, None)
-        return cls(data_path(), socket.gethostname(), profiles, disabled, intervals)
+        config = cls(data_path(), socket.gethostname(), {})
+        for name, options in load_profiles().items():
+            enabled, interval, config.options[name] = split_options(name, options)
+            if not enabled:
+                config.disabled.add(name)
+            if interval is not None:
+                config.intervals[name] = interval
+        return config

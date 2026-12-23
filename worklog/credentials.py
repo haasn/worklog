@@ -8,7 +8,7 @@ import warnings
 from getpass import GetPassWarning, getpass
 from pathlib import Path
 
-from .config import FORGES, config_path, sources
+from .config import FORGES, config_path, sources, split_options
 from .files import replace_file
 from .importers.forge import token_text
 from .private import read_private
@@ -65,9 +65,7 @@ def _config_text(path: Path) -> str:
 def configure_token(name: str, token_file: str | None) -> str:
     config = config_path()
     original = _config_text(config)
-    options = dict(sources(tomllib.loads(original)).get(name, {}))
-    options.pop('enabled', None)
-    options.pop('interval', None)
+    _, _, options = split_options(name, sources(tomllib.loads(original)).get(name, {}))
     forge = FORGES[name](**options)
     if not forge.api_url.startswith('https://'):
         raise ValueError('authentication requires an HTTPS instance')
