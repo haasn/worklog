@@ -140,8 +140,11 @@ class WorkspaceTest(unittest.TestCase):
         self.configure('agent', {'name': 'Pi', 'source': 'pi'})
         pair = ('agent', 'work')
         self.assertEqual(self.workspace.report(DATE)['sessions'][0]['ambiguous'], [pair])
+        # Even if the report covers another period.
+        self.assertEqual(self.workspace.report({'date': '2025'})['ambiguous'], {'agent': ['work'], 'work': ['agent']})
         preferred = self.change('prefer', {'project_id': 'agent', 'over': ['work']})
         self.assertEqual(preferred['report']['summary']['rows'][0]['group']['project'], 'Pi')
+        self.assertEqual(preferred['report']['ambiguous'], {})
         ref = ['pi', '2026-03-02T10:work:0']
         for _ in range(2):  # The second round reuses the deleted record.
             changed = self.change('entries', {'refs': [ref], 'project_id': 'work'})
