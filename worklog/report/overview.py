@@ -154,17 +154,22 @@ def _seconds(value: float) -> float:
 
 
 def _tags(events: Iterable[Event]) -> list[dict[str, str]]:
-    """List the branches, issues and pull requests of a session, each as the filters which find it."""
-    tags: dict[tuple, None] = {}
+    """List the branches, issues and pull requests of a session, each as the filters which find it.
+
+    Issues and pull requests also have their `title`, if known.
+    """
+    tags: dict[tuple, dict[str, str]] = {}
     for event in events:
         data = event.get('data', {})
         if 'branch' in event:
-            tags['branch', event['branch']] = None
+            tags.setdefault(('branch', event['branch']), {})
         if 'item_number' in data:
-            tags['item', data.get('repository'), data.get('item_kind'), data['item_number']] = None
+            tag = tags.setdefault(('item', data.get('repository'), data.get('item_kind'), data['item_number']), {})
+            if 'item_title' in data:
+                tag['title'] = data['item_title']
     fields = {'branch': ('branch',), 'item': ('repository', 'data.item_kind', 'data.item_number')}
-    return [{field: str(value) for field, value in zip(fields[kind], values) if value is not None}
-            for kind, *values in tags]
+    return [{field: str(value) for field, value in zip(fields[kind], values) if value is not None} | tag
+            for (kind, *values), tag in tags.items()]
 
 
 def _light(ledger: Ledger, session: Session, increment: int) -> dict:

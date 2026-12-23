@@ -197,12 +197,11 @@ function projectName(session, part) {
 const ownerButtons = session => session.ambiguous.map(ids => el('button', {type: 'button', class: 'label warning', 'data-focus': `owner-${session.start}-${ids}`, 'aria-haspopup': 'listbox',
   onclick: event => pickOwner(event.currentTarget, session, ids)}, `${names(ids)}?`));
 
-function tagLink(tag) {
+function tagLink({title, ...tag}) {
   const number = tag['data.item_number'];
-  const kind = tag['data.item_kind'] === 'issue' ? 'Issue' : 'Pull request';
   const node = link(tag, 'report', number ? `${tag.repository?.split('/').at(-1) ?? ''}#${number}` : tag.branch);
   node.className = 'tag';
-  node.title = number ? `${kind} ${number}${tag.repository ? ` in ${tag.repository}` : ''}` : `Branch ${tag.branch}`;
+  node.title = number ? [tag.repository, `#${number}`, title].filter(Boolean).join(' · ') : `Branch ${tag.branch}`;
   return node;
 }
 
