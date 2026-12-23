@@ -1,4 +1,4 @@
-import {api} from './api.js';
+import {api, post} from './api.js';
 import {el} from './dom.js';
 
 /** The report on screen. The query lives in the URL, so that it survives a reload. */
@@ -105,9 +105,7 @@ export function edit(message, ...steps) {
     const search = location.search;
     try {
       for (const [action, body] of steps) {
-        results.push(await api(`/api/edit/${action}?${reportQuery()}`, {
-          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
-        }));
+        results.push(await post(`/api/edit/${action}?${reportQuery()}`, body));
       }
     } catch (error) {
       failure = error;
