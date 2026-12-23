@@ -206,7 +206,7 @@ function reviewPage() {
       const {ids} = rows[0];
       return group(key, ids.map(id => project(id)?.name ?? id).join(' or '), rows.map(({item}) => item), prefer(key, ids));
     })),
-    unassigned.length > 0 && section('No task yet', 'Label sessions individually or together by project.', owners.map(([id, rows]) => {
+    unassigned.length > 0 && section('No task yet', 'Which task was this work for? Choose None if it was not work on the project at all.', owners.map(([id, rows]) => {
       const sessions = rows.map(({item}) => item);
       return group(`task-${id}`, el('span', {class: 'project-name'}, dot(project(id)?.color), project(id)?.name ?? 'Several projects'), sessions,
         el('button', {type: 'button', class: 'add', 'data-focus': `label-${id}`, 'aria-haspopup': 'listbox', onclick: event => {
