@@ -24,6 +24,7 @@ The detected project (`project`) is the one recorded with the observation. Other
 
 - A session ends after a gap longer than the inactivity grace, or once activity moves to another task, or outside all projects, for 15 minutes. Work without a task also ends once it moves to another project for that long. Shorter switches stay in the session, and so does unmatched activity of less than 30 minutes between matches of the same task or project.
 - Opening a session within a project shows its agent prompts, and comments and descriptions from forges, in full. Outside your projects, prompts are never shown, neither in the dashboard nor over MCP, and forge text is only listed shortened among the other entries. Patterns still match hidden prompts.
+- `lead_in` starts a detected session up to that much before its first activity, as most sources only record when something was finished. It never overlaps another session or recorded idle time.
 - Overlapping activity counts once, across sources and machines. Recorded desktop idle time ends measured activity on that machine; forge events and other single points are unaffected.
 - An edited session replaces detection in the time it covers. It keeps growing with matching activity, except at an edge you moved. It is never split automatically. **Back to automatic** drops the edit.
 - Work without a task belongs to the previous task of its project in the session, or else to the next one. Only entries which match several tasks conflict until you choose one.
@@ -35,7 +36,7 @@ The detected project (`project`) is the one recorded with the observation. Other
 - A session is divided into blocks from its start. A part gets every block in which any of its entries match, so parallel work counts for each part. Blocks without a match are divided in proportion. For example, if 2 blocks match A, 5 match B, 3 match both and others neither, A gets 50% of the session and B 80%.
 - Work in the background only counts where something was recorded.
 - Entries matching several projects or tasks only count as such in blocks without a clear match.
-- Each part is rounded to the nearest increment, halves rounding up. If all parts of a session round to zero, the longest gets the rounded time of the whole session. `0m` disables rounding. The defaults are `5m` blocks (`block`), `15m` rounding, a `10m` grace and the system timezone.
+- Each part is rounded to the nearest increment, halves rounding up. If all parts of a session round to zero, the longest gets the rounded time of the whole session. `0m` disables rounding. The defaults are `5m` blocks (`block`), `15m` rounding, a `10m` grace, no `lead_in` and the system timezone.
 - Rounded time is divided by elapsed time between local dates. Parts of a session therefore need not be multiples of the increment.
 - Totals include sessions without a task or with conflicting ones. They leave out excluded sessions and activity, and unclaimed sessions unless filtered for.
 - The project and task filters select matching parts. Any other filter selects whole sessions with a matching entry. Its value is exact, except that a directory includes everything below it and `*` matches anything. Different filters must match the same entry.
