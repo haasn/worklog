@@ -58,7 +58,9 @@ a:hover { text-decoration: underline; }
 .problem, .danger { color: var(--danger); }
 .accent { color: var(--mint); }
 .spacer { flex: 1; }
-.row { display: flex; align-items: center; gap: .65rem; min-width: 0; }
+.row, .section-heading { display: flex; align-items: center; gap: .65rem; min-width: 0; }
+.section-heading { flex-wrap: wrap; }
+.section-heading .actions { margin-inline-start: auto; justify-content: flex-end; }
 
 button, input, select, textarea { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 11px; min-width: 0; min-height: 34px; }
 button { cursor: pointer; background: transparent; font-size: .93rem; font-weight: 550; }
@@ -246,6 +248,12 @@ td, th { padding: .4rem .75rem; }
 
 dialog { width: min(38rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 20px 24px; border: 1px solid var(--border-strong); border-radius: 15px; background: var(--raised); color: inherit; box-shadow: var(--shadow); }
 dialog::backdrop { background: rgb(5 10 18 / 67%); }
+dialog.sheet { padding: 0; border-radius: 18px; background: var(--panel); }
+.dialog-header, .dialog-footer { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; padding: 15px 24px; background: var(--raised); }
+.dialog-header { border-bottom: 1px solid var(--line); }
+.dialog-header > .section-heading { flex: 1; }
+.dialog-body { padding: 17px 24px; }
+.dialog-footer { position: sticky; bottom: 0; z-index: 1; border-top: 1px solid var(--line); }
 .editor { display: grid; gap: 1rem; margin-top: .75rem; }
 .editor section { display: grid; gap: .4rem; }
 .editor h3 { width: 100%; }
@@ -269,6 +277,14 @@ dialog::backdrop { background: rgb(5 10 18 / 67%); }
 .shared label, .check { display: inline-flex; align-items: center; gap: .4rem; }
 
 .popover { position: fixed; inset: auto; margin: 0; padding: .6rem; border: 1px solid var(--border-strong); border-radius: 11px; background: var(--raised); color: inherit; box-shadow: var(--shadow); overflow: auto; max-width: calc(100vw - 16px); }
+.dropdown { display: inline-flex; align-items: center; gap: .55rem; background: #253344; text-align: left; }
+.dropdown:hover:not(:disabled), .dropdown[aria-expanded=true] { border-color: var(--border-strong); background: #2c3a4b; }
+.dropdown::after { content: ''; flex: none; width: 6px; height: 6px; margin-inline-start: auto; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.dropdown-menu { min-width: min(155px, calc(100vw - 16px)); padding: 5px; background: #202c3b; }
+.dropdown-menu button { display: flex; align-items: center; gap: .55rem; width: 100%; padding: 6px 9px; border-color: transparent; text-align: left; }
+.dropdown span:not(.dot), .dropdown-menu span:not(.dot) { min-width: 0; overflow-wrap: anywhere; }
+.dropdown-menu [aria-checked=true] { color: var(--mint); background: #263f41; }
+.dropdown-menu [aria-checked=true]::after { content: '✓' / ''; margin-inline-start: auto; }
 .picker:popover-open { display: flex; flex-direction: column; width: 21rem; padding: .4rem; overflow: hidden; }
 .picker input { flex: none; }
 .picker-list { max-height: 20rem; margin-top: .3rem; overflow: auto; }
@@ -322,4 +338,7 @@ dialog::backdrop { background: rgb(5 10 18 / 67%); }
   .calendar-shortcuts { grid-template-columns: 1fr 1fr; }
   .checklist li { grid-template-columns: minmax(0, 1fr) 8rem; }
   .checklist small { display: none; }
+}
+@media (max-width: 560px) {
+  .dialog-header, .dialog-body, .dialog-footer { padding-inline: 14px; }
 }
