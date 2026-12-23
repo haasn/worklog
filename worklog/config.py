@@ -44,10 +44,11 @@ def data_path() -> Path:
     return xdg('XDG_DATA_HOME', '.local/share') / 'worklog'
 
 
-def _interval_seconds(name: str, value: object) -> int:
+def seconds(name: str, value: object) -> int:
+    """Read a duration such as `15m` from the setting called `name`."""
     match = re.fullmatch(r'([0-9]+)([smhd])', value) if isinstance(value, str) else None
     if match is None or not (amount := int(match[1])):
-        raise ValueError(f'{name}.interval must be a positive whole number followed by s, m, h, or d')
+        raise ValueError(f'{name} must be a positive whole number followed by s, m, h, or d')
     return amount * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[match[2]]
 
 
@@ -77,7 +78,7 @@ def check_source(name: str, options: dict) -> None:
     if not isinstance(settings.pop('enabled', True), bool):
         raise ValueError(f'{name}.enabled must be boolean')
     if 'interval' in settings:
-        _interval_seconds(name, settings.pop('interval'))
+        seconds(f'{name}.interval', settings.pop('interval'))
     if name == 'activitywatch':
         for key in SHOWN_TITLES:
             _check_regexes(f'{name}.{key}', settings.pop(key, []))
@@ -352,7 +353,7 @@ class Config:
             if not active:
                 disabled.add(name)
             if 'interval' in options:
-                intervals[name] = _interval_seconds(name, options.pop('interval'))
+                intervals[name] = seconds(f'{name}.interval', options.pop('interval'))
             if name == 'activitywatch':
                 for key in SHOWN_TITLES:
                     options.pop(key, None)

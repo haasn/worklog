@@ -4,7 +4,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from datetime import datetime, timedelta
+from datetime import datetime
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from stat import S_ISREG
@@ -12,7 +12,7 @@ from threading import Lock
 from uuid import NAMESPACE_URL, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
-from ..config import data_path, sources
+from ..config import data_path, seconds, sources
 from ..journal import Index, load
 from ..model import Event
 from . import matching, overview, sessions, settings, store
@@ -112,8 +112,8 @@ class Workspace:
                 config, records['projects'] + records['tasks'] + records['exclude']))
             self._owners = key, entries, matching.classify(entries, records)
         _, entries, owners = self._owners
-        grace = settings.duration(policy['inactivity_grace']) // timedelta(microseconds=1)
-        block = settings.duration(policy['block']) // timedelta(microseconds=1)
+        grace = seconds('report.inactivity_grace', policy['inactivity_grace']) * SECOND
+        block = seconds('report.block', policy['block']) * SECOND
         key = key, grace, block, records['sessions']
         if self._sessions[0] != key:
             self._sessions = key, sessions.build(entries, owners, records, grace, block)

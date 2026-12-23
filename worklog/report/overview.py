@@ -8,6 +8,7 @@ from itertools import pairwise
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
+from ..config import seconds
 from ..model import Event
 from .matching import SECOND, Entry, Matcher, Owners
 from .patterns import EXCLUDED
@@ -145,7 +146,7 @@ def rounded(session: Session, increment: int) -> list[tuple[Part, int]]:
 
 def _increment(policy: dict) -> int:
     value = policy['rounding']
-    return int(value[:-1]) * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[value[-1]] * SECOND
+    return seconds('report.rounding', value) * SECOND if value != '0m' else 0
 
 
 def _raw_label(ledger: Ledger, session: Session, name: str) -> str | None:

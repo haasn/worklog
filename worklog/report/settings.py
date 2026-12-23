@@ -1,24 +1,12 @@
 """Reporting policy in config.toml, separate from synced reporting records."""
 
-import re
 import tomllib
-from datetime import timedelta
 from pathlib import Path
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
-from ..config import FORGES, SOURCES, Table, _read_config, check_source, config_path, edit_tables, sources
+from ..config import FORGES, SOURCES, Table, _read_config, check_source, config_path, edit_tables, seconds, sources
 from ..credentials import tokens_for
 from .patterns import parse_exclude, parse_projects
-
-
-def duration(value: str) -> timedelta:
-    match = re.fullmatch(r'([0-9]+)([smhd])', value)
-    if not match:
-        raise ValueError(f'invalid report duration: {value!r}')
-    try:
-        return timedelta(seconds=int(match[1]) * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}[match[2]])
-    except OverflowError:
-        raise ValueError(f'report duration is too large: {value!r}') from None
 
 
 def _timezone(value: object) -> str:
@@ -52,14 +40,10 @@ def validate_policy(policy: dict) -> dict:
     result = {'inactivity_grace': '10m', 'rounding': '15m', 'block': '5m', **policy}
     result['timezone'] = _timezone(result['timezone']) if 'timezone' in result else _local_timezone()
     for key in ('inactivity_grace', 'rounding', 'block'):
-        value = result[key]
-        if key == 'rounding' and value == '0m':
-            continue
-        if not isinstance(value, str) or re.fullmatch(r'[1-9][0-9]*[smhd]', value) is None:
-            raise ValueError(f'report.{key} must be a positive whole number followed by s, m, h, or d'
-                             + (' or 0m' if key == 'rounding' else ''))
+        if (key, result[key]) != ('rounding', '0m'):
+            seconds(f'report.{key}', result[key])
     # Shorter blocks would only make reports slow.
-    if duration(result['block']) < timedelta(minutes=1):
+    if seconds('report.block', result['block']) < 60:
         raise ValueError('report.block must be at least 1m')
     return result
 
@@ -90,9 +74,7 @@ def describe(config: dict) -> dict:
 def check_table(config: dict, table: Table) -> None:
     """Validate one table of an edited config."""
     if table == ('report',):
-        policy = validate_policy(config.get('report', {}))
-        duration(policy['inactivity_grace'])
-        duration(policy['rounding'])
+        validate_policy(config.get('report', {}))
     elif len(table) == 2 and table[0] == 'source':
         if table[1] in (profiles := sources(config)):
             check_source(table[1], profiles[table[1]])
