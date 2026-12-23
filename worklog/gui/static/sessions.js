@@ -462,20 +462,20 @@ function openInReport(session) {
   return node;
 }
 
-function selectionActions(selected, review, focusPrefix) {
+function selectionActions(selected, review, focusPrefix, add) {
   const sessions = selected.map(({session}) => session);
   const [session] = sessions;
   const total = sessions.reduce((sum, item) => sum + item.actual_seconds, 0);
   const one = sessions.length === 1;
   const merge = !one && canMerge(sessions);
   const batch = !one && sessions.every(item => hasDuration(item) && !isRuledOut(item) && item.status !== 'excluded');
-  return sessions.length ? [el('b', null, `${sessions.length.toLocaleString()} selected `, el('small', null, `· ${hours(total)}`)),
-    el('span', {class: 'spacer'}),
+  return [...(sessions.length ? [el('b', null, `${sessions.length.toLocaleString()} selected `, el('small', null, `· ${hours(total)}`)),
+    el('span', {class: 'spacer'}), add,
     one ? action('Split', anchor => splitSession(anchor, session), {class: 'accent', disabled: !hasDuration(session)}) :
       action('Merge', anchor => mergeSessions(anchor, sessions), {class: 'accent', disabled: !merge, title: merge ? null : 'Select consecutive sessions to merge'}),
     one ? excludeAction(session, focusPrefix) : action('Exclude', anchor => excludeSessions(anchor, sessions),
       {class: 'quiet', disabled: !batch, title: batch ? null : 'Select sessions with duration that are not already excluded'}),
-    review && one && openInReport(session)].filter(Boolean) : [];
+    review && one && openInReport(session)] : [add && el('span', {class: 'spacer'}), add])].filter(Boolean);
 }
 
 function observeEvidence(root = null) {
@@ -501,7 +501,7 @@ function observeEvidence(root = null) {
   };
 }
 
-function sessionSelection(slotById, slots, selection, selectedIds, owner, {review = false, focusPrefix = '', timeline, observer, onSelect} = {}) {
+function sessionSelection(slotById, slots, selection, selectedIds, owner, {review = false, focusPrefix = '', timeline, observer, add, onSelect} = {}) {
   const scroll = el('div', {class: 'session-list-scroll', tabindex: 0, 'aria-label': 'Session list'});
   const bar = el('div', {class: 'row session-actions'});
   const evidence = el('div', {class: 'session-evidence-scroll', tabindex: 0, 'aria-label': 'Selected session evidence'});
@@ -547,8 +547,8 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {revie
   }
   const chronological = ids => [...ids].map(id => slotById.get(id)).sort((a, b) => a.index - b.index);
   function actions(selected) {
-    bar.replaceChildren(...selectionActions(selected, review, evidenceFocus));
-    bar.hidden = !selected.length;
+    bar.replaceChildren(...selectionActions(selected, review, evidenceFocus, add));
+    bar.hidden = !bar.hasChildNodes();
   }
   function select(ids, resetScroll = true) {
     const selected = chronological(ids);
@@ -724,7 +724,7 @@ export function sessionRows(sessions, owner, key) {
 export function sessionDays() {
   const previous = browser.view;
   if (browser.query !== location.search) Object.assign(browser, {
-    query: location.search, shownDays: DAYS, selections: new Map(), activeDate: null,
+    query: location.search, shownDays: DAYS, selections: new Map(),
   });
   const sameQuery = previous?.query === browser.query;
   const scrollPositions = sameQuery && new Map([...previous.cards].map(([date, {scroll, evidence}]) => [date, [scroll.scrollTop, evidence.scrollTop]]));
@@ -791,7 +791,6 @@ export function sessionDays() {
   const jump = slotById.get(browser.jumpTo);
   browser.jumpTo = null;
   if (jump) {
-    browser.activeDate = jump.date;
     browser.selections.set(jump.date, {selected: [], anchor: jump.session.id});
     retained.set(jump.date, new Set([jump.session.id]));
   }
@@ -803,9 +802,9 @@ export function sessionDays() {
       shortCount > 0 && action(browser.showShort ? 'Hide sessions that round to zero' : `Show ${countSessions(shortCount)} that round to zero`, () => {
         browser.showShort = !browser.showShort;
         update();
-      }, {class: 'quiet session-more', 'data-focus': 'short'}),
-      action('+ Session', anchor => addSession(anchor, shownDates.includes(browser.activeDate) ? browser.activeDate : shownDates[0] ?? localDate(Date.now(), zone), pickTask),
-        {class: 'accent', 'data-focus': 'add-session'})));
+      }, {class: 'quiet session-more', 'data-focus': 'short'})));
+  const addButton = date => action('New', anchor => addSession(anchor, date, pickTask),
+    {class: 'accent', title: 'Add a session', 'aria-haspopup': 'dialog', 'data-focus': `add-${date}`});
   const node = el('section', {class: 'session-days'}, title);
   for (const date of shownDates) {
     const items = groups.get(date) ?? [];
@@ -823,19 +822,15 @@ export function sessionDays() {
       if (slot.relevant) total += slot.rounded * (Math.min(slot.end, end) - Math.max(slot.start, start)) / (slot.end - slot.start);
     }
     const view = sessionSelection(slotById, items, selection, selectedIds, owner?.id, {
-      focusPrefix: `${date}-`, timeline: {slots: segments, start, end, zone}, observer,
-      onSelect: () => {
-        browser.activeDate = date;
-        browser.selections.set(date, selection);
-      },
+      focusPrefix: `${date}-`, timeline: {slots: segments, start, end, zone}, observer, add: addButton(date),
+      onSelect: () => browser.selections.set(date, selection),
     });
     cards.set(date, view);
     node.append(el('section', {class: 'card session-browser session-browser-day', 'data-date': date},
-      el('header', {class: 'session-day-header'}, heading(dayLabel(date), hours(total),
-        action('+ Session', anchor => addSession(anchor, date, pickTask), {class: 'quiet session-day-add', 'data-focus': `add-${date}`}))),
+      el('header', {class: 'session-day-header'}, heading(dayLabel(date), hours(total))),
       view.node));
   }
-  if (!shownDates.length) node.append(el('p', {class: 'card hint session-empty'}, 'No sessions to show.'));
+  if (!shownDates.length) node.append(el('div', {class: 'card row session-empty'}, el('span', {class: 'hint spacer'}, 'No sessions to show.'), addButton(localDate(Date.now(), zone))));
   if (dates.length > browser.shownDays) node.append(action(`Show ${dates.length - browser.shownDays} more days`, () => {
     browser.shownDays += DAYS;
     update();

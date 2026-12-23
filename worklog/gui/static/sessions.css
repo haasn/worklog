@@ -17,7 +17,6 @@
 .session-browser-day { container: session-day / inline-size; }
 .session-browser-day .session-browser-list { container: session-list / inline-size; }
 .session-day-header { padding: .8rem 1.4rem; }
-.session-day-header .session-day-add { padding: .25rem .4rem; min-height: 0; font-size: .8rem; white-space: nowrap; }
 .session-timeline { padding-top: 1rem; }
 .session-browser-day .session-browser-layout { border-top: 1px solid var(--border); }
 .session-browser-day :is(.session-browser-list, .session-evidence-scroll) { max-height: min(38rem, 72dvh); }
