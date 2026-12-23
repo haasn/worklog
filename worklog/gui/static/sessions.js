@@ -167,9 +167,9 @@ function tagLink({title, visited, ...tag}) {
 }
 
 const shownFields = ['data.title_matches', 'data.program', 'data.args', 'data.command', 'data.file', 'data.app', 'repository', 'data.item_number', 'data.item_title',
-  'data.subject', 'data.cwd', 'data.text', 'data.category'];
+  'data.page_title', 'data.subject', 'data.cwd', 'data.text', 'data.category'];
 // Different for each entry, so there is no use in a summary.
-const prose = ['data.args', 'data.text', 'data.subject', 'data.item_title', 'data.url'];
+const prose = ['data.args', 'data.text', 'data.subject', 'data.item_title', 'data.page_title', 'data.url'];
 const shorten = text => text.length > 200 ? `${text.slice(0, 200)}…` : text;
 
 /** Everything recorded during a session, and how often. */
@@ -336,10 +336,10 @@ function groupEntries(entries) {
     }
     const values = field => fields.get(field) ?? [];
     const text = shownFields.flatMap(field => values(field).map(value => field === 'data.item_number' ? `#${value}` : shorten(value))).join(' · ')
-      || values('project').join();
+      || values('data.page')[0] || values('project').join();
     const [url] = values('data.url');
     const [source = entry.type] = values('source');
-    const headline = ['data.subject', 'data.item_title', 'data.title_matches', 'data.command', 'branch', 'repository'].map(field => values(field)[0]).find(Boolean) || text;
+    const headline = ['data.subject', 'data.item_title', 'data.page_title', 'data.title_matches', 'data.command', 'branch', 'repository'].map(field => values(field)[0]).find(Boolean) || text;
     const key = [entry.type, source, text, url, entry.projects, entry.overridden].join('\0');
     const last = groups.at(-1);
     if (last?.key === key) last.entries.push(entry);
