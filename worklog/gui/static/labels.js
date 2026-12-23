@@ -47,6 +47,7 @@ export function editLabel(kind, record = {}) {
   const suggestions = el('div', {class: 'chips'});
   const problem = el('p', {class: 'problem', role: 'alert', hidden: true});
   const submit = el('button', {class: 'primary'}, record.id ? 'Save' : `Create ${noun}`);
+  const archive = record.id && el('button', {type: 'button', onclick: toggleArchived}, record.archived ? 'Unarchive' : 'Archive');
 
   const key = el('input', {class: 'pattern-key', list: 'pattern-keys', placeholder: 'Anything', 'aria-label': 'Attribute, such as branch or git.branch', spellcheck: 'false', autocomplete: 'off'});
   const regex = el('input', {class: 'pattern-regex', placeholder: 'Regular expression', 'aria-label': 'Regular expression', spellcheck: 'false', autocomplete: 'off',
@@ -165,6 +166,33 @@ export function editLabel(kind, record = {}) {
     }
   }
 
+  const content = () => JSON.stringify([name.value.trim(), draft.color, draft.patterns, draft.projects, [...winners], key.value, regex.value]);
+  const saved = content();
+
+  /** Applies at once, but leaves any other changes to be saved or cancelled. */
+  async function toggleArchived() {
+    const archived = !record.archived;
+    const changed = {...record, archived};
+    archive.disabled = submit.disabled = true;
+    problem.hidden = true;
+    keepFilter(noun, record.id);
+    try {
+      const [{report}] = await edit(`${archived ? 'Archived' : 'Unarchived'} ${record.name}`,
+        kind === 'projects' ? saveProjects({id: record.id, draft: changed, record}) : saveTask(changed));
+      if (content() === saved) {
+        dialog.close();
+        return;
+      }
+      record = report[kind].find(row => row.id === record.id);
+      Object.assign(draft, {archived, revision: record.revision});
+      archive.textContent = archived ? 'Unarchive' : 'Archive';
+    } catch (error) {
+      fail(error);
+    } finally {
+      archive.disabled = submit.disabled = false;
+    }
+  }
+
   const form = el('form', {class: 'editor', onsubmit: event => {
     event.preventDefault();
     addTyped();
@@ -184,7 +212,7 @@ export function editLabel(kind, record = {}) {
     el('p', {class: 'hint'}, 'Upper and lower case are the same. Leave the attribute empty to search all of them.'), matches), suggestions, problem,
   el('div', {class: 'editor-actions'},
     record.id && el('button', {type: 'button', class: 'danger', onclick: () => save([`Deleted ${record.name}`, kind === 'projects' ? saveProjects({id: record.id, record}) : ['tasks', {id: record.id, revision: record.revision, deleted: true}]], true)}, 'Delete'),
-    record.id && el('label', {class: 'check'}, el('input', {type: 'checkbox', checked: draft.archived, onchange: event => { draft.archived = event.target.checked; }}), 'Archived'),
+    archive,
     el('span', {class: 'spacer'}),
     el('button', {type: 'button', onclick: () => dialog.close()}, 'Cancel'), submit));
   const title = record.id ? `Edit ${noun}` : `New ${noun}`;
