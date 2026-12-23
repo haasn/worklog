@@ -5,7 +5,8 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from typing import NamedTuple
 
-from ..config import SOURCES, flatten, sources
+from ..config import SOURCES, sources
+from ..tomledit import flatten
 from .projects import SELECTORS
 
 TITLE = 'title'
