@@ -13,14 +13,11 @@
 .session-evidence-scroll { border-left: 1px solid var(--border); }
 .session-review-browser .session-browser-layout { height: min(32rem, 55dvh); }
 .session-list-scroll > ul { padding-block: .45rem; }
-.session-browser-day { container: session-day / inline-size; }
+.session-browser-day { container: session-day / inline-size; display: flex; flex-direction: column; height: calc(100dvh - 2rem); min-height: 32rem; scroll-margin-block: 1rem; }
 .session-browser-day .session-browser-list { container: session-list / inline-size; }
 .session-day-header { padding: .8rem 1.4rem; }
 .session-timeline { padding-top: 1rem; }
-.session-browser-day .session-browser-layout { border-top: 1px solid var(--border); }
-.session-browser-day :is(.session-browser-list, .session-evidence-scroll) { max-height: min(38rem, 72dvh); }
-/* Keep lazy evidence from moving the rest of the report as it loads. */
-.session-browser-day .session-evidence-scroll:has(.session-evidence-slot) { contain: size; min-height: min(22rem, 55dvh); }
+.session-browser-day .session-browser-layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); border-top: 1px solid var(--border); }
 .session-rail { position: relative; height: 18px; border-radius: 4px; background: var(--bg-2); touch-action: none; cursor: crosshair; }
 .session-rail .session-segment { position: absolute; min-height: 0; min-width: 2px; height: 100%; padding: 0; border: 1px solid var(--bg); border-radius: 4px; }
 .session-rail .session-segment.excluded { background: repeating-linear-gradient(45deg, var(--stripe) 0 3px, var(--bg-2) 3px 6px); }
@@ -113,10 +110,8 @@
 .session-reader small { display: block; margin-bottom: .45rem; overflow-wrap: anywhere; }
 
 @container session-day (max-width: 46rem) {
-  .session-browser-layout { grid-template-columns: minmax(0, 1fr); }
+  .session-browser-day .session-browser-layout { grid-template: minmax(0, 2fr) minmax(0, 3fr) / minmax(0, 1fr); }
   .session-evidence-scroll { border-left: 0; border-top: 1px solid var(--border); }
-  .session-browser-day .session-browser-list { max-height: min(26rem, 50dvh); }
-  .session-browser-day .session-evidence-scroll:has(.session-evidence-slot) { min-height: min(15rem, 45dvh); }
 }
 @container session-day (max-width: 34rem) {
   .session-browser-day :is(.session-day-header, .session-browser-list, .session-evidence-header, .session-evidence-body) { padding-inline: .8rem; }

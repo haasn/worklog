@@ -841,6 +841,7 @@ export function sessionDays() {
   if (jump) queueMicrotask(() => {
     const target = cards.get(jump.date)?.rows.get(jump.session.id)?.button;
     target?.focus({preventScroll: true});
+    target?.closest('.session-browser-day').scrollIntoView({block: 'start'});
     target?.scrollIntoView({block: 'nearest'});
   });
   return node;
