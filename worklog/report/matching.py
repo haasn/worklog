@@ -200,7 +200,7 @@ def reveal(items: Iterable[Entry], titles: Titles) -> list[Entry]:
     return result
 
 
-def _prefer(projects: frozenset[str], over: dict[str, set[str]]) -> frozenset[str]:
+def prefer(projects: frozenset[str], over: dict[str, set[str]]) -> frozenset[str]:
     preferred = {project for project in projects
                  if not any(project in over[other] for other in projects if other != project)}
     return frozenset(preferred or projects)  # Contradictory preferences need another decision.
@@ -240,7 +240,7 @@ def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup |
         elif ids['exclude', True] or ids['exclude', False] and not ids['projects', True]:
             return Owners(frozenset((EXCLUDED,)))
         else:
-            owners = _prefer(frozenset(ids['projects', True] or ids['projects', False]), projects)
+            owners = prefer(frozenset(ids['projects', True] or ids['projects', False]), projects)
         tasks = [frozenset(task for task in ids['tasks', strong] if not links[task] or links[task] & owners)
                  for strong in (True, False)]
         return Owners(owners, tasks[0] or tasks[1])
