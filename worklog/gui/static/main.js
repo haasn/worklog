@@ -42,11 +42,11 @@ function filterBar() {
     const text = value === 'none' ? none : row?.name ?? value;
     return chip(key, [row && dot(row.color), text], text);
   };
-  const choose = (anchor, key, none) => openPicker(anchor, {label: groupings[key], placeholder: `${groupings[key]}…`, items: [
+  const choose = (anchor, key, none, ...others) => openPicker(anchor, {label: groupings[key], placeholder: `${groupings[key]}…`, items: [
     ...[...state.report[`${key}s`]].sort((a, b) => a.name.localeCompare(b.name)).map(row => ({label: row.name, color: row.color, checked: row.id === query().get(key), pick: () => navigate({[key]: row.id})})),
-    {label: none, pick: () => navigate({[key]: 'none'})}]});
+    {label: none, pick: () => navigate({[key]: 'none'})}, ...others]});
   return el('div', {class: 'filters'},
-    owner && named('project', owner, 'Outside your projects'), label && named('task', label, 'No task'),
+    owner && (owner === 'excluded' ? chip('project', 'Excluded', 'Excluded') : named('project', owner, 'Outside your projects')), label && named('task', label, 'No task'),
     [...params].filter(([key]) => !reserved.includes(key)).map(([key, value]) =>
       chip(key, [el('span', {class: 'muted'}, fieldName(key)), ` ${value}`], `${fieldName(key)} ${value}`)),
     el('button', {type: 'button', class: 'label empty-label', 'data-focus': 'filter', 'aria-haspopup': 'listbox', onclick: event => {
@@ -56,7 +56,7 @@ function filterBar() {
       pickAttribute(anchor, {
         // A project by its detected name is not what the `project` filter means.
         exclude: ['project', 'branch'], projects, placeholder: 'Filter by…',
-        extra: [{label: 'Project', pick: () => choose(anchor, 'project', 'Outside your projects')},
+        extra: [{label: 'Project', pick: () => choose(anchor, 'project', 'Outside your projects', {label: 'Excluded', pick: () => navigate({project: 'excluded'})})},
           {label: 'Task', pick: () => choose(anchor, 'task', 'No task')},
           {label: 'Branch', pick: () => pickValue(anchor, {field: 'branch', projects, onpick})}],
         onpick,
@@ -79,7 +79,7 @@ function totals() {
     el('div', {class: 'stat', title: 'Work on several projects or tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
     !outside && sums.unclaimed_seconds > 0 && tileLink({project: 'none', task: null}, 'report', tile('Outside your projects', hours(sums.unclaimed_seconds), 'Not in the total')),
     count > 0 && tileLink({}, 'review', tile('To review', count, count === 1 ? 'session' : 'sessions')),
-    sums.excluded_seconds > 0 && el('div', {class: 'stat'}, tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
+    sums.excluded_seconds > 0 && tileLink({project: 'excluded', task: null}, 'report', tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
 }
 
 function breakdown() {
@@ -196,7 +196,8 @@ function navigation(current) {
     const value = current === 'report' && filters().length === 1 && query().get(key);
     return value && state.report ? find(value)?.id ?? value : value;
   };
-  const owner = selected('project', project);
+  const chosen = selected('project', project);
+  const owner = chosen !== 'excluded' && chosen;  // Which has no entry of its own.
   const label = selected('task', task);
   const item = (key, active, changes, target, ...content) => {
     const node = link({...unfiltered(), ...changes}, target, content);

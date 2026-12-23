@@ -42,7 +42,7 @@ The detected project (`project`) is the one recorded with the observation. Other
 
 ## JSON summaries
 
-The dashboard download and `worklog report --json` use the same format. The CLI defaults to the current month grouped by project and task. Use `--date YYYY`, `YYYY-MM`, `YYYY-MM-DD` or `all`, or `--after` (inclusive) and `--before` (exclusive). Group by any of `year`, `month`, `day`, `project`, `task`, `source`, `machine`, `repository` and `branch`. Use `--task` and `--where project=` with a name, an ID or `none`, and `--where FIELD=VALUE` for other attributes.
+The dashboard download and `worklog report --json` use the same format. The CLI defaults to the current month grouped by project and task. Use `--date YYYY`, `YYYY-MM`, `YYYY-MM-DD` or `all`, or `--after` (inclusive) and `--before` (exclusive). Group by any of `year`, `month`, `day`, `project`, `task`, `source`, `machine`, `repository` and `branch`. Use `--task` and `--where project=` with a name, an ID or `none`, `--where project=excluded` for what is excluded, and `--where FIELD=VALUE` for other attributes.
 
 In version 3:
 

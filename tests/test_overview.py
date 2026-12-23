@@ -67,11 +67,12 @@ class OverviewTest(unittest.TestCase):
 
     def test_excluded_activity_is_only_part_of_its_own_total(self):
         rules = [{'id': 'excluded', 'patterns': {'project': ['^x$']}}]
-        totals = self.report({'date': 'all'}, ('01-01T10:00', 60, 'a', 'pi'), ('01-01T11:00', 10, 'x', 'pi'),
-                             ('01-02T10:00', 40, 'x', 'pi'), exclude=rules)['summary']['totals']
-        self.assertEqual({key: value / 60 for key, value in totals.items() if value},
-                         {'actual_seconds': 60, 'rounded_seconds': 60, 'elapsed_seconds': 60,
-                          'unassigned_seconds': 60, 'excluded_seconds': 50})
+        work = {'actual_seconds': 60, 'rounded_seconds': 60, 'elapsed_seconds': 60, 'unassigned_seconds': 60}
+        for params, expected in (({}, work | {'excluded_seconds': 50}), ({'project': 'a'}, work),
+                                 ({'project': 'excluded'}, {'excluded_seconds': 50})):
+            totals = self.report({'date': 'all'} | params, ('01-01T10:00', 60, 'a', 'pi'), ('01-01T11:00', 10, 'x', 'pi'),
+                                 ('01-02T10:00', 40, 'x', 'pi'), exclude=rules)['summary']['totals']
+            self.assertEqual({key: value / 60 for key, value in totals.items() if value}, expected)
 
     def test_unclaimed_sessions_only_count_when_selected(self):
         work = [('01-01T10:00', 40, 'x', 'pi'), ('01-01T12:00', 20, 'a', 'pi'), ('01-01T12:20', 10, 'x', 'pi')]

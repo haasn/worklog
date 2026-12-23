@@ -44,7 +44,8 @@ class Query:
     start: date | None
     end: date | None
     groups: tuple[str, ...]
-    # An empty string selects unclaimed sessions, or those without a task.
+    # An empty string selects unclaimed sessions, or those without a task. The
+    # project can also be EXCLUDED.
     project: str | None
     task: str | None
     filters: tuple[Matcher, ...]
@@ -53,6 +54,8 @@ class Query:
 def _find(records: list[dict], kind: str, value: str) -> str:
     if value == NONE:
         return ''
+    if kind == 'project' and value == EXCLUDED:
+        return value
     found = ([record['id'] for record in records if value == record['id']]
              or [record['id'] for record in records if value == record['name']])
     if len(found) != 1:
@@ -269,8 +272,9 @@ def report(ledger: Ledger, query: Query) -> dict:
             continue
         if query.project == '' and not session.unclaimed:
             continue
+        everything = query.project in (None, '') or query.project == EXCLUDED and session.excluded
         parts = [(part, time) for part, time in rounded(session, increment)
-                 if query.project in (None, '', part.project) and query.task in (None, _task(part) or '')
+                 if (everything or query.project == part.project) and query.task in (None, _task(part) or '')
                  and (part.project != EXCLUDED or query.task is None)]
         if not parts:
             continue

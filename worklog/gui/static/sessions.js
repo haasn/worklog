@@ -25,12 +25,16 @@ const byName = (a, b) => a.name.localeCompare(b.name);
 const current = kind => state.report[kind].filter(row => !row.archived).sort(byName);
 export const isShort = session => !session.rounded_seconds && session.status !== 'excluded';
 
+/** Whether rules exclude all of a session, rather than a choice by hand. */
+const isRuledOut = session => session.parts.every(part => part.project_id === 'excluded');
+
 const projectsOf = session => [...new Set(session.parts.map(part => part.project_id))];
 
 /** The parts of a session which match the project and task filters. */
 function covered(session) {
   const params = query();
-  const covers = (key, find, id) => !params.has(key) || (find(params.get(key))?.id ?? null) === id;
+  if (params.get('project') === 'excluded' && session.status === 'excluded') return session.parts;
+  const covers = (key, find, id) => !params.has(key) || (params.get(key) === 'excluded' ? 'excluded' : find(params.get(key))?.id ?? null) === id;
   return session.parts.filter(part => covers('project', project, part.project_id) && covers('task', task, part.task_id));
 }
 
@@ -493,8 +497,8 @@ export const sessionRows = (sessions, owner) => el('ul', {class: 'sessions'}, se
 export function sessionDays() {
   if (shownFor !== location.search) [shownFor, shownDays] = [location.search, DAYS];
   const {sessions} = state.report;
-  const unclaimed = query().get('project') === 'none';
-  const relevant = sessions.filter(item => unclaimed || item.status !== 'unclaimed');
+  const outside = ['none', 'excluded'].includes(query().get('project'));
+  const relevant = sessions.filter(item => outside || (item.status !== 'unclaimed' && !isRuledOut(item)));
   const short = relevant.filter(isShort);
   const listed = sessions.filter(item => expanded.has(item.id) || (relevant.includes(item) && (showShort || !isShort(item))));
   const owner = project(query().get('project'))?.id;
