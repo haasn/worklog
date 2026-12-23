@@ -416,19 +416,8 @@ def _parts(session: Session, links: dict[str, set[str]], block: int) -> list[Par
     return sorted(parts, key=lambda part: (-part.elapsed, part.project or '', sorted(part.tasks)))
 
 
-def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[dict]],
-          grace: int, block: int = MIN_SWITCH // 3) -> list[Session]:
-    """Return disjoint sessions in order.
-
-    A session ends when there is no activity for longer than the grace period,
-    or when activity moves to another task for at least MIN_SWITCH, or to
-    another project without a task. Several tasks which overlap or alternate
-    for that long stay in one session.
-
-    An edited session keeps growing with matching activity, unless that edge
-    was moved or the session was added by hand.
-    """
-    links = {task['id']: set(task['projects']) for task in records['tasks']}
+def _sessions(entries: list[Entry], owners: list[Owners], records: dict[str, list[dict]],
+              links: dict[str, set[str]], grace: int, block: int) -> list[Session]:
     covers = _covers(record for record in records['sessions']
                      if record.get('task_id') is None or record['task_id'] in links)
     windows = [window for window, _ in covers]
@@ -484,3 +473,19 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
             first = min(session.items)
             session.id = sha256('\0'.join((*entries[first.index].ref, str(session.start))).encode()).hexdigest()[:32]
     return result
+
+
+def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[dict]],
+          grace: int, block: int = MIN_SWITCH // 3) -> list[Session]:
+    """Return disjoint sessions in order.
+
+    A session ends when there is no activity for longer than the grace period,
+    or when activity moves to another task for at least MIN_SWITCH, or to
+    another project without a task. Several tasks which overlap or alternate
+    for that long stay in one session.
+
+    An edited session keeps growing with matching activity, unless that edge
+    was moved or the session was added by hand.
+    """
+    links = {task['id']: set(task['projects']) for task in records['tasks']}
+    return _sessions(entries, owners, records, links, grace, block)
