@@ -84,6 +84,8 @@ class GitHub(PublicForge):
         if event_type in ('PullRequestEvent', 'PullRequestReviewEvent', 'PullRequestReviewCommentEvent'):
             pull = payload.get('pull_request') or {}
             number = pull.get('number') or payload.get('number')
+            if not number:
+                return reference(repository) | {'url': written.get('html_url'), 'text': written.get('body')}
             # The feed only has an excerpt.
             pull = pull | self.lookup(url, f'repos/{repository}/pulls/{number}', auth)
             data = reference(repository, 'pull_request', number, pull.get('title'))
