@@ -134,6 +134,21 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(remainder['joins'], joins[1:])
         self.assertEqual(split(remainder, joins[1]['left'])['report']['sessions'], original)
 
+    def test_splitting_at_a_join_keeps_previously_trimmed_coverage(self):
+        self.add('2026-03-02T12', 'work')
+        self.add('2026-03-02T14', 'work')
+        _, session, _ = self.workspace.report(DATE)['sessions']
+        moved = self.change('session', {'op': 'move', 'id': session['id'], 'start': '2026-03-02T12:20Z',
+                                        'end': '2026-03-02T12:35Z'})
+        ids = [row['id'] for row in moved['report']['sessions']]
+        merged, = self.change('session', {'op': 'merge', 'ids': ids})['report']['sessions']
+        for number, bounds in enumerate(([('10:00', '10:55'), ('12:20', '14:55')],
+                                         [('10:00', '12:35'), ('14:00', '14:55')])):
+            with self.subTest(join=number):
+                split = self.change('session', {'op': 'split', 'id': merged['id'], 'at': merged['joins'][number]['left']})
+                self.assertEqual(self.undo(split)['report']['sessions'], [merged])
+                self.assertEqual([row[:2] for row in self.sessions(split['report'])], bounds)
+
     def test_range_edits_keep_only_surviving_merge_joins(self):
         self.add('2026-03-02T12', 'work')
         self.add('2026-03-02T14', 'work')

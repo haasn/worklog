@@ -308,7 +308,13 @@ def _portion(record: dict, sources: list[dict], cut: str) -> dict:
     if len(sources) == 1:
         return sources[0]
     result = _new(dict(record, start=sources[0]['start'], end=sources[-1]['end'], merged_from=sources))
-    result.pop(f'cover_{cut}', None)
+    edge = sources[0] if cut == 'start' else sources[-1]
+    cover = f'cover_{cut}'
+    result.pop(cover, None)
+    boundary = edge.get(cover, edge[cut])
+    # Keep previously trimmed activity covered, without allowing growth across this join.
+    if (cut == 'start' and boundary < edge[cut]) or (cut == 'end' and boundary > edge[cut]):
+        result[cover] = boundary
     return result
 
 
