@@ -189,6 +189,22 @@ def _tags(events: Iterable[Event]) -> list[dict[str, str]]:
             for (kind, *values), tag in tags.items()]
 
 
+def _joins(record: dict) -> Iterable[tuple[str, str]]:
+    previous = None
+    for source in record.get('merged_from', []):
+        if previous is not None:
+            yield previous['end'], source['start']
+        yield from _joins(source)
+        previous = source
+
+
+def _session_joins(session: Session) -> list[dict[str, str]]:
+    if not session.record or 'merged_from' not in session.record:
+        return []
+    start, end = stamp(session.start), stamp(session.end)
+    return [{'left': left, 'right': right} for left, right in _joins(session.record) if start <= left <= right <= end]
+
+
 def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
     owners = {item.index: item.owners for item in session.items}
     entries = [ledger.entries[index] for index in owners]
@@ -196,7 +212,7 @@ def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
     unmatched = Counter(attribute for index, owner in owners.items() if not owner.projects
                         for attribute in ledger.entries[index].attributes if attribute[0] in _HINTS)
     return {
-        'id': session.id, 'start': stamp(session.start), 'end': stamp(session.end),
+        'id': session.id, 'start': stamp(session.start), 'end': stamp(session.end), 'joins': _session_joins(session),
         'actual_seconds': _seconds(session.end - session.start),
         'rounded_seconds': _seconds(sum(time for _, time in parts)),
         'measured_seconds': _seconds(session.measured),
@@ -376,7 +392,7 @@ def detail(ledger: Ledger, session: Session) -> dict:
                      'attributes': [list(pair) for pair in entry.attributes]})
     spans = [{'start': stamp(span.start), 'end': stamp(span.end), 'projects': sorted(span.projects),
               'tasks': sorted(span.key or ())} for span in _joined(session.spans)]
-    return {'id': session.id, 'entries': rows, 'spans': spans}
+    return {'id': session.id, 'entries': rows, 'spans': spans, 'joins': _session_joins(session)}
 
 
 def _joined(spans: Iterable) -> list:
