@@ -6,35 +6,19 @@ import {fieldName, pickAttribute, pickValue} from './fields.js';
 import {ambiguityButton, branchPanel, editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
-import {isShort, pickTask, preferProject, sessionDays, sessionRows} from './sessions.js';
+import {sessionDays} from './sessions.js';
 import {sourceList} from './sources.js';
 import {currentToast, dismiss, edit, link, load, navigate, onChange, page, project, query, refresh, state, task} from './state.js';
 import {byName, countSessions} from './text.js';
 import {formatDate, hours} from './time.js';
 
-const pages = {report: 'Report', review: 'Review', projects: 'Projects', tasks: 'Tasks', settings: 'Settings'};
+const pages = {report: 'Report', projects: 'Projects', tasks: 'Tasks', settings: 'Settings'};
 const groupings = {project: 'Project', task: 'Task', day: 'Day', month: 'Month', year: 'Year', source: 'Source', machine: 'Machine', repository: 'Repository', branch: 'Branch'};
 const kept = ['date', 'after', 'before', 'group_by'];
 const reserved = [...kept, 'project', 'task'];
 const filters = () => [...query().keys()].filter(key => !kept.includes(key));
 const unfiltered = () => Object.fromEntries(filters().map(key => [key, null]));
 const byId = id => document.getElementById(id);
-const openGroups = new Set();
-
-/** The session and part pairs with the most time first. */
-const longestFirst = pairs => pairs.sort((a, b) => b.part.rounded_seconds - a.part.rounded_seconds || b.part.actual_seconds - a.part.actual_seconds);
-const total = pairs => pairs.reduce((sum, {part}) => sum + part.rounded_seconds, 0);
-
-/** What needs a decision, the most time first. */
-function pending() {
-  const sessions = state.report.sessions.filter(item => !isShort(item) && !['excluded', 'unclaimed'].includes(item.status));
-  const conflicts = [...new Set(longestFirst(sessions.filter(item => item.status === 'conflict')
-    .flatMap(item => item.parts.filter(part => part.candidates.length).map(part => ({item, part})))).map(({item}) => item))];
-  const ambiguous = sessions.filter(item => item.ambiguous.length).sort((a, b) => b.rounded_seconds - a.rounded_seconds);
-  const unassigned = longestFirst(sessions.flatMap(item => item.parts.filter(part => part.rounded_seconds && !part.task_id && !part.candidates.length && !part.labelled)
-    .map(part => ({item, part}))));
-  return {conflicts, ambiguous, unassigned, count: sessions.filter(item => item.needs_review).length};
-}
 
 function filterBar() {
   const params = query();
@@ -73,7 +57,6 @@ function filterBar() {
 
 function totals() {
   const {totals: sums} = state.report.summary;
-  const {count} = pending();
   const outside = query().get('project') === 'none';
   const tile = (label, value, detail) => [el('small', null, label), el('strong', null, value), detail && el('small', null, detail)];
   const tileLink = (...args) => {
@@ -84,7 +67,6 @@ function totals() {
   return el('section', {class: 'stats', 'aria-label': 'Work totals'},
     el('div', {class: 'stat', title: 'Work on several projects or tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total time', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
     !outside && sums.unclaimed_seconds > 0 && tileLink({project: 'none', task: null}, 'report', tile('Outside your projects', hours(sums.unclaimed_seconds), 'Not in the total')),
-    count > 0 && tileLink({}, 'review', tile('To review', count, count === 1 ? 'session' : 'sessions')),
     sums.excluded_seconds > 0 && tileLink({project: 'excluded', task: null}, 'report', tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
 }
 
@@ -107,7 +89,7 @@ function breakdown() {
   const cell = (row, key) => {
     const value = row.group[key];
     const record = {project, task}[key]?.(row[`${key}_id`]);
-    if (row.project_id === 'several' && key === 'project') return link({}, 'review', dot(), value);
+    if (row.project_id === 'several' && key === 'project') return el('span', null, value);
     if (key === 'day') return link({date: value, after: null, before: null}, 'report', formatDate(value, {weekday: 'short', day: 'numeric', month: 'short'}));
     if (key === 'month' || key === 'year') return link({date: value, after: null, before: null}, 'report', key === 'year' ? value : formatDate(value, {month: 'long', year: 'numeric'}));
     if (value == null) return key === 'task' ? link({task: 'none'}, 'report', 'No task') : el('span', {class: 'muted'}, key === 'project' ? 'No project' : '—');
@@ -174,51 +156,6 @@ function reportPage() {
 const toolbar = title => el('header', {class: 'report-toolbar'},
   el('div', {class: 'report-toolbar-heading'}, periodBar(), el('h1', null, title)), filterBar());
 
-function reviewPage() {
-  const {conflicts, ambiguous, unassigned, count} = pending();
-  const pairs = Map.groupBy(ambiguous.flatMap(item => item.ambiguous.map(ids => ({key: ids.join(), ids, item}))), ({key}) => key);
-  const owners = [...Map.groupBy(unassigned, ({part}) => part.project_id)].sort(([, a], [, b]) => total(b) - total(a));
-  const group = (key, title, sessions, action, {owner, seconds = sessions.reduce((sum, item) => sum + item.rounded_seconds, 0)} = {}) => {
-    const expanded = openGroups.has(key);
-    // Rendering rows can fetch details for sessions that were open elsewhere.
-    const rows = () => sessionRows(sessions, owner, key);
-    const body = el('div', {class: 'review-group-body'}, expanded && rows());
-    return el('details', {class: 'card review-group', open: expanded, ontoggle: event => {
-      if (!event.currentTarget.isConnected) return;
-      if (event.currentTarget.open) {
-        openGroups.add(key);
-        if (!body.hasChildNodes()) body.append(rows());
-      } else {
-        openGroups.delete(key);
-        body.replaceChildren();
-      }
-    }}, el('summary', {'data-focus': `review-${key}`},
-      el('span', {class: 'review-group-name'}, title, el('small', null, `${countSessions(sessions.length)} · ${hours(seconds)}`)), action), body);
-  };
-  const prefer = (key, ids) => el('button', {type: 'button', class: 'report-select', 'data-focus': `prefer-${key}`, 'aria-haspopup': 'listbox', onclick: event => {
-    event.preventDefault();
-    openPicker(event.currentTarget, {label: 'Always count as', placeholder: 'Choose a project…', items: ids.map(project).filter(Boolean)
-      .map(row => ({label: row.name, color: row.color, heading: 'Whenever both match', pick: () => preferProject(row.id, ids)}))});
-  }}, 'Always count as…');
-  const section = (title, hint, ...content) => el('section', {class: 'review-section'}, sectionIntro(title, hint), content);
-  return [toolbar('Review'),
-    !count && !unassigned.length && el('p', {class: 'card empty'}, 'Nothing to review in this period.'),
-    conflicts.length > 0 && section('Which task?', 'Choose a task where more than one matches.', el('div', {class: 'card'}, sessionRows(conflicts, undefined, 'task-conflicts'))),
-    pairs.size > 0 && section('Which project?', 'Review shared matches or set which project always wins.', [...pairs].map(([key, rows]) => {
-      const {ids} = rows[0];
-      return group(key, ids.map(id => project(id)?.name ?? id).join(' or '), rows.map(({item}) => item), prefer(key, ids));
-    })),
-    unassigned.length > 0 && section('No task yet', 'Which task was this work for? Choose None if it was not work on the project at all.', owners.map(([id, rows]) => {
-      const sessions = rows.map(({item}) => item);
-      return group(`task-${id}`, el('span', {class: 'project-name'}, dot(project(id)?.color), project(id)?.name ?? 'Several projects'), sessions,
-        el('button', {type: 'button', class: 'add', 'data-focus': `label-${id}`, 'aria-haspopup': 'listbox', onclick: event => {
-          event.preventDefault();
-          pickTask(event.currentTarget, {sessions, owner: id});
-        }}, 'Assign all…'), {owner: id, seconds: total(rows)});
-    })),
-  ];
-}
-
 const sectionIntro = (title, hint) => el('header', {class: 'report-section-intro'}, el('h2', null, title), el('p', {class: 'muted'}, hint));
 
 function settingsPage() {
@@ -244,7 +181,7 @@ function settingsPage() {
     section('Sources', 'What the scheduled import records on every machine using this config. Changes apply from the next import.', sourceList())];
 }
 
-const render = {report: reportPage, review: reviewPage, projects: () => labelPage('projects'), tasks: () => labelPage('tasks'), settings: settingsPage};
+const render = {report: reportPage, projects: () => labelPage('projects'), tasks: () => labelPage('tasks'), settings: settingsPage};
 
 /** Navigation replaces the filters, but keeps period and grouping. */
 function navLink(key, active, changes, target, ...content) {
@@ -274,7 +211,7 @@ function navigation(current) {
     node.classList.add('nav-manage');
     return node;
   };
-  return [el('div', {class: 'nav-pages'}, report, pageItem('review')),
+  return [el('div', {class: 'nav-pages'}, report),
     el('div', {class: 'sidebar-shortcuts'}, shortcutGroups(manage)),
     el('div', {class: 'nav-settings'}, pageItem('settings'))];
 }

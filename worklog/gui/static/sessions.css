@@ -11,9 +11,8 @@
 .session-list-scroll, .session-evidence-scroll { overflow: auto; scrollbar-width: thin; min-width: 0; }
 .session-list-scroll { flex: 1; user-select: none; }
 .session-evidence-scroll { border-left: 1px solid var(--border); }
-.session-review-browser .session-browser-layout { height: clamp(26rem, 55dvh, 38rem); }
 .session-list-scroll > ul { padding-block: .45rem; }
-.session-browser-day { container: session-day / inline-size; display: flex; flex-direction: column; height: clamp(30rem, 65dvh, 46rem); scroll-margin-block: 1rem; }
+.session-browser-day { container: session-day / inline-size; display: flex; flex-direction: column; height: clamp(30rem, 65dvh, 46rem); }
 .session-browser-day .session-browser-list { container: session-list / inline-size; }
 .session-day-header { padding: .8rem 1.4rem; }
 .session-timeline { padding-top: 1rem; }
@@ -139,16 +138,4 @@
 @media (max-width: 70rem) {
   /* The list and the evidence can be stacked here, so they need more height. */
   .session-browser-day { height: calc(100dvh - 2rem); min-height: 32rem; }
-}
-@media (max-width: 850px) {
-  .session-review-browser .session-browser-layout { display: block; height: auto; }
-  .session-review-browser .session-list-scroll { max-height: 45dvh; }
-  .session-review-browser .session-evidence-scroll { max-height: 65dvh; border-left: 0; border-top: 1px solid var(--border); }
-}
-@media (max-width: 560px) {
-  .session-review-browser :is(.session-browser-list, .session-evidence-header, .session-evidence-body) { padding-inline: .8rem; }
-  .session-review-browser .session-select { grid-template-columns: 6rem minmax(0, 1fr) auto; gap: .4rem; padding-inline: .45rem; }
-  .session-review-browser .session-clock { white-space: normal; }
-  .session-review-browser .session-transcript { padding: .65rem; }
-  .session-review-browser .session-recorded .attributes { grid-template-columns: minmax(0, 1fr); }
 }

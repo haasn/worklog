@@ -7,7 +7,7 @@ import {dot, openPicker} from './picker.js';
 import {taskRecord} from './patterns.js';
 import {askRules} from './rules.js';
 import {addSession, adjustTime, canMerge, excludeSessions, mergeSessions, splitSession} from './session-edit.js';
-import {edit, link, onChange, project, query, state, task, timezone, update} from './state.js';
+import {edit, link, project, query, state, task, timezone, update} from './state.js';
 import {byName, countSessions, plural} from './text.js';
 import {addDays, dayStart, formatDate, hours, localDate, sessionTimes, timeLabel} from './time.js';
 import {heading, showDialog} from './ui.js';
@@ -20,7 +20,7 @@ let showEverything = false;
 const ms = value => Date.parse(value);
 const names = ids => ids.map(id => id === 'excluded' ? 'Excluded' : project(id)?.name ?? id).join(' or ');
 const current = kind => state.report[kind].filter(row => !row.archived).sort(byName);
-export const isShort = session => !session.rounded_seconds && session.status !== 'excluded';
+const isShort = session => !session.rounded_seconds && session.status !== 'excluded';
 
 /** Whether rules exclude all of a session, rather than a choice by hand. */
 const isRuledOut = session => session.parts.every(part => part.project_id === 'excluded');
@@ -40,7 +40,7 @@ const filtersParts = params => params.has('project') || params.has('task');
 const change = (message, ...steps) => edit(message, ...steps).catch(() => {});
 
 /** Choose the task of whole sessions, or only of their parts in the project `owner`. */
-export function pickTask(anchor, {sessions, owner, onpick}) {
+function pickTask(anchor, {sessions, owner, onpick}) {
   const parts = sessions.flatMap(item => item.parts).filter(part => owner === undefined || part.project_id === owner);
   const owners = new Set(parts.map(part => part.project_id));
   const candidates = sessions.length === 1 ? parts.flatMap(part => part.candidates) : [];
@@ -88,7 +88,7 @@ const exclude = (anchor, session) => askRules(anchor, {
 
 const reset = session => change('Back to automatic', ['session', {op: 'reset', ids: [session.id]}]);
 
-export function preferProject(winner, ids) {
+function preferProject(winner, ids) {
   return edit(`${project(winner).name} takes precedence`, ['prefer', {project_id: winner, over: ids.filter(id => id !== winner)}]).catch(() => {});
 }
 
@@ -423,7 +423,7 @@ function mainPart(parts) {
 const candidateNames = part => part.candidates.map(id => task(id)?.name).filter(Boolean).join(' or ');
 const more = (values, shown = 1) => new Set(values).size > shown && el('small', {class: 'session-row-more'}, ` +${new Set(values).size - shown}`);
 
-function rowButton(slot, focusPrefix = '') {
+function rowButton(slot, focusPrefix) {
   const {session, parts, actual} = slot;
   const main = mainPart(parts);
   const suggested = candidateNames(main);
@@ -479,15 +479,6 @@ function dayTimeline({slots, start, end, zone}, register, focusPrefix) {
   return {node, min, max, slots};
 }
 
-function openInReport(session) {
-  const node = link({}, 'report', 'Open in Report');
-  node.addEventListener('click', event => {
-    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    browser.jumpTo = session.id;
-  }, {capture: true});
-  return node;
-}
-
 /** Assign the part which all of the sessions show, so that their other projects keep their tasks. */
 function assignAction(selected, owner, focusPrefix, enabled) {
   const sessions = selected.map(({session}) => session);
@@ -499,7 +490,7 @@ function assignAction(selected, owner, focusPrefix, enabled) {
     title: !enabled ? 'Select sessions with duration that are not excluded' : shared ? null : 'Select sessions of the same project to assign them together'});
 }
 
-function selectionActions(selected, review, focusPrefix, add, owner) {
+function selectionActions(selected, focusPrefix, add, owner) {
   const sessions = selected.map(({session}) => session);
   const [session] = sessions;
   const total = sessions.reduce((sum, item) => sum + item.actual_seconds, 0);
@@ -512,11 +503,10 @@ function selectionActions(selected, review, focusPrefix, add, owner) {
       action('Merge', anchor => mergeSessions(anchor, sessions), {class: 'accent', disabled: !merge, title: merge ? null : 'Select consecutive sessions to merge'}),
     !one && assignAction(selected, owner, focusPrefix, batch),
     one ? excludeAction(session, focusPrefix) : action('Exclude', anchor => excludeSessions(anchor, sessions),
-      {class: 'quiet', disabled: !batch, title: batch ? null : 'Select sessions with duration that are not already excluded'}),
-    review && one && openInReport(session)] : [add && el('span', {class: 'spacer'}), add])].filter(Boolean);
+      {class: 'quiet', disabled: !batch, title: batch ? null : 'Select sessions with duration that are not already excluded'})] : [add && el('span', {class: 'spacer'}), add])].filter(Boolean);
 }
 
-function observeEvidence(root = null) {
+function observeEvidence() {
   const renderers = new WeakMap();
   const observer = new IntersectionObserver(records => {
     for (const {target, isIntersecting} of records) {
@@ -525,7 +515,7 @@ function observeEvidence(root = null) {
       renderers.get(target)?.();
       renderers.delete(target);
     }
-  }, {root});
+  });
   return {
     observe(holder, render) {
       renderers.set(holder, render);
@@ -539,15 +529,13 @@ function observeEvidence(root = null) {
   };
 }
 
-function sessionSelection(slotById, slots, selection, selectedIds, owner, {review = false, focusPrefix = '', timeline, observer, add, onSelect} = {}) {
+function sessionSelection(slotById, slots, selection, selectedIds, owner, {focusPrefix, timeline, observer, add, onSelect}) {
   const scroll = el('div', {class: 'session-list-scroll', tabindex: 0, 'aria-label': 'Session list'});
   const bar = el('div', {class: 'row session-actions'});
   const evidence = el('div', {class: 'session-evidence-scroll', tabindex: 0, 'aria-label': 'Selected session evidence'});
-  observer ??= observeEvidence(evidence);
   const holders = new Map();
   const list = el('ul');
   scroll.append(list);
-  const evidenceFocus = review ? '' : focusPrefix;
   const listed = new Set(slots.map(slot => slot.session.id));
   const buttons = new Map();
   const rows = new Map();
@@ -565,7 +553,7 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {revie
     list.insertBefore(row, after || null);
   }
   for (const slot of slots) addRow(slot);
-  const track = timeline && dayTimeline(timeline, register, focusPrefix);
+  const track = dayTimeline(timeline, register, focusPrefix);
   const node = el('div', {class: 'session-browser-layout'}, el('div', {class: 'session-browser-list'}, track?.node, scroll, bar), evidence);
   let painted = new Set();
   let ordered = [];
@@ -585,7 +573,7 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {revie
   }
   const chronological = ids => [...ids].map(id => slotById.get(id)).sort((a, b) => a.index - b.index);
   function actions(selected) {
-    bar.replaceChildren(...selectionActions(selected, review, evidenceFocus, add, owner));
+    bar.replaceChildren(...selectionActions(selected, focusPrefix, add, owner));
     bar.hidden = !bar.hasChildNodes();
   }
   function select(ids, resetScroll = true) {
@@ -620,7 +608,7 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {revie
       if (!holders.has(session.id)) {
         const holder = el('div', {class: 'session-evidence-slot'});
         holders.set(session.id, holder);
-        observer.observe(holder, () => holder.replaceChildren(sessionPanel(slot, owner, selectedIds.size > 1, evidenceFocus)));
+        observer.observe(holder, () => holder.replaceChildren(sessionPanel(slot, owner, selectedIds.size > 1, focusPrefix)));
       }
       const holder = holders.get(session.id);
       if (holder.hasChildNodes()) holder.querySelector('.session-evidence-date').hidden = ids.size === 1;
@@ -636,7 +624,7 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {revie
     return new Set(ordered.slice(Math.min(first, last), Math.max(first, last) + 1));
   }
   function setSelection(ids) {
-    onSelect?.();
+    onSelect();
     select(ids);
   }
   function selectTarget(event) {
@@ -712,53 +700,7 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {revie
   node.addEventListener('lostpointercapture', cancel);
   select(selectedIds, false);
   if (!positions.has(selection.anchor)) selection.anchor = selectedIds.values().next().value ?? null;
-  return {node, scroll, evidence, observer, rows};
-}
-
-const reviewSelections = new Map();
-const reviewObservers = new Set();
-let reviewQuery;
-onChange(() => {
-  for (const observer of reviewObservers) observer.disconnect();
-  reviewObservers.clear();
-});
-
-/** Reuse the browser selection and actions within a Review group, in its display order. */
-export function sessionRows(sessions, owner, key) {
-  if (reviewQuery !== location.search) {
-    reviewSelections.clear();
-    reviewQuery = location.search;
-  }
-  const selection = reviewSelections.get(key) ?? {key, selected: [], anchor: null};
-  if (key !== undefined) reviewSelections.set(key, selection);
-  const params = query();
-  const scoped = filtersParts(params) || owner !== undefined;
-  const partsFor = reportParts(params);
-  const slots = [...new Map(sessions.map(session => [session.id, session])).values()].map(session => {
-    const parts = partsFor(session).filter(part => owner === undefined || part.project_id === owner);
-    const start = ms(session.start), end = ms(session.end);
-    return {session, start, end, index: session.order ?? start, parts: parts.length ? parts : session.parts.slice(0, 1),
-      actual: actualTime(session, parts, scoped), rounded: rounded(parts)};
-  });
-  const byId = new Map(slots.map(slot => [slot.session.id, slot]));
-  const selectedIds = retainedSelection(selection.selected, byId, () => [...slots].sort((a, b) => a.index - b.index));
-  // Also after a decision, which takes the selected session out of the group.
-  if (!selectedIds.size && slots.length) selectedIds.add(slots[0].session.id);
-  const {node: layout, observer} = sessionSelection(byId, slots, selection, selectedIds, owner,
-    {review: true, focusPrefix: `review-${key ?? ''}-`});
-  const node = el('div', {class: 'session-browser session-review-browser'}, layout);
-  queueMicrotask(() => {
-    if (!node.isConnected) return observer.disconnect();
-    reviewObservers.add(observer);
-    const group = node.closest('details');
-    group?.addEventListener('toggle', function release() {
-      if (group.open) return;
-      observer.disconnect();
-      reviewObservers.delete(observer);
-      group.removeEventListener('toggle', release);
-    });
-  });
-  return node;
+  return {node, scroll, evidence};
 }
 
 /** All sessions of the report by day, the latest day first. */
@@ -769,18 +711,18 @@ export function sessionDays() {
   });
   const sameQuery = previous?.query === browser.query;
   const scrollPositions = sameQuery && new Map([...previous.cards].map(([date, {scroll, evidence}]) => [date, [scroll.scrollTop, evidence.scrollTop]]));
-  const restoreScroll = ({cards}, skip) => {
+  const restoreScroll = ({cards}) => {
     if (!scrollPositions) return;
     queueMicrotask(() => {
       for (const [date, [listTop, evidenceTop]] of scrollPositions) {
-        if (date === skip || !cards.has(date)) continue;
+        if (!cards.has(date)) continue;
         const {scroll, evidence} = cards.get(date);
         scroll.scrollTop = listTop;
         evidence.scrollTop = evidenceTop;
       }
     });
   };
-  if (sameQuery && previous.node.isConnected && !browser.jumpTo && previous.report === state.report &&
+  if (sameQuery && previous.node.isConnected && previous.report === state.report &&
       previous.days === browser.shownDays && previous.short === browser.showShort) {
     restoreScroll(previous);
     return previous.node;
@@ -830,12 +772,6 @@ export function sessionDays() {
     }
     if (ids.size) retained.set(date, ids);
   }
-  const jump = slotById.get(browser.jumpTo);
-  browser.jumpTo = null;
-  if (jump) {
-    browser.selections.set(jump.date, {selected: [], anchor: jump.session.id});
-    retained.set(jump.date, new Set([jump.session.id]));
-  }
   const shownDates = [...new Set([...dates.slice(0, browser.shownDays), ...retained.keys()])].sort().reverse();
   const observer = observeEvidence();
   const cards = new Map();
@@ -883,12 +819,6 @@ export function sessionDays() {
   }, {class: 'accent session-more', 'data-focus': 'more-days'}));
 
   browser.view = {query: browser.query, report: state.report, days: browser.shownDays, short: browser.showShort, observer, cards, node};
-  restoreScroll(browser.view, jump?.date);
-  if (jump) queueMicrotask(() => {
-    const target = cards.get(jump.date)?.rows.get(jump.session.id)?.button;
-    target?.focus({preventScroll: true});
-    target?.closest('.session-browser-day').scrollIntoView({block: 'start'});
-    target?.scrollIntoView({block: 'nearest'});
-  });
+  restoreScroll(browser.view);
   return node;
 }

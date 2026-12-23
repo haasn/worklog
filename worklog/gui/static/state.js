@@ -14,7 +14,8 @@ export const onChange = listener => listeners.push(listener);
 export const update = () => listeners.forEach(listener => listener());
 
 export const query = () => new URLSearchParams(location.search);
-export const page = () => location.hash.slice(1) || 'report';
+// The report has replaced #review.
+export const page = () => location.hash.slice(1).replace(/^review$/, '') || 'report';
 export const timezone = () => state.report?.policy.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const currentToast = () => toast;
 
