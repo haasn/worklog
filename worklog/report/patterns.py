@@ -131,6 +131,47 @@ class Patterns:
             yield from (match[0] for match in pattern.regex.finditer(value) if match[0])
 
 
+class Found(NamedTuple):
+    """The positions of entries which a record matches. An entry can be in both sets."""
+    strong: set[int]
+    weak: set[int]
+
+
+class Lookup:
+    """Entries by their distinct attributes, so that each pattern only searches a value once."""
+
+    def __init__(self, entries: Iterable[tuple[str, Iterable[tuple[str, str]]]]):
+        self._values: dict[tuple[str, str], dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
+        self._found: dict[tuple, Found] = {}
+        for number, (source, attributes) in enumerate(entries):
+            for field, value in attributes:
+                self._values[source, field][value].append(number)
+
+    def search(self, patterns: dict[str, list[str]]) -> Found:
+        result = Found(set(), set())
+        for pattern in compile_patterns(patterns):
+            for (source, field), values in self._values.items():
+                if pattern.source not in (None, source) or (
+                        field in _EXPLICIT if pattern.field is None else field != pattern.field):
+                    continue
+                target = result.weak if field in FREE_TEXT else result.strong
+                for value, numbers in values.items():
+                    if pattern.regex.search(value):
+                        target.update(numbers)
+        return result
+
+    def find(self, records: Iterable[dict]) -> dict[str, Found]:
+        """Search for the patterns of all records, which are kept for the next call."""
+        previous, self._found = self._found, {}
+        result = {}
+        for record in records:
+            key = tuple((name, *regexes) for name, regexes in record['patterns'].items())
+            if key not in self._found:
+                self._found[key] = previous.get(key) or self.search(record['patterns'])
+            result[record['id']] = self._found[key]
+        return result
+
+
 class Titles:
     """Find the parts of window titles which may be shown."""
 

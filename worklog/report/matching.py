@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from typing import NamedTuple
 
 from ..model import Event
-from .patterns import EXCLUDED, TITLE, Patterns, Titles
+from .patterns import EXCLUDED, TITLE, Lookup, Titles
 from .projects import SELECTORS, data_values, git_projects, resolve_project, scalar_values, selector_path, selector_value
 
 Attribute = tuple[str, str]
@@ -206,30 +206,54 @@ def _prefer(projects: frozenset[str], over: dict[str, set[str]]) -> frozenset[st
     return frozenset(preferred or projects)  # Contradictory preferences need another decision.
 
 
-def classify(items: list[Entry], records: dict[str, list[dict]]) -> list[Owners]:
+def index(items: Iterable[Entry]) -> Lookup:
+    return Lookup((entry.event['source'], entry.attributes + entry.hidden) for entry in items)
+
+
+def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup | None = None) -> list[Owners]:
+    """Decide who owns each entry. Pass the index of the same entries to only search for new patterns."""
     projects = {project['id']: set(project['over']) for project in records['projects']}
     links = {task['id']: projects.keys() & set(task['projects']) for task in records['tasks']}
     # A task whose projects were all deleted must not start matching everywhere.
     orphaned = {task['id'] for task in records['tasks'] if task['projects'] and not links[task['id']]}
     overrides = {tuple(entry['ref']): entry['project_id'] for entry in records['entries']
                  if entry['project_id'] is None or entry['project_id'] in projects}
-    match_projects = Patterns(records['projects'])
-    match_tasks = Patterns(task for task in records['tasks'] if task['id'] not in orphaned)
-    match_excluded = Patterns(records['exclude'])
-    result = []
-    for entry in items:
-        source, attributes = entry.event['source'], entry.attributes + entry.hidden
-        if overrides and entry.ref in overrides:
-            chosen = overrides[entry.ref]
-            owners = frozenset((chosen,)) if chosen is not None else frozenset()
+    if found is None:
+        found = index(items)
+    rows = [(kind, record) for kind in ('projects', 'exclude', 'tasks') for record in records[kind]
+            if record['id'] not in orphaned]
+    matches = found.find(record for _, record in rows)
+    # Which records match each entry. Many entries have the same matches, so only decide once for those.
+    groups: dict[int, list[tuple[int, bool]]] = defaultdict(list)
+    for position, (_, record) in enumerate(rows):
+        for numbers, match in zip(matches[record['id']], ((position, True), (position, False))):
+            for number in numbers:
+                groups[number].append(match)
+
+    def decide(group: Iterable[tuple[int, bool]], *override: str | None) -> Owners:
+        ids: dict[tuple[str, bool], set[str]] = defaultdict(set)
+        for position, strong in group:
+            kind, record = rows[position]
+            ids[kind, strong].add(record['id'])
+        if override:
+            owners = frozenset(override) - {None}
+        elif ids['exclude', True] or ids['exclude', False] and not ids['projects', True]:
+            return Owners(frozenset((EXCLUDED,)))
         else:
-            found = match_projects(source, attributes)
-            excluded = match_excluded(source, attributes)
-            if excluded.strong or excluded.weak and not found.strong:
-                result.append(Owners(frozenset((EXCLUDED,))))
-                continue
-            owners = _prefer(found.best, projects)
-        tasks = [frozenset(task for task in found if not links[task] or links[task] & owners)
-                 for found in match_tasks(source, attributes)]
-        result.append(Owners(owners, tasks[0] or tasks[1]))
+            owners = _prefer(frozenset(ids['projects', True] or ids['projects', False]), projects)
+        tasks = [frozenset(task for task in ids['tasks', strong] if not links[task] or links[task] & owners)
+                 for strong in (True, False)]
+        return Owners(owners, tasks[0] or tasks[1])
+
+    result = [Owners()] * len(items)
+    known: dict[tuple, Owners] = {}
+    for number, group in groups.items():
+        key = tuple(group)
+        if (owner := known.get(key)) is None:
+            owner = known[key] = decide(key)
+        result[number] = owner
+    if overrides:
+        for number, entry in enumerate(items):
+            if entry.ref in overrides:
+                result[number] = decide(groups.get(number, ()), overrides[entry.ref])
     return result
