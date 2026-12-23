@@ -104,6 +104,19 @@ def _ambiguous(owners: Iterable[Owners]) -> dict[str, list[str]]:
     return {project: sorted(others) for project, others in found.items()}
 
 
+def _load_records(config: dict) -> dict[str, list[dict]]:
+    """Load the projects and records, without the links of tasks to deleted projects.
+
+    A task with no other links keeps them, as it would match in every project otherwise.
+    """
+    projects = parse_projects(config)
+    known = {project['id'] for project in projects}
+    records = store.load_records(data_path())
+    for task in records['tasks']:
+        task['projects'] = [project for project in task['projects'] if project in known] or task['projects']
+    return {'projects': projects, **records}
+
+
 class Workspace:
     def __init__(self) -> None:
         self._lock = Lock()
@@ -119,8 +132,7 @@ class Workspace:
         config = load_config()
         policy = settings.validate_policy(config.get('report', {}))
         root = data_path()
-        records = {'projects': parse_projects(config),
-                   'exclude': [{'id': EXCLUDED, 'patterns': parse_exclude(config)}], **store.load_records(root)}
+        records = {'exclude': [{'id': EXCLUDED, 'patterns': parse_exclude(config)}], **_load_records(config)}
         self._journal.refresh((root / 'activity').resolve())
         # Names and colors do not affect accounting.
         trailers = inherited(config)
@@ -165,8 +177,8 @@ class Workspace:
 
     def catalog(self) -> dict:
         """Read task and project definitions without scanning the journal."""
-        config = load_config()
-        return {'projects': parse_projects(config), 'tasks': store.load_records(data_path())['tasks']}
+        records = _load_records(load_config())
+        return {kind: records[kind] for kind in ('projects', 'tasks')}
 
     def _review(self, ledger: Ledger, params: Mapping[str, str]) -> dict:
         return overview.report(ledger, overview.parse(params, ledger.records, ledger.policy))

@@ -12,7 +12,7 @@ Tasks have the same patterns, but the dashboard stores them as records.
 
 - A focused window (browser, editor or terminal) only counts for projects and tasks which something else proves during the same uninterrupted work, such as a commit, comment, prompt or command. A stray tab adds nothing, and neither does only reading. Choosing a project for an entry, or a task for a session, is proof as well. An edited session needs its own.
 - An entry belongs to one project. If several match equally well, choose which one wins, either always (`over`) or only for some entries. With `over`, it also gets all of the time in which both have entries, see [Accounting](#accounting).
-- A session is divided into parts, one for each task within a project. A task can be linked to any number of projects, and then only matches within them.
+- A session is divided into parts, one for each task within a project. A task can be linked to any number of projects, and then only matches within them. Deleting a project unlinks it. A task with no other project keeps the link and stops matching until you choose another one.
 - The ID of a project identifies it in tasks and edits. Change the `name` instead of the ID to rename one.
 - Archived projects and tasks still match, but the sidebar and **Jump to…** hide them unless already selected.
 

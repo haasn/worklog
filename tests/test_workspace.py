@@ -341,6 +341,16 @@ class WorkspaceTest(unittest.TestCase):
             self.assertEqual(len(self.workspace.report(DATE)['sessions']), 3)
             read.assert_called_once()
 
+    def test_deleting_a_project_unlinks_its_tasks_unless_nothing_is_left(self):
+        self.configure('other', {'project': 'other'})
+        self.change('tasks', {'name': 'Both', 'projects': ['work', 'other']})
+
+        def links(result):
+            return {row['name']: row['projects'] for row in result['report']['tasks']}
+        deleted = self.configure('work', None, {'name': 'Work', 'project': 'work'})
+        self.assertEqual(links(deleted), {'Task': ['work'], 'Both': ['other']})
+        self.assertEqual(links(self.undo(deleted)), {'Task': ['work'], 'Both': ['work', 'other']})
+
     def test_deleting_a_project_removes_it_from_the_others(self):
         before = (self.root / 'config.toml').read_text()
         self.configure('agent', {'source': 'pi', 'over': ['work']})
