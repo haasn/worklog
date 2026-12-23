@@ -56,7 +56,7 @@ export function pickTask(anchor, {sessions, owner, onpick}) {
   const linked = tasks.filter(row => row.projects.some(id => owners.has(id)));
   const entry = heading => row => ({
     label: row.name, color: row.color, heading, checked: sessions.length === 1 && parts.some(part => part.task_id === row.id),
-    detail: row.projects.map(id => project(id)?.name).filter(Boolean).join(', '), pick: () => onpick ? onpick(row.id, row.name) : label(row),
+    below: row.projects.map(id => project(id)?.name).filter(Boolean).join(', '), pick: () => onpick ? onpick(row.id, row.name) : label(row),
   });
   const suggested = tasks.filter(row => candidates.includes(row.id));
   const first = linked.filter(row => !suggested.includes(row));
