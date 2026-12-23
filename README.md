@@ -257,4 +257,4 @@ Each recorded submission produces one `agent.prompt` or `agent.command` point. C
 
 ## Development
 
-Run `python3 -m unittest -v`. Tests use synthetic inputs and temporary data directories. See the [implementation plan](PLAN.md) and [importer contract](docs/data-model.md#adding-an-importer).
+Run `python3 -m unittest -v`. Tests use synthetic inputs and temporary data directories. See the [importer contract](docs/data-model.md#adding-an-importer).
