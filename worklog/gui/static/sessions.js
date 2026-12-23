@@ -141,7 +141,7 @@ function taskButton(session, part, focusPrefix) {
   const label = chosen?.name ?? (names ? `${names}?` : '+ Task');
   return el('button', {type: 'button', 'data-focus': `${focusPrefix}task-${session.start}-${part.project_id}-${part.task_id}`,
     'aria-label': session.parts.length > 1 ? `${label}, ${partName(part)}` : null, 'aria-haspopup': 'listbox',
-    class: `label ${chosen ? '' : names ? 'warning' : 'empty-label'}`, disabled: session.start === session.end,
+    class: `label ${chosen ? '' : names || part.needs_review ? 'warning' : 'empty-label'}`, disabled: session.start === session.end,
     onclick: event => pickTask(event.currentTarget, {sessions: [session], owner: part.project_id})},
   chosen && dot(chosen.color), label);
 }
@@ -413,9 +413,9 @@ function retainedSelection(previous, byId, inTimeOrder) {
   return ids;
 }
 
-/** The part to show for a session: one with several possible tasks, or else the longest. */
+/** The part to show for a session: one which needs a decision, or else the longest. */
 function mainPart(parts) {
-  const undecided = parts.filter(part => !part.task_id && part.candidates.length);
+  const undecided = parts.filter(part => part.needs_review);
   const counted = parts.filter(part => part.project_id !== 'excluded');
   return [undecided, counted, parts].find(list => list.length).reduce((longest, part) => part.actual_seconds > longest.actual_seconds ? part : longest);
 }
@@ -431,16 +431,17 @@ function rowButton(slot, focusPrefix = '') {
   const tags = [...(items.get(true) ?? []).map(tag => `${tag['data.item_kind'] === 'pull_request' ? '!' : '#'}${tag['data.item_number']}`),
     ...(items.get(false) ?? []).map(tag => tag.branch)].filter(Boolean);
   const context = tags.length > 0 && [tags.slice(0, 2).join(' · '), more(tags, 2)];
+  const decision = slot.pending && (session.ambiguous.length ? session.ambiguous.map(names).join(', ') + '?' : suggested ? `${suggested}?` : 'No task');
   const assigned = session.status === 'excluded' ? 'Excluded' : task(main.task_id)?.name;
   const title = [...parts.map(part => [partName(part), task(part.task_id)?.name, `${hours(part.actual_seconds)} (${hours(part.rounded_seconds)} rounded)`].filter(Boolean).join(' · ')),
     tags.join(' · ')].filter(Boolean).join('\n');
-  return el('button', {type: 'button', class: 'session-select', title, 'data-session': session.id, 'data-focus': `${focusPrefix}session-${session.start}`, 'aria-pressed': 'false'},
+  return el('button', {type: 'button', class: `session-select ${slot.pending ? 'pending' : ''}`, title, 'data-session': session.id, 'data-focus': `${focusPrefix}session-${session.start}`, 'aria-pressed': 'false'},
     el('span', null, el('span', {class: 'session-clock'}, sessionTimes(session, timezone())),
       el('small', {class: 'session-row-line'}, projectName(session, main), more(parts.map(part => part.project_id)))),
     el('span', {class: 'session-row-context'},
-      el('span', {class: 'session-row-line'}, assigned || suggested && `${suggested}?` || context || (session.status === 'unclaimed' ? 'Outside your projects' : 'Unassigned'),
+      decision ? el('span', {class: 'session-row-line session-decision'}, decision) : el('span', {class: 'session-row-line'}, assigned || suggested && `${suggested}?` || context || (session.status === 'unclaimed' ? 'Outside your projects' : 'Unassigned'),
         assigned && session.status !== 'excluded' && more(parts.map(part => part.task_id).filter(Boolean))),
-      context && el('small', {class: 'session-row-line'}, assigned || suggested ? context : 'Unassigned'),
+      context && el('small', {class: 'session-row-line'}, decision || assigned || suggested ? context : 'Unassigned'),
       session.message_count > 0 && el('small', {class: 'session-row-line session-message-count'}, `◫  ${plural(session.message_count, 'message', 'messages')}`)),
     el('small', {class: 'session-row-duration'}, hours(actual)));
 }
@@ -456,7 +457,7 @@ function dayTimeline({slots, start, end, zone}, register, focusPrefix) {
     const {session} = slot;
     const from = Math.max(start, slot.start), to = Math.min(end, slot.end);
     const title = describe(session);
-    const button = el('button', {type: 'button', class: `session-segment ${session.status}`, 'data-session': session.id,
+    const button = el('button', {type: 'button', class: `session-segment ${session.status} ${slot.pending ? 'pending' : ''}`, 'data-session': session.id,
       title, 'data-focus': `${focusPrefix}segment-${session.start}`, 'aria-label': `Select ${title}`, 'aria-pressed': 'false'});
     button.style.left = pct(from - min);
     button.style.width = pct(to - from);
@@ -786,7 +787,8 @@ export function sessionDays() {
     const relevant = outside || (session.status !== 'unclaimed' && !isRuledOut(session));
     const parts = shownParts(session);
     const short = relevant && isShort(session);
-    return {session, index, start, end: ms(session.end), date: period.start && date < period.start ? period.start : date,
+    const pending = session.needs_review && (parts.some(part => part.needs_review) || session.ambiguous.some(ids => !owner || ids.includes(owner.id)));
+    return {session, index, pending, start, end: ms(session.end), date: period.start && date < period.start ? period.start : date,
       relevant, short, parts: parts.length ? parts : session.parts.slice(0, 1), actual: actualTime(session, parts, scoped),
       rounded: rounded(parts), listed: relevant && (browser.showShort || !short)};
   });
