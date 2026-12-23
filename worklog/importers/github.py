@@ -68,6 +68,11 @@ class GitHub(PublicForge):
     def pushed_ref(self, row):
         return (row.get('payload') or {}).get('ref')
 
+    def head_branch(self, pull):
+        head = pull.get('head') or {}
+        repository = (head.get('repo') or {}).get('full_name')
+        return self.source_branch(head.get('ref'), repository, (pull.get('user') or {}).get('login'))
+
     def details(self, row, kind, repository_id, url, auth):
         repository = (row.get('repo') or {}).get('name')
         event_type = row.get('type')
@@ -82,7 +87,7 @@ class GitHub(PublicForge):
             # The feed only has an excerpt.
             pull = pull | self.lookup(url, f'repos/{repository}/pulls/{number}', auth)
             data = reference(repository, 'pull_request', number, pull.get('title'))
-            data['branch'] = (pull.get('head') or {}).get('ref')
+            data['branch'] = self.head_branch(pull)
             text = pull.get('body') if kind == 'pull_request.opened' else written.get('body')
             return data | {'url': written.get('html_url') or f'{self.web_url}/{repository}/pull/{number}', 'text': text}
         if event_type in ('IssuesEvent', 'IssueCommentEvent'):
@@ -91,7 +96,7 @@ class GitHub(PublicForge):
             data = reference(repository, item, issue.get('number'), issue.get('title'))
             if item == 'pull_request':
                 pull = self.lookup(url, f"repos/{repository}/pulls/{issue.get('number')}", auth)
-                data['branch'] = (pull.get('head') or {}).get('ref')
+                data['branch'] = self.head_branch(pull)
             text = issue.get('body') if kind == 'issue.opened' else written.get('body')
             return data | {'url': written.get('html_url') or issue.get('html_url'), 'text': text}
         return reference(repository) | {'url': written.get('html_url'), 'text': written.get('body')}

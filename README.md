@@ -155,7 +155,7 @@ To include private activity, run `worklog auth github` (or `gitlab` or `forgejo`
 
 ## Forge activity references
 
-For forge events, `data.repository` is the namespaced repository path, and `data.item_number` is the issue or pull request number within it. `data.item_kind` distinguishes `issue` from `pull_request` (including GitLab merge requests). `data.item_title` has its title and `branch` the source branch of a pull request, or the branch of a push. `data.url` links to the comment, review, issue, pull request or pushed commits. `data.text` is the full text of comments and reviews, and of the description when opening an issue or pull request. Unlike prompts, it is not checked for credentials. Missing details are omitted.
+For forge events, `data.repository` is the namespaced repository path, and `data.item_number` is the issue or pull request number within it. `data.item_kind` distinguishes `issue` from `pull_request` (including GitLab merge requests). `data.item_title` has its title and `branch` the source branch of a pull request, or the branch of a push. If the pull request is neither yours nor from your repository, the branch includes its repository, like `octocat/example:topic`. `data.url` links to the comment, review, issue, pull request or pushed commits. `data.text` is the full text of comments and reviews, and of the description when opening an issue or pull request. Unlike prompts, it is not checked for credentials. Missing details are omitted.
 
 Titles, branches and descriptions which the feed lacks are looked up with one request per pull request and import. Details are only added to entries the feed still contains. Use `--where 'data.repository=owner/repo'` or `--where 'data.item_number=123'` to filter.
 

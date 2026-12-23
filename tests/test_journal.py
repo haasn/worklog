@@ -53,6 +53,14 @@ class JournalTest(unittest.TestCase):
         result, = events(self.root)
         self.assertEqual((result['branch'], result['data']), ('topic', {'subject': 'a: b'}))
 
+    def test_replay_adds_the_repository_of_a_branch(self):
+        event = dict(self.event, source='github', branch='topic')
+        qualified = dict(event, branch='bob/repo:topic')
+        self.writer.append([event])
+        self.assertEqual(self.writer.append([qualified]), {'updated': 1})
+        self.assertEqual(self.writer.append([event]), {'duplicate': 1})
+        self.assertEqual(events(self.root)[0]['branch'], 'bob/repo:topic')
+
     def test_partial_tail_and_corruption(self):
         self.writer.append([self.event])
         with self.path.open('ab') as stream:
