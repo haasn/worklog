@@ -4,7 +4,7 @@ import {fieldName, patternName, rank} from './fields.js';
 import {addRegex, patternKey, valueRegex} from './patterns.js';
 import {pickRule, regexText} from './rule-picker.js';
 import {describeMatches} from './text.js';
-import {showDialog} from './ui.js';
+import {showSheet} from './ui.js';
 
 /** Branches say the most about a task. */
 const order = field => field === 'branch' ? -1 : rank(field);
@@ -21,7 +21,6 @@ export async function askRules(anchor, {title, action, describe = () => '', patt
   // If the sessions have changed, labelling them fails with the same message.
   const {attributes} = await post('/api/evidence', {ids, patterns, projects, ...(owner && {project_id: owner})}).catch(() => ({attributes: []}));
   if (!attributes.length) return onsubmit(null);
-  const submit = el('button', {class: 'primary'});
   const matches = el('p', {class: 'hint', 'aria-live': 'polite'});
   let generation = 0;
   let timer;
@@ -64,20 +63,18 @@ export async function askRules(anchor, {title, action, describe = () => '', patt
   });
   const groups = [...Map.groupBy(rows, row => row.field)].map(([field, items]) =>
     el('section', null, el('h3', null, fieldName(field)), el('ul', null, items.map(row => row.node))));
-  const content = el('form', {onsubmit: event => {
-    event.preventDefault();
-    dialog.close();
-    onsubmit(chosen().length ? added(patterns) : null);
-  }}, el('header', {class: 'dialog-header'}, el('h2', null, title)),
-  el('div', {class: 'dialog-body'}, el('div', {class: 'evidence-groups'}, groups), matches),
-  el('footer', {class: 'dialog-footer'}, el('span', {class: 'spacer'}), el('button', {type: 'button', onclick: () => dialog.close()}, 'Cancel'), submit));
-  update();
+  const initialAction = action(0);
   const focus = anchor.dataset.focus;
   const place = anchor.isConnected ? anchor : focus && document.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
   if (place) place.focus({preventScroll: true});
-  const dialog = showDialog({label: title, className: 'sheet rule-evidence', content, onclose: () => {
-    generation++;
-    clearTimeout(timer);
-  }});
+  const {submit} = showSheet({label: title, className: 'rule-evidence', action: initialAction,
+    content: [el('div', {class: 'evidence-groups'}, groups), matches],
+    onsubmit: dialog => {
+      dialog.close();
+      onsubmit(chosen().length ? added(patterns) : null);
+    }, onclose: () => {
+      generation++;
+      clearTimeout(timer);
+    }});
   submit.focus();
 }
