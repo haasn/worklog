@@ -63,7 +63,9 @@ export function pickTask(anchor, {sessions, owner, onpick}) {
   const ids = sessions.map(item => item.id);
   const clear = () => change(session, 'Removed the task', ['session', {op: 'label', ids, ...scope, task_id: null}]);
   /** Label with a task, which is saved as well if it is new or gets more patterns. */
-  const label = row => askRules(anchor, {task: row, ids, owner: scope.project_id, onsubmit: patterns => change(session, `Labelled ${row.name}`, ['session',
+  const label = row => askRules(anchor, {title: `Also detect ${row.name} by…`,
+    action: count => count ? `Label and add ${count} ${count === 1 ? 'rule' : 'rules'}` : 'Label only',
+    patterns: row.patterns, projects: row.projects, ids, owner: scope.project_id, onsubmit: patterns => change(session, `Labelled ${row.name}`, ['session',
     {op: 'label', ids, ...scope, ...(patterns || !row.id ? {task: taskRecord({...row, ...(patterns && {patterns})})} : {task_id: row.id})}])});
   const tasks = current('tasks');
   const linked = tasks.filter(row => row.projects.some(id => owners.has(id)));
