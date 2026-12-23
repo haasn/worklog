@@ -15,7 +15,7 @@ from .edits import (config_changes, edit_entries, edit_session, edit_task, find_
                     save_records, session_revision, undo_edit)
 from .matching import SECOND, Entry, Owners
 from .overview import Ledger, stamp
-from .patterns import EXCLUDED, TITLE, UNSPECIFIC, Patterns, Reason, Titles, parse_exclude, parse_projects
+from .patterns import EXCLUDED, TITLE, UNSPECIFIC, Lookup, Patterns, Reason, Titles, parse_exclude, parse_projects
 from .projects import git_projects
 
 # Attributes worth suggesting for a new project. Others are shared or too specific.
@@ -106,7 +106,9 @@ class Workspace:
     def __init__(self) -> None:
         self._lock = Lock()
         self._journal = _Journal()
-        self._owners: tuple[object, list[Entry], list[Owners]] = (None, [], [])
+        self._inherited: tuple[object, list[Entry]] = (None, [])
+        self._revealed: tuple[object, list[Entry], Lookup] = (None, [], Lookup(()))
+        self._owners: tuple[object, list[Owners]] = (None, [])
         self._sessions: tuple[object, list[sessions.Session]] = (None, [])
         self._segments = sessions.Cache()
         self._counts: tuple[object, dict[str, Counter[str]]] = (None, {})
@@ -125,10 +127,10 @@ class Workspace:
                        [(row['id'], row['patterns'], row['projects']) for row in records['tasks']],
                        records['exclude'], records['entries'])
         if self._owners[0] != key:
-            entries = matching.reveal(matching.inherit(self._journal.entries, trailers), Titles(
-                config, records['projects'] + records['tasks'] + records['exclude']))
-            self._owners = key, entries, matching.classify(entries, records)
-        _, entries, owners = self._owners
+            self._reveal(trailers, Titles(config, records['projects'] + records['tasks'] + records['exclude']))
+            _, entries, index = self._revealed
+            self._owners = key, matching.classify(entries, records, index)
+        entries, owners = self._revealed[1], self._owners[1]
         grace = seconds('report.inactivity_grace', policy['inactivity_grace']) * SECOND
         block = seconds('report.block', policy['block']) * SECOND
         lead = seconds('report.lead_in', policy['lead_in']) * SECOND if policy['lead_in'] != '0m' else 0
@@ -136,6 +138,16 @@ class Workspace:
         if self._sessions[0] != key:
             self._sessions = key, sessions.build(entries, owners, records, grace, block, lead, self._segments)
         return Ledger(entries, owners, self._sessions[1], records, policy)
+
+    def _reveal(self, trailers: Iterable[str], titles: Titles) -> None:
+        """Update the entries, unless only rules which cannot affect them have changed."""
+        key: object = self._journal.revision, trailers
+        if self._inherited[0] != key:
+            self._inherited = key, matching.inherit(self._journal.entries, trailers)
+        key = key, titles.key
+        if self._revealed[0] != key:
+            entries = matching.reveal(self._inherited[1], titles)
+            self._revealed = key, entries, matching.index(entries)
 
     def report(self, params: Mapping[str, str]) -> dict:
         with self._lock:

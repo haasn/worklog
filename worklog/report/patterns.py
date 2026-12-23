@@ -97,7 +97,7 @@ class Patterns:
                 target = self._generic if pattern.field is None else self._fields[pattern.field]
                 target.append((pattern, record['id']))
 
-    def _applicable(self, source: str, field: str) -> Iterator[tuple[Pattern, str]]:
+    def applicable(self, source: str, field: str) -> Iterator[tuple[Pattern, str]]:
         for item in self._fields.get(field, ()):
             if item[0].source in (None, source):
                 yield item
@@ -111,7 +111,7 @@ class Patterns:
             key = source, field, value
             if (found := self._cache.get(key)) is None:
                 found = self._cache[key] = frozenset(
-                    owner for pattern, owner in self._applicable(source, field) if pattern.regex.search(value))
+                    owner for pattern, owner in self.applicable(source, field) if pattern.regex.search(value))
             (weak if field in FREE_TEXT else strong).update(found)
         return Matches(frozenset(strong), frozenset(weak))
 
@@ -120,14 +120,14 @@ class Patterns:
         found: dict[bool, dict[str, set[Reason]]] = {False: defaultdict(set), True: defaultdict(set)}
         for field, value in attributes:
             free = field in FREE_TEXT
-            for pattern, owner in self._applicable(source, field):
+            for pattern, owner in self.applicable(source, field):
                 if pattern.regex.search(value):
                     found[free][owner].add(Reason(pattern.key, pattern.regex.pattern, field, None if free else value))
         return found[False] or found[True]
 
     def fragments(self, source: str, field: str, value: str) -> Iterator[str]:
         """Find the parts of a value which match."""
-        for pattern, _ in self._applicable(source, field):
+        for pattern, _ in self.applicable(source, field):
             yield from (match[0] for match in pattern.regex.finditer(value) if match[0])
 
 
@@ -184,6 +184,8 @@ class Titles:
         except ValueError as exc:
             raise ValueError(f'[source.activitywatch]: {exc}') from None
         self._patterns = Patterns([*records, {'id': '', 'patterns': shown}])
+        # Titles with an equal key show the same parts.
+        self.key = self._apps, [pattern for pattern, _ in self._patterns.applicable('activitywatch', TITLE)]
         self._cache: dict[tuple[str, str], tuple[str, ...]] = {}
 
     def __call__(self, app: str, title: str) -> tuple[str, ...]:
