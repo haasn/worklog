@@ -356,22 +356,22 @@ export function ambiguityButton(row) {
 }
 
 export function labelPage(kind) {
+  const isTask = kind === 'tasks';
   const rows = [...state.report[kind]].sort((a, b) => a.archived - b.archived || byName(a, b));
-  const noun = kind === 'projects' ? 'project' : 'task';
   return [
-    el('header', {class: 'page-header'}, el('h1', null, kind === 'projects' ? 'Projects' : 'Tasks'),
-      el('button', {type: 'button', class: 'primary', 'data-focus': 'new', onclick: () => editLabel(kind)}, `New ${noun}`)),
-    rows.length ? el('ul', {class: 'card label-list'}, rows.map(row => el('li', {class: row.archived && 'archived', onclick: event => {
-      if (!event.target.closest('button')) editLabel(kind, row);
-    }},
-    el('button', {type: 'button', class: 'label-name', 'data-focus': row.id, onclick: () => editLabel(kind, row)}, dot(row.color), row.name),
-    kind === 'projects' && ambiguityButton(row),
-    el('div', {class: 'chips'},
-      kind === 'tasks' && row.projects.map(id => project(id)).filter(Boolean).map(owner => el('span', {class: 'chip'}, dot(owner.color), owner.name)),
-      listPatterns(row.patterns).map(item => el('span', {class: 'chip'}, patternText(item))),
-      row.archived && el('span', {class: 'badge'}, 'Archived')))))
-      : el('p', {class: 'card empty'}, `No ${kind} yet.`),
-    kind === 'tasks' && branchPanel(),
+    el('header', {class: 'row label-page-header'},
+      el('h1', {class: 'spacer'}, isTask ? 'Tasks' : 'Projects'), el('span', {class: 'count muted'}, rows.length.toLocaleString()),
+      action(isTask ? '+ Task' : '+ Project', 'add', () => editLabel(kind), {'data-focus': 'new', 'aria-haspopup': 'dialog'})),
+    rows.length ? el('ul', {class: 'card label-page-list'}, rows.map(row => {
+      const open = () => editLabel(kind, row);
+      const owners = isTask ? row.projects.map(id => project(id)).filter(Boolean) : [];
+      return el('li', {class: 'label-page-row', onclick: event => { if (!event.target.closest('button')) open(); }},
+        el('div', {class: 'row'}, action([dot(row.color), row.name], 'quiet label-page-edit', open, {'data-focus': row.id, 'aria-haspopup': 'dialog'}),
+          !isTask && ambiguityButton(row), row.archived && el('span', {class: 'badge'}, 'Archived')),
+        el('div', {class: 'label-page-rules'}, owners.map(owner => el('span', {class: 'row'}, dot(owner.color), owner.name)),
+          listPatterns(row.patterns).map(item => el('span', null, patternText(item)))));
+    })) : el('p', {class: 'card empty'}, `No ${kind} yet.`),
+    isTask && branchPanel(),
   ];
 }
 
@@ -388,15 +388,34 @@ function pickBranchTask(anchor, row) {
   });
 }
 
+const branchOwners = row => row.projects.map(id => project(id)?.name).filter(Boolean).join(', ');
+
+function branchRow(row, name, detail) {
+  return el('li', {class: 'label-assignment'},
+    el('div', {class: 'spacer'}, el('span', {class: 'row label-assignment-name'}, row.projects.map(id => dot(project(id)?.color)), name),
+      detail && el('small', null, detail)),
+    action('+ Task', 'add', event => pickBranchTask(event.currentTarget, row), {
+      'data-focus': `branch-${row.branch}`, 'aria-haspopup': 'listbox', 'aria-label': `Assign task for ${row.branch}`,
+    }));
+}
+
 /** List all branches which no task matches. */
 function branchPanel() {
-  const chips = el('div', {class: 'chips'});
-  const panel = el('section', {class: 'card padded', hidden: true}, el('h2', null, 'Branches without a task'), chips);
+  const title = heading('Branches without a task', 0);
+  const list = el('ul', {class: 'label-assignment-list'});
+  const panel = el('section', {class: 'card labels-panel', hidden: true}, title, list);
   freeBranches([]).then(rows => {
-    const item = row => el('button', {type: 'button', class: 'label empty-label', 'data-focus': `branch-${row.branch}`, 'aria-haspopup': 'listbox',
-      onclick: event => pickBranchTask(event.currentTarget, row)}, row.projects.map(id => dot(project(id)?.color)), row.branch);
-    const more = rows.length > 16 && el('button', {type: 'button', class: 'quiet', onclick: () => chips.replaceChildren(...rows.map(item))}, `Show ${rows.length - 16} more`);
-    chips.replaceChildren(...rows.slice(0, 16).map(item), ...(more ? [more] : []));
+    const item = row => branchRow(row, el('code', null, row.branch), branchOwners(row));
+    setCount(title, rows.length);
+    list.replaceChildren(...rows.slice(0, 16).map(item));
+    if (rows.length > 16) {
+      const more = action(`Show ${(rows.length - 16).toLocaleString()} more`, 'accent', () => {
+        list.append(...rows.slice(16).map(item));
+        list.children[16].querySelector('button').focus();
+        more.remove();
+      });
+      panel.append(more);
+    }
     panel.hidden = !rows.length;
   }).catch(() => {});
   return panel;
@@ -423,22 +442,26 @@ export function branchReview(unassigned) {
   };
   visit(state.report.sessions, (item, session) => { if (session.end > item.last) item.last = session.end; });
   for (const {item, part} of unassigned) visit([item], ({parts}) => parts.push({item, part}));
-  const list = el('ul', {class: 'card label-list branch-list'});
-  const more = el('button', {type: 'button', class: 'quiet', onclick: () => { allBranches = true; fill(); }});
-  const panel = el('section', null, el('h2', null, 'Branches without a task'), list, more);
+  const title = heading('Branches without a task', 0);
+  const list = el('ul', {class: 'label-assignment-list'});
+  const more = action('', 'accent', () => {
+    allBranches = true;
+    fill();
+    list.children[10]?.querySelector('a').focus();
+  });
+  const panel = el('section', {class: 'card labels-panel'}, title, list, more);
   function fill() {
     const rows = known.filter(row => seen.has(row.branch)).map(row => {
       const parts = seen.get(row.branch).parts.filter(({part}) => row.projects.includes(part.project_id));
       return {...row, last: seen.get(row.branch).last, sessions: new Set(parts.map(({item}) => item)).size,
         seconds: parts.reduce((sum, {part}) => sum + part.rounded_seconds, 0)};
     }).sort((a, b) => b.seconds - a.seconds || b.last.localeCompare(a.last));
-    list.replaceChildren(...rows.slice(0, allBranches ? rows.length : 10).map(row => el('li', null,
-      el('span', {class: 'branch-name'}, row.projects.map(id => dot(project(id)?.color)), link({branch: row.branch}, 'report', row.branch)),
-      el('span', {class: 'muted'}, row.seconds ? `${countSessions(row.sessions)}, ${hours(row.seconds)} without a task` : row.projects.map(id => project(id)?.name).join(', ')),
-      el('button', {type: 'button', 'data-focus': `branch-${row.branch}`, 'aria-haspopup': 'listbox', 'aria-label': `Task for ${row.branch}`,
-        onclick: event => pickBranchTask(event.currentTarget, row)}, 'Task…'))));
+    setCount(title, rows.length);
+    list.replaceChildren(...rows.slice(0, allBranches ? rows.length : 10).map(row => branchRow(row,
+      link({branch: row.branch}, 'report', row.branch),
+      row.seconds ? `${countSessions(row.sessions)}, ${hours(row.seconds)} without a task` : branchOwners(row))));
     more.hidden = allBranches || rows.length <= 10;
-    more.textContent = `Show ${rows.length - 10} more`;
+    more.textContent = `Show ${(rows.length - 10).toLocaleString()} more`;
     panel.hidden = !rows.length;
   }
   // Show what is known already, so that nothing moves unless it changed.
@@ -447,37 +470,48 @@ export function branchReview(unassigned) {
   return panel;
 }
 
+function pickSuggestionProject(anchor, {field, value}) {
+  openPicker(anchor, {
+    label: 'Project', placeholder: 'Add to project…',
+    items: [
+      {label: 'New project…', pick: () => editLabel('projects', {patterns: addValue({}, field, value), name: suggestedName(value)})},
+      ...state.report.projects.filter(row => !row.archived).map(row => ({label: row.name, color: row.color, heading: 'Add to',
+        pick: () => edit(`Added to ${row.name}`, saveProjects({id: row.id, record: row, draft: {...row, patterns: addValue(row.patterns, field, value)}})).catch(() => {})})),
+      {label: 'Never count this', heading: 'Not work', pick: () => excludeValue(field, value)},
+    ],
+  });
+}
+
 /** Offer unclaimed activity as new projects, or as attributes of existing ones. */
 export function suggestionPanel() {
-  const chips = el('div', {class: 'chips'});
+  const title = heading('Add to a project, or never count', 0);
+  const list = el('ul', {class: 'label-assignment-list'}, el('li', {class: 'muted'}, 'Loading…'));
   api('/api/suggestions').then(({suggestions}) => {
-    chips.replaceChildren(...suggestions.map(item => el('button', {type: 'button', class: 'label empty-label', 'aria-haspopup': 'listbox', onclick: event => {
-      openPicker(event.currentTarget, {
-        label: 'Project', placeholder: 'Add to project…',
-        items: [
-          {label: 'New project…', pick: () => editLabel('projects', {patterns: addValue({}, item.field, item.value), name: item.value.split('/').at(-1)})},
-          ...state.report.projects.filter(row => !row.archived).map(row => ({label: row.name, color: row.color, heading: 'Add to',
-            pick: () => edit(`Added to ${row.name}`, saveProjects({id: row.id, record: row, draft: {...row, patterns: addValue(row.patterns, item.field, item.value)}})).catch(() => {})})),
-          {label: 'Never count this', heading: 'Not work', pick: () => excludeValue(item.field, item.value)},
-        ],
-      });
-    }}, '+ ', suggestionText(item))));
-  }).catch(() => {});
-  return el('section', {class: 'card padded'}, el('h2', null, 'Add to a project, or never count'), chips);
+    setCount(title, suggestions.length);
+    const rows = suggestions.map(item => el('li', {class: 'label-assignment'},
+      el('div', {class: 'spacer'}, suggestionText(item), el('small', null, entries(item.count))),
+      action('+ Project', 'add', event => pickSuggestionProject(event.currentTarget, item), {
+        'aria-haspopup': 'listbox', 'aria-label': `Assign project for ${item.value}`,
+      })));
+    list.replaceChildren(...(rows.length ? rows : [el('li', {class: 'muted'}, 'No recent unclaimed activity to suggest.')]));
+  }).catch(error => list.replaceChildren(el('li', {class: 'problem'}, error.message)));
+  return el('section', {class: 'card labels-panel'}, title, list);
 }
 
 /** With no projects yet, choose the first ones from recent activity. */
 export function firstRun(recorded) {
-  const list = el('ul', {class: 'checklist'}, el('li', null, 'Loading…'));
+  const title = heading('Choose your projects', 0);
+  const list = el('ul', {class: 'label-onboarding-list'}, el('li', {class: 'muted'}, 'Loading…'));
   const button = el('button', {type: 'button', class: 'primary', disabled: true}, 'Create projects');
   api('/api/suggestions').then(({suggestions}) => {
     const rows = suggestions.map(item => {
       const box = el('input', {type: 'checkbox', onchange: () => { button.disabled = !rows.some(row => row.box.checked); }});
-      const name = el('input', {value: item.value.split('/').at(-1), 'aria-label': `Name for ${item.value}`, oninput: () => { box.checked = true; button.disabled = false; }});
-      return {item, box, name, node: el('li', null, el('label', null, box, el('span', null, suggestionText(item))), name,
-        el('small', null, plural(item.count, 'entry', 'entries')))};
+      const name = el('input', {value: suggestedName(item.value), 'aria-label': `Name for ${item.value}`, oninput: () => { box.checked = true; button.disabled = false; }});
+      return {item, box, name, node: el('li', {class: 'label-onboarding-row'},
+        el('label', {class: 'row'}, box, el('span', null, suggestionText(item), el('small', null, entries(item.count)))), name)};
     });
-    list.replaceChildren(...(rows.length ? rows.map(row => row.node) : [el('li', null, 'No recent activity to suggest projects from.')]));
+    setCount(title, rows.length);
+    list.replaceChildren(...(rows.length ? rows.map(row => row.node) : [el('li', {class: 'muted'}, 'No recent activity to suggest projects from.')]));
     button.addEventListener('click', () => {
       // The same name twice means one project with several attributes.
       const projects = new Map();
@@ -500,7 +534,8 @@ export function firstRun(recorded) {
       edit(`Created ${plural(created.length, 'project', 'projects')}`, saveProjects(...created)).catch(() => {});
     });
   }).catch(error => list.replaceChildren(el('li', {class: 'problem'}, error.message)));
-  return el('section', {class: 'card padded first-run'}, el('h2', null, 'Choose your projects'),
-    el('p', null, `${recorded} recorded in this period. Pick what to report on. Use the same name twice to combine rows.`), list,
-    el('div', {class: 'editor-actions'}, el('button', {type: 'button', onclick: () => editLabel('projects')}, 'Create another way…'), button));
+  return el('section', {class: 'card labels-panel'}, title,
+    el('p', {class: 'muted'}, `${recorded} recorded in this period. Pick what to report on. Use the same name twice to combine rows.`), list,
+    el('div', {class: 'actions label-onboarding-actions'},
+      action('Create another way…', 'accent', () => editLabel('projects'), {'aria-haspopup': 'dialog'}), button));
 }

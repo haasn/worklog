@@ -143,3 +143,70 @@ dialog.label-editor {
   .label-hit { grid-template-columns: minmax(0, 1fr) auto; gap: 0 .4rem; }
   .label-hit small { grid-column: 1 / -1; }
 }
+
+.label-page-header { flex-wrap: wrap; }
+.label-page-list { overflow: hidden; }
+.label-page-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .3rem 1rem;
+  padding: .6rem 1rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.label-page-row:hover { background: var(--well); }
+.label-page-row + .label-page-row { border-top: 1px solid var(--line); }
+.label-page-row > .row { flex: 0 1 14rem; max-width: 100%; }
+.label-page-list .label-page-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  padding-inline: .35rem;
+  color: var(--text);
+  font-weight: 650;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.label-page-rules {
+  flex: 1 1 18rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .5rem;
+  min-width: 0;
+}
+.label-page-rules > span {
+  max-width: 100%;
+  padding: .15rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--well);
+  font-size: .85rem;
+}
+.labels-panel { display: grid; gap: .75rem; padding: 1rem; }
+.labels-panel > .accent { justify-self: start; }
+.labels-panel :is(.label-assignment, .label-onboarding-row) {
+  border-top: 1px solid var(--line);
+  padding-block: .6rem;
+  overflow-wrap: anywhere;
+}
+.label-assignment { display: flex; align-items: center; gap: .75rem; }
+.label-assignment .spacer { min-width: 0; }
+.label-assignment button { flex: none; }
+.label-assignment-name { font-weight: 600; }
+.labels-panel :is(.label-assignment, .label-onboarding-row) small { display: block; }
+.label-onboarding-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(8rem, 40%);
+  align-items: center;
+  gap: .65rem;
+}
+.label-onboarding-row label { cursor: pointer; }
+.label-onboarding-row input { min-width: 0; }
+.label-onboarding-actions { justify-content: flex-end; }
+@media (max-width: 32rem) {
+  .label-page-row { padding-inline: .65rem; }
+  .labels-panel { padding: .75rem; }
+  .label-onboarding-row { grid-template-columns: minmax(0, 1fr); }
+  .label-onboarding-row > input { margin-left: 1.5rem; }
+}
