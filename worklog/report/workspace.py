@@ -18,7 +18,6 @@ from .overview import Ledger, stamp
 from .patterns import EXCLUDED, TITLE, UNSPECIFIC, Patterns, Titles, parse_exclude, parse_projects
 from .projects import git_projects
 
-Records = dict[str, list[dict]]
 # Attributes worth suggesting for a new project. Others are shared or too specific.
 _SUGGESTED = ('project', 'data.repository', 'data.cwd', 'data.title_matches')
 _HOME = re.compile(r'/|~|/(home|Users)')
