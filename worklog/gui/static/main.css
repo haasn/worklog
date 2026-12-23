@@ -107,6 +107,9 @@ input[type=color] { width: 2.6rem; padding: .2rem; }
 .nav-item .sum { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .nav-item[aria-current] :is(.sum, .muted) { color: inherit; }
 .nav-item[aria-current] .dot { box-shadow: 0 0 0 1.5px var(--bg); }
+.nav-ambiguous { display: flex; align-items: center; border-radius: 6px; background: var(--warn-bg); }
+.nav-ambiguous .nav-item { flex: 1; min-width: 0; }
+.ambiguity { min-height: 0; padding: 2px 8px; border: 0; background: transparent; color: var(--warn); }
 .nav-add { font-size: 13px; color: var(--text-2); }
 .nav-item[data-focus=page-settings] { margin-top: auto; }
 main { width: 100%; max-width: 78rem; padding: 24px 32px 5rem; }
@@ -277,7 +280,8 @@ dialog::backdrop { background: rgb(15 21 42 / 35%); }
 .editor-name { display: flex; gap: .5rem; }
 .editor-name input:last-child { flex: 1; min-width: 0; }
 .matches { font-size: .86rem; color: var(--text-2); }
-.shared { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .5rem 0 0; padding: .4rem .75rem .6rem; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: 8px; background: var(--warn-bg); color: var(--text); }
+.shared { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .5rem 0 0; padding: .4rem .75rem .6rem; border: 1px solid var(--border); border-radius: 8px; color: var(--text); }
+.shared.unsettled { border-color: color-mix(in srgb, var(--warn) 35%, transparent); background: var(--warn-bg); }
 .shared legend { float: left; width: 100%; }
 .shared label, .check { display: inline-flex; align-items: center; gap: .4rem; }
 

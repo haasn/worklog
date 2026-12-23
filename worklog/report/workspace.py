@@ -73,6 +73,15 @@ def _read_day(paths: Iterable[Path]) -> list[Event]:
     return list(index.values())
 
 
+def _ambiguous(owners: Iterable[Owners]) -> dict[str, list[str]]:
+    """Find projects sharing entries, at any time, without a decision which of them wins."""
+    found: dict[str, set[str]] = {}
+    for projects in {owner.projects for owner in owners if len(owner.projects) > 1}:
+        for project in projects:
+            found.setdefault(project, set()).update(projects - {project})
+    return {project: sorted(others) for project, others in found.items()}
+
+
 class Workspace:
     def __init__(self) -> None:
         self._lock = Lock()
@@ -126,6 +135,7 @@ class Workspace:
         ledger = self._ledger()
         result = self._review(ledger, params)
         return result | {'config': settings.describe(load_config()),
+                         'ambiguous': _ambiguous(ledger.owners),
                          'policy': ledger.policy, 'projects': ledger.records['projects'],
                          'tasks': ledger.records['tasks'], 'exclude': ledger.records['exclude'][0]['patterns']}
 
