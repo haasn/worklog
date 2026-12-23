@@ -3,7 +3,7 @@ import {chart} from './chart.js';
 import {shade} from './colors.js';
 import {el} from './dom.js';
 import {fieldName, pickAttribute, pickValue} from './fields.js';
-import {editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
+import {branchReview, editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, popoverOpen} from './picker.js';
 import {isShort, pickTask, preferProject, sessionDays, sessionRows} from './sessions.js';
@@ -156,6 +156,7 @@ function reviewPage() {
     el('span', {class: 'spacer'}), action), sessionRows(sessions));
   return [toolbar(),
     !count && !unassigned.length && el('p', {class: 'card empty'}, 'Nothing to review in this period.'),
+    branchReview(unassigned),
     conflicts.length > 0 && el('section', null, el('h2', null, 'Which task?'), el('div', {class: 'card'}, sessionRows(conflicts))),
     pairs.size > 0 && el('section', null, el('h2', null, 'Which project?'), [...pairs].map(([key, rows]) =>
       group(key, el('span', null, rows[0].ids.map(id => project(id)?.name).join(' or ')), rows.map(({item}) => item),

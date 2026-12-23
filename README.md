@@ -92,7 +92,7 @@ The dashboard has no login: any local user who can reach the port can read and e
 - The **sidebar** lists your projects and tasks with their hours in the selected period. Click one to see only its time; this replaces all other filters. **Project settings** or **Task settings** at the top right then edits it.
 - **Report** covers one period, which you choose at the top, next to any filters. Click a column of the chart to open that day, month or year. Open a session to split it, change its times, merge it with another or exclude it. Every change applies at once and can be undone.
 - **Parallel work** counts for every project and task it belongs to, so the total can exceed the elapsed time below it. See [Accounting](docs/reporting.md#accounting).
-- **Review** lists work without a task or with several possible ones, and activity matching several projects.
+- **Review** lists branches without a task, work without a task or with several possible ones, and activity matching several projects.
 - **Settings** has the timezone, rounding, how finely parallel work is counted, the gap which ends a session, and the sources to import. It edits the same `config.toml` and keeps your comments.
 
 **Download JSON** exports the summary on screen. To get the same format from the CLI:

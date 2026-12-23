@@ -3,8 +3,8 @@ import {el} from './dom.js';
 import {fieldName, nextColor, patternName, pickAttribute, pickValue} from './fields.js';
 import {addRegex, addValue, listPatterns, patternKey, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
-import {edit, keepFilter, project, state, timezone} from './state.js';
-import {timeLabel} from './time.js';
+import {edit, keepFilter, link, project, state, timezone} from './state.js';
+import {hours, timeLabel} from './time.js';
 
 const projectIds = () => state.report.projects.map(row => row.id);
 
@@ -245,6 +245,51 @@ function branchPanel() {
     chips.replaceChildren(...rows.slice(0, 16).map(item), ...(more ? [more] : []));
     panel.hidden = !rows.length;
   }).catch(() => {});
+  return panel;
+}
+
+let known = [];
+let allBranches = false;
+
+/**
+ * List the branches of the sessions on screen which no task matches.
+ *
+ * `unassigned` has the parts of sessions without a task. Branches of other
+ * sessions come last, as they can still deserve their own task.
+ */
+export function branchReview(unassigned) {
+  const seen = new Map();
+  const visit = (sessions, change) => {
+    for (const session of sessions) {
+      for (const branch of new Set(session.tags.map(tag => tag.branch).filter(Boolean))) {
+        if (!seen.has(branch)) seen.set(branch, {parts: [], last: ''});
+        change(seen.get(branch), session);
+      }
+    }
+  };
+  visit(state.report.sessions, (item, session) => { if (session.end > item.last) item.last = session.end; });
+  for (const {item, part} of unassigned) visit([item], ({parts}) => parts.push({item, part}));
+  const list = el('ul', {class: 'card label-list branch-list'});
+  const more = el('button', {type: 'button', class: 'quiet', onclick: () => { allBranches = true; fill(); }});
+  const panel = el('section', null, el('h2', null, 'Branches without a task'), list, more);
+  function fill() {
+    const rows = known.filter(row => seen.has(row.branch)).map(row => {
+      const parts = seen.get(row.branch).parts.filter(({part}) => row.projects.includes(part.project_id));
+      return {...row, last: seen.get(row.branch).last, sessions: new Set(parts.map(({item}) => item)).size,
+        seconds: parts.reduce((sum, {part}) => sum + part.rounded_seconds, 0)};
+    }).sort((a, b) => b.seconds - a.seconds || b.last.localeCompare(a.last));
+    list.replaceChildren(...rows.slice(0, allBranches ? rows.length : 10).map(row => el('li', null,
+      el('span', {class: 'branch-name'}, row.projects.map(id => dot(project(id)?.color)), link({branch: row.branch}, 'report', row.branch)),
+      el('span', {class: 'muted'}, row.seconds ? `${row.sessions} ${row.sessions === 1 ? 'session' : 'sessions'}, ${hours(row.seconds)} without a task` : row.projects.map(id => project(id)?.name).join(', ')),
+      el('button', {type: 'button', 'data-focus': `branch-${row.branch}`, 'aria-haspopup': 'listbox', 'aria-label': `Task for ${row.branch}`,
+        onclick: event => pickBranchTask(event.currentTarget, row)}, 'Task…'))));
+    more.hidden = allBranches || rows.length <= 10;
+    more.textContent = `Show ${rows.length - 10} more`;
+    panel.hidden = !rows.length;
+  }
+  // Show what is known already, so that nothing moves unless it changed.
+  fill();
+  freeBranches([]).then(rows => { known = rows; if (panel.isConnected) fill(); }).catch(() => {});
   return panel;
 }
 

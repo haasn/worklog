@@ -248,6 +248,9 @@ td, th { padding: .4rem .75rem; }
 .label-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; padding: .5rem 1rem; cursor: pointer; }
 .label-list li:hover { background: var(--bg-2); }
 .label-list li + li { border-top: 1px solid var(--border); }
+.branch-list li { cursor: default; }
+.branch-list button { margin-left: auto; }
+.branch-name { display: flex; align-items: center; gap: .4rem; font-weight: 600; overflow-wrap: anywhere; }
 .label-list .archived { opacity: .6; }
 .label-name { display: flex; align-items: center; gap: .5rem; min-width: 12rem; border: 0; padding: 0; background: transparent !important; font-weight: 600; text-align: left; }
 .checklist { display: grid; gap: .35rem; }
