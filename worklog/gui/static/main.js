@@ -12,7 +12,7 @@ import {currentToast, dismiss, edit, link, load, navigate, onChange, page, proje
 import {byName, countSessions} from './text.js';
 import {formatDate, hours} from './time.js';
 
-const pages = {report: 'Report', projects: 'Projects', tasks: 'Tasks', settings: 'Settings'};
+const pages = {report: 'Overview', projects: 'Projects', tasks: 'Tasks', settings: 'Settings'};
 const groupings = {project: 'Project', task: 'Task', day: 'Day', month: 'Month', year: 'Year', source: 'Source', machine: 'Machine', repository: 'Repository', branch: 'Branch'};
 const kept = ['date', 'after', 'before', 'group_by'];
 const reserved = [...kept, 'project', 'task'];
