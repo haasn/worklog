@@ -353,8 +353,8 @@ def _edit_config(update: Callable[[str], str]) -> None:
 
 def load_profiles() -> dict[str, dict]:
     config = tomllib.loads(_read_config(config_path()))
-    if config.keys() - {*_SECTIONS, 'project', 'report'}:
-        raise ValueError('expected [source.NAME], [project.NAME] or [report] sections')
+    if config.keys() - {*_SECTIONS, 'project', 'report', 'exclude'}:
+        raise ValueError('expected [source.NAME], [project.NAME], [report] or [exclude] sections')
     return sources(config)
 
 

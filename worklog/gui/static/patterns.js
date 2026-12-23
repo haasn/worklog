@@ -39,7 +39,7 @@ export function projectTable({name, color, archived, over = [], patterns = {}}) 
 /** Make an ID from a name, which is the name of the table. */
 export function projectId(name, taken) {
   const base = name.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
-  const used = [...taken, 'none', 'several'];
+  const used = [...taken, 'none', 'several', 'excluded'];
   let id = base;
   for (let number = 2; used.includes(id); number++) id = `${base}-${number}`;
   return id;
