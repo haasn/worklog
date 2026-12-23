@@ -150,10 +150,10 @@ function reviewPage() {
   const {conflicts, ambiguous, unassigned, count} = pending();
   const pairs = Map.groupBy(ambiguous.flatMap(item => item.ambiguous.map(ids => ({key: ids.join(), ids, item}))), ({key}) => key);
   const owners = Map.groupBy(unassigned, ({part}) => part.project_id);
-  const group = (key, title, sessions, action, seconds = sessions.reduce((sum, item) => sum + item.rounded_seconds, 0)) => el('details', {class: 'card group', open: openGroups.has(key),
+  const group = (key, title, sessions, action, {owner, seconds = sessions.reduce((sum, item) => sum + item.rounded_seconds, 0)} = {}) => el('details', {class: 'card group', open: openGroups.has(key),
     ontoggle: event => { if (event.target.open) openGroups.add(key); else openGroups.delete(key); }},
   el('summary', null, title, el('span', {class: 'muted'}, `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}, ${hours(seconds)}`),
-    el('span', {class: 'spacer'}), action), sessionRows(sessions));
+    el('span', {class: 'spacer'}), action), sessionRows(sessions, owner));
   return [toolbar(),
     !count && !unassigned.length && el('p', {class: 'card empty'}, 'Nothing to review in this period.'),
     branchReview(unassigned),
@@ -165,7 +165,7 @@ function reviewPage() {
     unassigned.length > 0 && el('section', null, el('h2', null, 'No task yet'), [...owners].map(([id, rows]) =>
       group(`task-${id}`, el('span', {class: 'project-name'}, dot(project(id)?.color), project(id)?.name ?? 'Several projects'), rows.map(({item}) => item),
         el('button', {type: 'button', 'data-focus': `label-${id}`, onclick: event => { event.preventDefault(); pickTask(event.currentTarget, {sessions: rows.map(({item}) => item), owner: id}); }}, 'Label all…'),
-        rows.reduce((sum, {part}) => sum + part.rounded_seconds, 0)))),
+        {owner: id, seconds: rows.reduce((sum, {part}) => sum + part.rounded_seconds, 0)}))),
   ];
 }
 

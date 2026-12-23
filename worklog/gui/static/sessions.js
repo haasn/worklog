@@ -16,6 +16,7 @@ const details = new WeakMap();
 let shownDays = DAYS;
 let shownFor;
 let showShort = false;
+let showEverything = false;
 
 const iso = value => new Date(value).toISOString();
 const ms = value => Date.parse(value);
@@ -205,7 +206,8 @@ function tagLink({title, ...tag}) {
   return node;
 }
 
-function sessionRow(session, siblings) {
+/** With `owner`, only show the details of that project at first. */
+function sessionRow(session, siblings, owner) {
   const open = expanded.has(session.id);
   const toggle = () => { if (!expanded.delete(session.id)) expanded.add(session.id); update(); };
   const selected = covered(session);
@@ -226,7 +228,7 @@ function sessionRow(session, siblings) {
         parts.map(item => el('div', {class: 'session-part'}, taskCell(item), el('div', {class: 'session-projects'}, projectName(session, item)),
           duration(item.rounded_seconds, item.actual_seconds))),
         details.flat().length > 0 && el('div', {class: 'session-projects session-details'}, details)]),
-    open && sessionPanel(session, siblings));
+    open && sessionPanel(session, siblings, owner));
 }
 
 /** A zoomed track to split a session, or drag its edges. */
@@ -353,7 +355,7 @@ function addForm(anchor, date) {
   start.focus();
 }
 
-function sessionPanel(session, siblings) {
+function sessionPanel(session, siblings, owner) {
   const node = el('div', {class: 'session-panel'});
   const point = session.start === session.end;
   const index = siblings.indexOf(session);
@@ -369,6 +371,7 @@ function sessionPanel(session, siblings) {
       ['session', {op: 'merge', ids: [session.id, other.id]}])}, `${label} ${sessionTimes(other, timezone())}`);
   const excluded = session.status === 'excluded';
   const track = el('div');
+  const scope = el('div', {hidden: true});
   const prompts = el('div');
   const attributes = el('div');
   const entries = el('div', {class: 'entries'}, el('p', {class: 'hint'}, 'Loading…'));
@@ -378,12 +381,22 @@ function sessionPanel(session, siblings) {
     merge(siblings[index - 1], '↑ Merge with'), merge(siblings[index + 1], '↓ Merge with'),
     !point && el('button', {type: 'button', 'data-focus': 'exclude', onclick: () => change(session, excluded ? 'Included the session' : 'Excluded the session',
       ['session', {op: 'exclude', ids: [session.id], excluded: !excluded}])}, excluded ? 'Include' : 'Exclude'),
-    session.edited && el('button', {type: 'button', onclick: () => reset(session)}, 'Back to automatic')), prompts, attributes, entries);
+    session.edited && el('button', {type: 'button', onclick: () => reset(session)}, 'Back to automatic')), scope, prompts, attributes, entries);
   detail(session).then(result => {
     if (!point) track.replaceChildren(editTrack(session, result.spans));
-    if (projectsOf(session).some(Boolean)) prompts.replaceChildren(promptList(result.entries));
-    attributes.replaceChildren(attributeList(result.entries));
-    entries.replaceChildren(entryList(session, result.entries));
+    const own = result.entries.filter(entry => entry.projects.includes(owner));
+    const choices = [[`Only ${project(owner)?.name}`, false], ['Everything', true]].map(([label, everything]) =>
+      el('button', {type: 'button', onclick: () => { showEverything = everything; fillPanel(); }}, label));
+    scope.append(el('div', {class: 'segmented', role: 'group', 'aria-label': 'Show'}, choices));
+    scope.hidden = !own.length || own.length === result.entries.length;
+    const fillPanel = () => {
+      const shown = scope.hidden || showEverything ? result.entries : own;
+      choices.forEach((button, number) => button.setAttribute('aria-pressed', String(showEverything === !!number)));
+      if (projectsOf(session).some(Boolean)) prompts.replaceChildren(promptList(shown));
+      attributes.replaceChildren(attributeList(shown));
+      entries.replaceChildren(entryList(session, shown));
+    };
+    fillPanel();
   }, error => entries.replaceChildren(el('p', {class: 'hint'}, error.message)));
   return node;
 }
@@ -473,7 +486,7 @@ function pickEntryProject(anchor, session, entries) {
   });
 }
 
-export const sessionRows = sessions => el('ul', {class: 'sessions'}, sessions.map(item => sessionRow(item, sessions)));
+export const sessionRows = (sessions, owner) => el('ul', {class: 'sessions'}, sessions.map(item => sessionRow(item, sessions, owner)));
 
 /** All sessions of the report by day, the latest day first. */
 export function sessionDays() {
@@ -483,6 +496,7 @@ export function sessionDays() {
   const relevant = sessions.filter(item => unclaimed || item.status !== 'unclaimed');
   const short = relevant.filter(isShort);
   const listed = sessions.filter(item => expanded.has(item.id) || (relevant.includes(item) && (showShort || !isShort(item))));
+  const owner = project(query().get('project'))?.id;
   const {start: from} = state.report.summary.period;
   const days = Map.groupBy(listed, item => {
     const date = localDate(new Date(item.start), timezone());
@@ -496,7 +510,7 @@ export function sessionDays() {
         el('button', {type: 'button', class: 'quiet', 'data-focus': `add-${date}`, onclick: event => addForm(event.currentTarget, date)}, '+ Session'),
         el('strong', null, hours(dayTotal(date, relevant)))),
       dayTrack(date, sessions),
-      el('ul', {class: 'sessions'}, days.get(date).map(item => sessionRow(item, listed))))),
+      el('ul', {class: 'sessions'}, days.get(date).map(item => sessionRow(item, listed, owner))))),
     dates.length > shownDays && el('button', {type: 'button', onclick: () => { shownDays += DAYS; update(); }}, `Show ${dates.length - shownDays} more days`),
     short.length > 0 && el('button', {type: 'button', class: 'quiet', 'data-focus': 'short', onclick: () => { showShort = !showShort; update(); }},
       showShort ? 'Hide sessions that round to zero' : `Show ${short.length} ${short.length === 1 ? 'session' : 'sessions'} that round to zero`));
