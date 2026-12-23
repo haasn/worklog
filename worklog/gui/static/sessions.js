@@ -212,20 +212,35 @@ function excludeAction(session, focusPrefix) {
   {class: 'quiet', 'data-focus': `${focusPrefix}exclude-${session.start}`});
 }
 
-function sessionPanel(session, owner, showDate, focusPrefix) {
+// Kept when an edit renders the page again.
+const expandedParts = new Set();
+
+function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
   const zone = timezone();
   const inProject = session.parts.some(part => part.project_id != null && part.project_id !== 'excluded');
   const panel = el('article', {class: 'session-evidence', 'aria-label': `Evidence for ${timeLabel(session.start, zone, true)}`});
+  const tasks = el('div', {class: 'actions'});
+  const partList = el('div', {class: 'session-parts'});
+  const partTask = part => session.status !== 'excluded' && part.project_id !== 'excluded' && taskButton(session, part, focusPrefix);
+  function showParts() {
+    const expanded = expandedParts.has(session.id), others = session.parts.length - 1;
+    const toggle = others > 0 && action(expanded ? 'Show less' : `+${others} more`, () => {
+      if (!expandedParts.delete(session.id)) expandedParts.add(session.id);
+      showParts();
+      tasks.lastChild.focus();
+    }, {class: 'quiet', 'aria-expanded': String(expanded), title: expanded ? null : 'Show all projects of this session', 'data-focus': `${focusPrefix}parts-${session.start}`});
+    tasks.replaceChildren(...[!(expanded && toggle) && partTask(mainPart(parts)), toggle].filter(Boolean));
+    partList.replaceChildren(...(expanded && toggle ? session.parts.map(part => el('div', {class: 'session-part'}, projectName(session, part),
+      el('small', {title: `${hours(part.rounded_seconds)} rounded`}, hours(part.actual_seconds)), partTask(part))) : []));
+  }
+  showParts();
   const controls = el('header', {class: 'session-evidence-header'},
     el('div', {class: 'row session-evidence-controls'},
       action([sessionTimes(session, zone), ' ', el('small', null, hours(session.actual_seconds)), el('span', {'aria-hidden': 'true'}, '✎')],
         anchor => adjustTime(anchor, session), {class: 'quiet session-adjust', title: 'Adjust start and end', 'data-focus': `${focusPrefix}time-${session.start}`}),
-      el('span', {class: 'spacer'}),
-      session.status !== 'excluded' && session.parts.filter(part => part.project_id !== 'excluded').map(part => taskButton(session, part, focusPrefix))),
+      el('span', {class: 'spacer'}), tasks),
     el('small', {class: 'session-evidence-date', hidden: !showDate}, formatDate(localDate(new Date(session.start), zone), {weekday: 'short', day: 'numeric', month: 'short'})),
-    el('div', {class: 'row session-evidence-context'},
-      session.parts.length > 1 && session.parts.map(part => el('small', null, projectName(session, part), ' · ', hours(part.rounded_seconds), ' rounded / ', hours(part.actual_seconds), ' actual')),
-      ownerButtons(session, focusPrefix)));
+    partList, el('div', {class: 'row session-evidence-context'}, ownerButtons(session, focusPrefix)));
   const evidence = el('section', {class: 'session-evidence-body'});
   panel.append(controls, evidence);
   const load = () => {
@@ -591,11 +606,12 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {revie
     paint(ids);
     actions(selected);
     const stack = document.createDocumentFragment();
-    for (const {session} of selected) {
+    for (const slot of selected) {
+      const {session} = slot;
       if (!holders.has(session.id)) {
         const holder = el('div', {class: 'session-evidence-slot'});
         holders.set(session.id, holder);
-        observer.observe(holder, () => holder.replaceChildren(sessionPanel(session, owner, selectedIds.size > 1, evidenceFocus)));
+        observer.observe(holder, () => holder.replaceChildren(sessionPanel(slot, owner, selectedIds.size > 1, evidenceFocus)));
       }
       const holder = holders.get(session.id);
       if (holder.hasChildNodes()) holder.querySelector('.session-evidence-date').hidden = ids.size === 1;
