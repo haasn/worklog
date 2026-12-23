@@ -221,9 +221,9 @@ function navigation(current) {
     seconds > 0 && el('span', {class: 'sum'}, hours(seconds))];
   const projectItem = (id, row) => item(id, id === owner, {project: id}, 'report', content(times[id], row, 'Outside'));
   const taskItem = (id, row) => item(`task-${id}`, id === label, {task: id}, 'report', content(taskTimes[id], row, 'No task'));
-  const tasks = (state.report?.tasks ?? []).filter(row => row.id === label || taskTimes[row.id] || !row.archived)
+  const tasks = (state.report?.tasks ?? []).filter(row => row.id === label || !row.archived)
     .sort((a, b) => a.name.localeCompare(b.name));
-  const rows = (state.report?.projects ?? []).filter(row => !row.archived || times[row.id]).sort((a, b) => a.name.localeCompare(b.name));
+  const rows = (state.report?.projects ?? []).filter(row => row.id === owner || !row.archived).sort((a, b) => a.name.localeCompare(b.name));
   const add = (kind, name) => el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `nav-new-${kind}`, disabled: !state.report, onclick: () => editLabel(kind)}, name);
   return [pageItem('report'), pageItem('review', 'Review', count > 0 && el('span', {class: 'count'}, count)),
     el('div', {class: 'nav-group'}, el('h2', null, 'Projects'), rows.map(row => projectItem(row.id, row)),

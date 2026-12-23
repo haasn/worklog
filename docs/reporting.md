@@ -14,7 +14,7 @@ Tasks have the same patterns, but the dashboard stores them as records.
 - An entry belongs to one project. If several match equally well, choose which one wins, either always (`over`) or only for some entries.
 - A session is divided into parts, one for each task within a project. A task can be linked to any number of projects, and then only matches within them.
 - The ID of a project identifies it in tasks and edits. Change the `name` instead of the ID to rename one.
-- Archived projects and tasks are no longer offered, but still match.
+- Archived projects and tasks are no longer offered or listed in the sidebar, but still match.
 
 An `[exclude]` table has the same patterns, for activity which is not work, such as `cwd = '^~/dev/foo(/|$)'`. It only counts towards the excluded time, along with unmatched activity around it. It wins over projects, unless only free text matches it and something else matches a project. While other work is going on, that gets the time instead. A focused window needs no other evidence to be excluded. Choosing a project for an entry by hand, or a task for a session with nothing else in it, makes it count again.
 
