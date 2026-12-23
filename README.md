@@ -7,14 +7,14 @@ Requires Python 3.11+ on Linux. Run `python3 -m worklog --help` from the checkou
 ## Install from a checkout
 
 ```sh
-git clone REPOSITORY_URL ~/dev/worklog
-cd ~/dev/worklog
+git clone REPOSITORY_URL worklog
+cd worklog
 ./install.sh
 ```
 
 Run as your own user. The Bash installer writes `~/bin/worklog` and three systemd user units without root or pip. Add `~/bin` to `PATH` if necessary (`fish_add_path ~/bin` in fish). Keep the checkout in place: the launcher uses it directly, so `git pull --ff-only` updates the code. A dashboard running in the background needs a restart afterwards. Rerun the installer if you move the checkout or change the units. `--force` permits replacing an existing launcher or modified units, not your configuration.
 
-On first setup, the installer offers sources detected at their default paths or by the presence of an ActivityWatch server executable. It preserves an existing `config.toml`. All prompts default to no; noninteractive installs don't enable sources or start any unit.
+On first setup, the installer offers sources detected at their default paths or by the presence of an ActivityWatch server executable, and asks for the directory of your Git repositories. It preserves an existing `config.toml`. All prompts default to no; noninteractive installs don't enable sources or start any unit.
 
 **Before starting the timer on another machine**, check that its hostname is unique and set up synchronization of `activity/` (see [Storage](#storage)). To reuse settings, copy `config.toml` before installation and disable sources not available locally. Never copy checkpoints between machines.
 
