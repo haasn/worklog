@@ -47,6 +47,21 @@ class AgentTest(unittest.TestCase):
         (self.root / 'state/claude.json').unlink()
         self.assertEqual(self.poll('claude'), {'duplicate': 2})
 
+    def test_claude_reads_several_directories(self):
+        prompt = dict(project='/code/a', timestamp=1234, sessionId='s', display='fix it')
+        folders = [self.root / name for name in ('missing', 'one', 'two')]
+        for number, folder in enumerate(folders[1:]):
+            folder.mkdir()
+            append(folder / 'history.jsonl', dict(prompt, timestamp=number))
+        self.config.options['claude']['path'] = [str(folder) for folder in folders]
+        with self.assertRaises(FileNotFoundError):
+            self.poll('claude')
+        self.assertEqual(len(events(self.root / 'activity')), 2)
+        self.config.options['claude']['path'] = [str(folder) for folder in folders[1:]]
+        self.assertEqual(self.poll('claude'), {})
+        append(folders[1] / 'history.jsonl', dict(prompt, timestamp=5))
+        self.assertEqual(self.poll('claude'), {'new': 1})
+
     def test_pi_fork_and_resumed_session(self):
         folder = self.sessions / 'project'
         folder.mkdir(parents=True)

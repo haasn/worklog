@@ -161,6 +161,8 @@ def configure(name: str, assignments: list[str]) -> None:
             if value not in ('true', 'false'):
                 raise ValueError('enabled must be true or false')
             value = value == 'true'
+        elif key == 'path' and name == 'claude' and ',' in value:
+            value = [str(Path(part.strip()).expanduser().absolute()) for part in value.split(',') if part.strip()]
         elif key == 'path':
             value = str(Path(value).expanduser().absolute())
         elif key == 'instance':
