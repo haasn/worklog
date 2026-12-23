@@ -20,6 +20,8 @@ _ZED = re.compile(r'(.+) — (.+)')
 _KONSOLE = re.compile(r'(.+) : (\S+) — Konsole')
 # Says whose account pays for Claude, not what it works on.
 _ACCOUNT = re.compile(r'''\s*CLAUDE_CONFIG_DIR=(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])*\s+(?=\S)''')
+# The address of an issue or pull request on GitLab, or on GitHub and Forgejo.
+_ITEM = re.compile(r'[^/]+/(?:(.+?)/-|([^/]+/[^/]+))/(merge_requests|pulls?|issues|work_items)/([1-9]\d{0,8})(?:/.*)?')
 SECOND = 10**6
 _REWRITE = re.compile(r'(?:(?:fixup|squash|amend)! )+')
 # Branches with all kinds of work.
@@ -64,6 +66,16 @@ def _from_title(app: str, title: str) -> dict[str, object]:
     return {}
 
 
+def _from_page(page: str) -> dict[str, object]:
+    """Link to a page, and find which issue or pull request it is about."""
+    data: dict[str, object] = {'url': f'https://{page}'}
+    if match := _ITEM.fullmatch(page):
+        nested, repository, kind, number = match.groups()
+        data |= {'repository': nested or repository, 'item_number': int(number),
+                 'item_kind': 'issue' if kind in ('issues', 'work_items') else 'pull_request'}
+    return data
+
+
 def _expand(event: Event) -> tuple[Event, tuple[Attribute, ...]]:
     """Derive more attributes, and separate those to hide."""
     data = event.get('data', {})
@@ -71,6 +83,8 @@ def _expand(event: Event) -> tuple[Event, tuple[Attribute, ...]]:
     if event['source'] == 'activitywatch' and isinstance(title, str):
         rest = {key: value for key, value in data.items() if key != 'title'}
         return {**event, 'data': rest | _from_title(str(data.get('app', '')), title)}, ((TITLE, title),)
+    if event['source'] == 'firefox' and isinstance(data.get('page'), str):
+        return {**event, 'data': _from_page(data['page']) | data}, ()
     if event['source'] == 'fish' and 'program' in data:
         command = ' '.join(str(data[key]) for key in ('program', 'args') if key in data)
         if match := _ACCOUNT.match(command):

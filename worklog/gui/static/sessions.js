@@ -158,7 +158,7 @@ function projectName(session, part) {
 const ownerButtons = (session, focusPrefix) => session.ambiguous.map(ids => el('button', {type: 'button', class: 'label warning', 'data-focus': `${focusPrefix}owner-${session.start}-${ids}`, 'aria-haspopup': 'listbox',
   onclick: event => pickOwner(event.currentTarget, session, ids)}, `${names(ids)}?`));
 
-function tagLink({title, ...tag}) {
+function tagLink({title, visited, ...tag}) {
   const number = tag['data.item_number'];
   const node = link(tag, 'report', number ? `${tag.repository?.split('/').at(-1) ?? ''}#${number}` : tag.branch);
   node.className = 'tag';
@@ -428,9 +428,10 @@ function rowButton(slot, focusPrefix) {
   const {session, parts, actual} = slot;
   const main = mainPart(parts);
   const suggested = candidateNames(main);
-  const items = Map.groupBy(session.tags, tag => !!tag['data.item_number']);
-  const tags = [...(items.get(true) ?? []).map(tag => `${tag['data.item_kind'] === 'pull_request' ? '!' : '#'}${tag['data.item_number']}`),
-    ...(items.get(false) ?? []).map(tag => tag.branch)].filter(Boolean);
+  // Reading about something says less than working on it.
+  const order = tag => tag.visited ? 2 : tag['data.item_number'] ? 0 : 1;
+  const tags = session.tags.toSorted((a, b) => order(a) - order(b))
+    .map(tag => tag['data.item_number'] ? `${tag['data.item_kind'] === 'pull_request' ? '!' : '#'}${tag['data.item_number']}` : tag.branch).filter(Boolean);
   const context = tags.length > 0 && [tags.slice(0, 2).join(' · '), more(tags, 2)];
   const decision = slot.pending && (session.ambiguous.length ? session.ambiguous.map(names).join(', ') + '?' : suggested ? `${suggested}?` : 'No task');
   const assigned = session.status === 'excluded' ? 'Excluded' : task(main.task_id)?.name;

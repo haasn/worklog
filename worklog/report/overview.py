@@ -197,12 +197,12 @@ def _seconds(value: float) -> float:
     return round(value / SECOND, 6)
 
 
-def _tags(events: Iterable[Event]) -> list[dict[str, str]]:
+def _tags(events: Iterable[Event]) -> list[dict[str, str | bool]]:
     """List the branches, issues and pull requests of a session, each as the filters which find it.
 
-    Issues and pull requests also have their `title`, if known.
+    Issues and pull requests also have their `title`, if known, and are `visited` if there is only a visit to their page.
     """
-    tags: dict[tuple, dict[str, str]] = {}
+    tags: dict[tuple, dict[str, str | bool]] = {}
     for event in events:
         data = event.get('data', {})
         if 'branch' in event:
@@ -211,6 +211,7 @@ def _tags(events: Iterable[Event]) -> list[dict[str, str]]:
             tag = tags.setdefault(('item', data.get('repository'), data.get('item_kind'), data['item_number']), {})
             if 'item_title' in data:
                 tag['title'] = data['item_title']
+            tag['visited'] = tag.get('visited', True) and event['source'] == 'firefox'
     fields = {'branch': ('branch',), 'item': ('repository', 'data.item_kind', 'data.item_number')}
     return [{field: str(value) for field, value in zip(fields[kind], values) if value is not None} | tag
             for (kind, *values), tag in tags.items()]

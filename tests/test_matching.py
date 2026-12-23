@@ -65,6 +65,20 @@ class MatchingTest(unittest.TestCase):
         self.assertEqual(self.classify(event('e', project='y'), projects, tasks)[1], {'linked', 'free'})
         self.assertEqual(self.classify(event('e', project='z'), projects, tasks)[1], {'free'})
 
+    def test_visited_issues_and_pull_requests(self):
+        for page, expected in (
+                ('git.example/a/b/c/-/merge_requests/12/diffs', ('a/b/c', 'pull_request', '12')),
+                ('git.example/a/b/-/work_items/3', ('a/b', 'issue', '3')),
+                ('git.example/a/b/pull/4/files', ('a/b', 'pull_request', '4')),
+                ('git.example/a/b/pulls/5', ('a/b', 'pull_request', '5')),
+                ('git.example/a/b/issues/6', ('a/b', 'issue', '6')),
+                ('git.example/a/b/-/merge_requests', (None, None, None)),
+                ('git.example/a/b/issues/new', (None, None, None))):
+            with self.subTest(page=page):
+                item, = entries([event('e', source='firefox', data={'page': page})])
+                found = dict(item.attributes)
+                self.assertEqual(tuple(map(found.get, ('repository', 'data.item_kind', 'data.item_number'))), expected)
+
     def test_the_account_of_claude_is_not_what_it_works_on(self):
         for program, args, expected in (
                 ('CLAUDE_CONFIG_DIR=~/work/.claude', 'claude --resume', ('claude', '--resume')),

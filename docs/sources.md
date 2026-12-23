@@ -53,7 +53,7 @@ firefox.page_title = 'Example'
 
 **Other visits are never recorded.** Patterns of tasks don't count. To record pages which belong to no project, use `worklog config firefox match=REGEX`, for the full address or the title. Add `ignore=REGEX` for exceptions, such as login pages. All profiles in the default locations are read, or only `path=PROFILE`.
 
-Each visit produces a `web.visit` point with `data.page`, the address without its query, and `data.page_title`. Firefox locks its database, so every poll reads a temporary copy; consider `interval=1h`. Visits synced between machines count once. After a pattern changes, the next import checks all existing visits again, but keeps those already recorded. With an `interval`, `worklog import firefox` does so at once.
+Each visit produces a `web.visit` point with `data.page`, the address without its query, and `data.page_title`. Firefox locks its database, so every poll reads a temporary copy; consider `interval=1h`. Visits synced between machines count once. Reports also find the repository and number of issues and pull requests in the address. After a pattern changes, the next import checks all existing visits again, but keeps those already recorded. With an `interval`, `worklog import firefox` does so at once.
 
 ## Fish history
 
