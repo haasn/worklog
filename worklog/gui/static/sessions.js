@@ -225,8 +225,7 @@ function sessionPanel(session, owner, showDate, focusPrefix) {
     el('small', {class: 'session-evidence-date', hidden: !showDate}, formatDate(localDate(new Date(session.start), zone), {weekday: 'short', day: 'numeric', month: 'short'})),
     el('div', {class: 'row session-evidence-context'},
       session.parts.length > 1 && session.parts.map(part => el('small', null, projectName(session, part), ' · ', hours(part.rounded_seconds), ' rounded / ', hours(part.actual_seconds), ' actual')),
-      ownerButtons(session, focusPrefix), session.tags.map(tagLink)),
-    session.edited && action('Back to automatic', () => reset(session), {class: 'quiet'}));
+      ownerButtons(session, focusPrefix)));
   const evidence = el('section', {class: 'session-evidence-body'});
   panel.append(controls, evidence);
   const load = () => {
@@ -244,7 +243,7 @@ function sessionPanel(session, owner, showDate, focusPrefix) {
         const groups = groupEntries(shown);
         view.replaceChildren(...(inProject ? transcripts(shown) : []),
           el('div', {class: 'row session-activity-heading'}, el('h3', null, 'Activity'), scope),
-          activityList(groups), recordedDetails(shown, groups, inProject));
+          activityList(groups), recordedDetails(session, shown, groups, inProject));
       }
       evidence.replaceChildren(view);
       render();
@@ -349,7 +348,7 @@ function activityList(groups) {
   return el('div', null, list, more);
 }
 
-function recordedDetails(entries, groups, inProject) {
+function recordedDetails(session, entries, groups, inProject) {
   const body = el('div');
   return el('details', {class: 'session-recorded', ontoggle: event => {
     if (!event.currentTarget.open || body.hasChildNodes()) return;
@@ -364,7 +363,8 @@ function recordedDetails(entries, groups, inProject) {
         action([owner && dot(owner.color), owner?.name ?? (entry.projects.length ? names(entry.projects) : '+ Project')],
           anchor => pickEntryProject(anchor, group.entries), {class: 'label', 'aria-label': 'Change the project of this activity', 'aria-haspopup': 'listbox'}));
     }, 100, 100);
-    body.append(attributeList(entries), list);
+    body.append(el('div', {class: 'row session-recorded-tags'}, session.tags.map(tagLink),
+      session.edited && action('Back to automatic', () => reset(session), {class: 'quiet'})), attributeList(entries), list);
     if (more) body.append(more);
   }}, el('summary', null, `Recorded details · ${plural(entries.length, 'entry', 'entries')}`), body);
 }
