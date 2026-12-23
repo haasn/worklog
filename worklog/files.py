@@ -46,6 +46,7 @@ def sync_dir(path: Path) -> None:
 
 def replace_file(path: Path, content: bytes) -> None:
     """Replace a file atomically. Only its owner can read the new one."""
+    check_writable(path)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         try:
             tmp.write(content)

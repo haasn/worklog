@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .config import FORGES, SOURCES, Config
 from .credentials import tokens_for
-from .files import replace_file
+from .files import check_writable, replace_file
 from .journal import Journal
 from .report.patterns import compile_patterns, parse_projects
 
@@ -20,6 +20,7 @@ def now() -> str:
 
 @contextmanager
 def locked(root: Path):
+    check_writable(root / 'import.lock')
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (root / 'import.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)

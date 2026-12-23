@@ -144,4 +144,4 @@ See [Sources](docs/sources.md) for what each source records and how to set it up
 
 ## Development
 
-Run `python3 -m unittest -v`. Tests use synthetic inputs and temporary data directories. See the [importer contract](docs/data-model.md#adding-an-importer).
+Run `python3 -m unittest -v`. Tests use synthetic inputs and temporary data directories. Code in a linked Git worktree refuses to write anything outside the directory in `WORKLOG_WRITABLE`, to protect your real data during development. See the [importer contract](docs/data-model.md#adding-an-importer).

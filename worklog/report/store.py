@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from ..files import replace_file, sync_dir
+from ..files import check_writable, replace_file, sync_dir
 from .patterns import validate_patterns
 
 _FIELDS = {
@@ -148,6 +148,7 @@ def save_record(root: Path, kind: str, record: dict, *, new_id: str | None = Non
         raise ValueError('cannot delete a new record')
     reporting = root / 'reporting'
     directory = reporting / kind
+    check_writable(directory)
     if not editing:
         reporting.mkdir(mode=0o700, parents=True, exist_ok=True)
         directory.mkdir(mode=0o700, exist_ok=True)

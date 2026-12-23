@@ -7,7 +7,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
-from .files import sync_dir
+from .files import check_writable, sync_dir
 from .model import Event, normalize
 
 Index = dict[tuple[str, str], Event]
@@ -125,6 +125,7 @@ class Journal:
                     entry = index[event['source'], event['id']]
                     lines.append(json.dumps(entry, separators=(',', ':')) + '\n')
             if not self.dry_run:
+                check_writable(path)
                 self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
                 with path.open('ab') as stream:
                     if stream.tell() != end:

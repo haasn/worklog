@@ -19,7 +19,8 @@ if find_spec('mcp') is not None:
 class McpTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         base = Path(self.enterContext(TemporaryDirectory()))
-        self.env = {'XDG_CONFIG_HOME': str(base / 'config'), 'XDG_DATA_HOME': str(base / 'data')}
+        self.env = {'XDG_CONFIG_HOME': str(base / 'config'), 'XDG_DATA_HOME': str(base / 'data'),
+                    'WORKLOG_WRITABLE': str(base)}
         self.enterContext(patch.dict(os.environ, self.env))
         config = base / 'config/worklog/config.toml'
         config.parent.mkdir(parents=True)
