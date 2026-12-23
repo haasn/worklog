@@ -1,9 +1,10 @@
 import {post} from './api.js';
 import {el} from './dom.js';
-import {fieldName, rank} from './fields.js';
-import {addRegex, addValue, listPatterns} from './patterns.js';
-import {closePopover, openPopover} from './picker.js';
+import {fieldName, patternName, rank} from './fields.js';
+import {addRegex, patternKey, valueRegex} from './patterns.js';
+import {pickRule, regexText} from './rule-picker.js';
 import {describeMatches} from './text.js';
+import {showDialog} from './ui.js';
 
 /** Branches say the most about a task. */
 const order = field => field === 'branch' ? -1 : rank(field);
@@ -25,8 +26,8 @@ export async function askRules(anchor, {title, action, describe = () => '', patt
   let generation = 0;
   let timer;
 
-  const chosen = () => rows.filter(row => row.box.checked && row.input.value);
-  const added = (base = {}) => chosen().reduce((result, row) => addRegex(result, row.key, row.input.value), base);
+  const chosen = () => rows.filter(row => row.box.checked);
+  const added = (base = {}) => chosen().reduce((result, {rule: {key, regex}}) => addRegex(result, key, regex), base);
   function update() {
     const count = chosen().length;
     submit.textContent = action(count);
@@ -46,23 +47,37 @@ export async function askRules(anchor, {title, action, describe = () => '', patt
   }
 
   const rows = attributes.sort((a, b) => order(a.field) - order(b.field) || b.count - a.count).map(({field, value, count}) => {
-    const [{key, regex}] = listPatterns(addValue({}, field, value));
-    const input = el('input', {class: 'pattern-regex', value: regex, hidden: true, spellcheck: 'false', autocomplete: 'off',
-      'aria-label': `Regular expression for ${fieldName(field)} ${value}`, oninput: update});
-    const box = el('input', {type: 'checkbox', onchange: () => { input.hidden = !box.checked; update(); }});
-    return {field, key, box, input, node: el('li', null, el('label', {class: 'check'}, box, el('span', {class: 'rule-value'}, value),
-      el('small', {class: 'muted'}, `×${count.toLocaleString()}`)), input)};
+    const rule = {key: patternKey(field), regex: valueRegex(field, value)};
+    const change = el('button', {type: 'button', class: 'quiet evidence-regex', hidden: true, 'aria-haspopup': 'dialog',
+      'aria-label': `Edit rule for ${fieldName(field)} ${value}`, onclick: () => pickRule(change, {...rule, projects: projects.join(), onpick: (key, regex) => {
+        Object.assign(rule, {key, regex});
+        showRule();
+        update();
+      }})});
+    const box = el('input', {type: 'checkbox', onchange: () => { change.hidden = !box.checked; update(); }});
+    function showRule() {
+      change.replaceChildren(el('small', {class: 'muted'}, patternName(rule.key)), regexText(rule.regex));
+    }
+    showRule();
+    return {field, rule, box, node: el('li', null, el('label', {class: 'check'}, box, el('span', {class: 'evidence-value'}, value),
+      el('small', {class: 'muted'}, `×${count.toLocaleString()}`)), change)};
   });
   const groups = [...Map.groupBy(rows, row => row.field)].map(([field, items]) =>
     el('section', null, el('h3', null, fieldName(field)), el('ul', null, items.map(row => row.node))));
-  const content = el('form', {class: 'rules', onsubmit: event => {
+  const content = el('form', {onsubmit: event => {
     event.preventDefault();
-    closePopover();
+    dialog.close();
     onsubmit(chosen().length ? added(patterns) : null);
-  }}, el('strong', null, title), el('div', {class: 'rule-groups'}, groups), matches,
-  el('div', {class: 'editor-actions'}, el('span', {class: 'spacer'}), el('button', {type: 'button', onclick: closePopover}, 'Cancel'), submit));
+  }}, el('header', {class: 'dialog-header'}, el('h2', null, title)),
+  el('div', {class: 'dialog-body'}, el('div', {class: 'evidence-groups'}, groups), matches),
+  el('footer', {class: 'dialog-footer'}, el('span', {class: 'spacer'}), el('button', {type: 'button', onclick: () => dialog.close()}, 'Cancel'), submit));
   update();
-  const place = anchor.isConnected ? anchor : document.querySelector(`[data-focus="${CSS.escape(anchor.dataset.focus)}"]`);
-  openPopover(place ?? document.body, content, {label: title});
+  const focus = anchor.dataset.focus;
+  const place = anchor.isConnected ? anchor : focus && document.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
+  if (place) place.focus({preventScroll: true});
+  const dialog = showDialog({label: title, className: 'sheet rule-evidence', content, onclose: () => {
+    generation++;
+    clearTimeout(timer);
+  }});
   submit.focus();
 }

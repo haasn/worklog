@@ -21,3 +21,11 @@
 .exclusion-pattern { display: grid; gap: .15rem; min-width: 0; padding-block: .4rem; }
 .exclusion-confirm .exclusion-pattern { padding: .6rem .75rem; border-radius: 8px; background: var(--well); }
 .exclusion-confirm .hint { margin-top: .65rem; }
+
+.evidence-groups { display: grid; gap: .75rem; max-height: min(45vh, 23rem); overflow: auto; scrollbar-width: thin; }
+.evidence-groups h3 { margin-bottom: .15rem; }
+.evidence-groups .check { display: flex; padding: .3rem 0; cursor: pointer; }
+.evidence-value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.evidence-regex { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem .7rem; margin-inline-start: .9rem; text-align: left; }
+.evidence-regex::after { content: '›'; color: var(--mint); }
+.rule-evidence .hint:not(:empty) { margin-top: .75rem; }
