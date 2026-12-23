@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from worklog.cli import main
-from worklog.config import Config, config_path, configure, edit_tables, set_enabled
+from worklog.config import Config, check_source, config_path, configure, edit_tables, set_enabled
 
 
 class ConfigTest(unittest.TestCase):
@@ -45,6 +45,12 @@ class ConfigTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 configure('gitlab', ['username=bob', invalid])
             self.assertEqual(self.file.read_bytes(), before)
+
+    def test_source_settings_are_checked(self):
+        for name, options in (('fish', {'path': 5}), ('git', {'path': ''}), ('activitywatch', {'port': '5600'}),
+                              ('activitywatch', {'port': 0}), ('pi', {'port': 5600})):
+            with self.subTest(name=name, options=options), self.assertRaises(ValueError):
+                check_source(name, options)
 
     def test_shown_titles_are_not_passed_to_the_importer(self):
         configure('activitywatch', [r'window_title=\bGit'])

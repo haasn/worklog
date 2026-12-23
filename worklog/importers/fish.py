@@ -4,14 +4,13 @@ import os
 import re
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 
 from ..model import Event
-from . import Batch, Cursor
+from . import Batch, Cursor, FileSource
 from .text import redact
 
 # Only these words are part of an ID, as when nothing else was recorded.
@@ -62,11 +61,8 @@ def unescape(command: str) -> str:
     return re.sub(r'\\([\\n])', lambda match: '\n' if match[1] == 'n' else '\\', command)
 
 
-@dataclass
-class Fish:
+class Fish(FileSource):
     revision = 2
-
-    path: str | None = None
 
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
         path = Path(self.path).expanduser() if self.path else history_path()

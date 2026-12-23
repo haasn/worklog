@@ -2,12 +2,11 @@
 
 import os
 from collections.abc import Iterator
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from ..model import Event
-from . import Batch, Cursor
+from . import Batch, Cursor, FileSource
 from .agents import observation, records, timestamp
 
 
@@ -34,11 +33,8 @@ def submission(machine: str, header: dict, row: dict, fork: datetime | None) -> 
     return observation(machine, 'pi', f"{header['id']}:{row['id']}", ts, header.get('cwd'), command, text)
 
 
-@dataclass
-class Pi:
+class Pi(FileSource):
     revision = 2
-
-    path: str | None = None
 
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
         base = Path(os.environ.get('PI_CODING_AGENT_DIR', '~/.pi/agent'))

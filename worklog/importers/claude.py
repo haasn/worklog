@@ -2,18 +2,14 @@
 
 import os
 from collections.abc import Iterator
-from dataclasses import dataclass
 from pathlib import Path
 
-from . import Batch, Cursor
+from . import Batch, Cursor, FileSource
 from .agents import observation, records, timestamp
 
 
-@dataclass
-class Claude:
+class Claude(FileSource):
     revision = 2
-
-    path: str | None = None
 
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
         base = Path(os.environ.get('CLAUDE_CONFIG_DIR', '~/.claude'))

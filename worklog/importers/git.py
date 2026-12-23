@@ -12,7 +12,7 @@ from io import BytesIO
 from pathlib import Path
 
 from ..model import Event
-from . import Batch, Cursor
+from . import Batch, Cursor, FileSource
 
 
 def common_dir(repo: Path) -> Path:
@@ -202,13 +202,13 @@ def changes(path: Path, machine: str, project: str, key: str, position: dict | N
 
 
 @dataclass
-class Git:
+class Git(FileSource):
     revision = 3
-    path: str | None = None
     # Reflog identities to keep, as `Name <email>` or a bare email; None keeps all.
     identities: list[str] | None = None
 
     def __post_init__(self):
+        super().__post_init__()
         if self.identities is not None and (
                 not isinstance(self.identities, list)
                 or not all(isinstance(i, str) and i.strip() for i in self.identities)):

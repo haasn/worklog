@@ -64,6 +64,10 @@ class ActivityWatch:
 
     port: int = 5600
 
+    def __post_init__(self):
+        if type(self.port) is not int or not 1 <= self.port <= 65535:
+            raise ValueError('port must be between 1 and 65535')
+
     def _get(self, path: str, **params):
         # Connect directly: no environment proxies, redirects or response logging.
         conn = HTTPConnection('127.0.0.1', self.port, timeout=10)

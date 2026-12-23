@@ -303,8 +303,6 @@ def configure(name: str, assignments: list[str]) -> None:
             value = value.strip()
         elif key in ('port', 'backfill_days'):
             value = int(value)
-            if key == 'port' and not 1 <= value <= 65535:
-                raise ValueError('port must be between 1 and 65535')
         elif key == 'identities':
             value = [part.strip() for part in value.split(',')]
             if not all(value):
