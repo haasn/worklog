@@ -64,7 +64,7 @@ def timestamp(row, field):
 
 
 class PublicForge:
-    revision = 2
+    revision = 3
     source: str
     domain: str
     api_path: str
