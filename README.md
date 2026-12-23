@@ -123,7 +123,7 @@ Patterns are Python regular expressions which match anywhere in a value and igno
 
 ## What is recorded
 
-The journal contains **shell command lines, prompts, commit subjects, file names and full window titles**, and is meant to be synced between your machines. Likely passwords and tokens in commands and prompts are replaced with `***`, but this only catches the usual forms. Disable a source, or use a separate, unsynced journal, if that is too much.
+The journal contains **shell command lines, prompts, commit subjects, forge comments, file names and full window titles**, and is meant to be synced between your machines. Likely passwords and tokens in commands and prompts are replaced with `***`, but this only catches the usual forms. Disable a source, or use a separate, unsynced journal, if that is too much.
 
 The dashboard and its reports never show a full window title, only the parts matched by a project, a task or `window_title`.
 
@@ -155,7 +155,9 @@ To include private activity, run `worklog auth github` (or `gitlab` or `forgejo`
 
 ## Forge activity references
 
-For forge events, `data.repository` is the namespaced repository path, and `data.item_number` is the issue or pull request number within it. `data.item_kind` distinguishes `issue` from `pull_request` (including GitLab merge requests). `data.item_title` has its title and `branch` the branch of a push, if the feed contains them. Missing references are omitted. Use `--where 'data.repository=owner/repo'` or `--where 'data.item_number=123'` to filter.
+For forge events, `data.repository` is the namespaced repository path, and `data.item_number` is the issue or pull request number within it. `data.item_kind` distinguishes `issue` from `pull_request` (including GitLab merge requests). `data.item_title` has its title and `branch` the source branch of a pull request, or the branch of a push. `data.url` links to the comment, review, issue, pull request or pushed commits. `data.text` is the full text of comments and reviews, and of the description when opening an issue or pull request. Unlike prompts, it is not checked for credentials. Missing details are omitted.
+
+Titles, branches and descriptions which the feed lacks are looked up with one request per pull request and import. Details are only added to entries the feed still contains. Use `--where 'data.repository=owner/repo'` or `--where 'data.item_number=123'` to filter.
 
 ## GitHub public activity
 
@@ -169,7 +171,7 @@ instance = "https://github.example.org/api/v3"
 
 Omit `instance` to use GitHub.com. Run `worklog import github --dry-run` to preview, or omit `--dry-run` to import.
 
-Worklog replays the [retained public Events feed](https://docs.github.com/en/rest/activity/events#list-public-events-for-a-user) (up to 300 events from the past 30 days), including pushes, issue and pull request lifecycle events, comments, reviews and releases. It stores the instance-scoped event ID, event type, time, pushed branch and repository or issue/pull request references when available. The feed can be delayed, omit activity and truncate busy histories; anonymous requests also count toward GitHub's rate limit. Polling does not reconstruct missing history or measure time worked.
+Worklog replays the [retained public Events feed](https://docs.github.com/en/rest/activity/events#list-public-events-for-a-user) (up to 300 events from the past 30 days), including pushes, issue and pull request lifecycle events, comments, reviews and releases. It stores the instance-scoped event ID, event type, time and the details above when available. Without a token, looking up many pull requests can exceed the rate limit; a later import adds what is missing. The feed can be delayed, omit activity and truncate busy histories; anonymous requests also count toward GitHub's rate limit. Polling does not reconstruct missing history or measure time worked.
 
 For private GitHub events, use a fine-grained personal access token with the **Events: Read-only** account permission. The timeline limit still applies.
 
@@ -199,7 +201,7 @@ backfill_days = 30
 
 Omit `instance` to use GitLab.com. The initial backfill defaults to 30 days. Preview with `worklog import gitlab --dry-run`.
 
-The [user contribution feed](https://docs.gitlab.com/api/events/#retrieve-contribution-events-for-a-user) only exposes events available to anonymous visitors. Worklog keeps selected push, issue, merge request, approval and comment events, with the numeric project ID and issue or merge request number when present. Worklog also looks up the repository path; if the Projects API denies access, the repository is identified only by its numeric project ID. Contents and usernames are not recorded. GitLab may omit some merge request or discussion activity. Subsequent polls catch up from the last successful poll, overlapping by two UTC days; they cannot recover events the feed no longer exposes.
+The [user contribution feed](https://docs.gitlab.com/api/events/#retrieve-contribution-events-for-a-user) only exposes events available to anonymous visitors. Worklog keeps selected push, issue, merge request, approval and comment events, with the numeric project ID and issue or merge request number when present. Worklog also looks up the repository path; if the Projects API denies access, the repository is identified only by its numeric project ID. Usernames are not recorded. GitLab may omit some merge request or discussion activity. Subsequent polls catch up from the last successful poll, overlapping by two UTC days; they cannot recover events the feed no longer exposes.
 
 For authenticated GitLab activity, use a legacy personal access token with the **`read_user`** scope. Activities missing from the Events API still cannot be imported.
 
@@ -230,7 +232,7 @@ backfill_days = 30
 
 Omit `instance` to use Codeberg. Preview with `worklog import forgejo --dry-run`.
 
-Worklog reads the public user activity feed (`/users/USERNAME/activities/feeds`), retaining selected pushes, issues, pull requests, comments, reviews and releases by the configured user. It stores repository and issue/pull request references when available, not actor details or the text of comments. The first poll looks back 30 UTC days by default. Later polls catch up from the last successful poll, overlapping by two UTC days. Activities missing from the public feed, including expired and private activity, cannot be recovered.
+Worklog reads the public user activity feed (`/users/USERNAME/activities/feeds`), retaining selected pushes, issues, pull requests, comments, reviews and releases by the configured user. It stores the details above when available, but not actor details. The first push of a new branch has no link. The first poll looks back 30 UTC days by default. Later polls catch up from the last successful poll, overlapping by two UTC days. Activities missing from the public feed, including expired and private activity, cannot be recovered.
 
 For private Forgejo activity, open **Settings → Applications → Generate New Token**. Select **All (public, private, and limited)** and grant only **`read:user`**. Worklog still limits the feed to actions by that account.
 

@@ -234,6 +234,7 @@ td, th { padding: .4rem .75rem; }
 .prompts li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .75rem; }
 .prompt-time { display: flex; min-width: 3.5rem; align-items: center; gap: .4rem; height: 1.5em; color: var(--text-2); font-size: .84rem; font-variant-numeric: tabular-nums; }
 .prompts p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prompts .prompt-item { font-size: .84rem; }
 
 .group summary { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .6rem 1rem; cursor: pointer; font-weight: 600; }
 .group summary::before { content: '›'; color: var(--text-2); }

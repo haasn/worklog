@@ -394,20 +394,22 @@ const shownFields = ['data.title_matches', 'data.program', 'data.args', 'data.co
 const prose = ['data.args', 'data.text', 'data.subject', 'data.item_title', 'data.url'];
 const shorten = text => text.length > 200 ? `${text.slice(0, 200)}…` : text;
 
-/** What agents were asked during a session, in full. */
+/** What was written to agents and on forges during a session, in full. */
 function promptList(entries) {
   const rows = [];
   for (const entry of entries) {
-    if (!['agent.prompt', 'agent.command'].includes(entry.type)) continue;
     const value = name => entry.attributes.find(([field]) => field === name)?.[1];
     const text = value('data.text')?.trim();
     // Commands such as `/clear` say nothing about the work without arguments.
     if (!text || (entry.type === 'agent.command' && !/\s/.test(text))) continue;
     const owner = entry.projects.length === 1 ? project(entry.projects[0]) : null;
+    const item = value('data.item_number') ? [value('repository'), `#${value('data.item_number')}`, value('data.item_title')] : [value('repository')];
+    const url = value('data.url');
     rows.push(el('li', {title: value('data.cwd')},
-      el('span', {class: 'prompt-time'}, timeLabel(entry.start, timezone()), owner && dot(owner.color)), el('p', null, text)));
+      el('span', {class: 'prompt-time'}, timeLabel(entry.start, timezone()), owner && dot(owner.color)),
+      el('div', null, url && el('p', {class: 'prompt-item'}, external(url, item.filter(Boolean).join(' · ') || url)), el('p', null, text))));
   }
-  return rows.length ? el('ol', {class: 'prompts', 'aria-label': 'Prompts'}, rows) : '';
+  return rows.length ? el('ol', {class: 'prompts', 'aria-label': 'Prompts and comments'}, rows) : '';
 }
 
 /** Everything recorded during a session, and how often. */
