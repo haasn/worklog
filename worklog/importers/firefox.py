@@ -77,6 +77,10 @@ class Firefox(FileSource):
         self._match = _pattern('match', self.match)
         self._ignore = None if self.ignore is None else _pattern('ignore', self.ignore)
 
+    @property
+    def selection(self) -> object:
+        return {'match': self.match, 'ignore': self.ignore}
+
     def _wanted(self, url: str, title: str) -> bool:
         return (url.startswith(('https://', 'http://')) and any(map(self._match.search, (url, title)))
                 and not (self._ignore and any(map(self._ignore.search, (url, title)))))

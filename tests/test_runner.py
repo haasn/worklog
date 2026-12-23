@@ -40,7 +40,7 @@ class RunnerTest(unittest.TestCase):
             self.assertEqual(read_state(state)['cursor'], {'offset': 2})
             self.assertNotIn('error', read_state(state))
 
-    def test_new_revision_replays_once(self):
+    def test_new_revision_or_selection_replays_once(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(SOURCES, fixture=Fixture):
             config = Config(Path(tmp), 'test', {'fixture': {}})
             journal = Journal(Path(tmp) / 'activity', config.machine)
@@ -56,4 +56,7 @@ class RunnerTest(unittest.TestCase):
                 with patch.object(Fixture, 'revision', 2, create=True):
                     run(config, 'fixture', journal)
                     run(config, 'fixture', journal)
-            self.assertEqual(cursors, [None, None, {'offset': 2}])
+                    with patch.object(Fixture, 'selection', ['demo'], create=True):
+                        run(config, 'fixture', journal)
+                        run(config, 'fixture', journal)
+            self.assertEqual(cursors, [None, None, {'offset': 2}, None, {'offset': 2}])

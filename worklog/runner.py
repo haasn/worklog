@@ -4,6 +4,7 @@ from collections import Counter
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 
 from .config import FORGES, SOURCES, Config
@@ -39,6 +40,12 @@ def save_state(path: Path, state: dict) -> None:
     replace_file(path, json.dumps(state, allow_nan=False).encode() + b'\n')
 
 
+def _digest(selection: object) -> str | None:
+    if selection is None:
+        return None
+    return sha256(json.dumps(selection, sort_keys=True).encode()).hexdigest()
+
+
 def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
         automatic: bool = False) -> Counter | None:
     """Poll under the caller's lock, or return None if an automatic poll is not due."""
@@ -60,8 +67,9 @@ def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
         if name in FORGES:
             importer.use_tokens(tokens_for(name))
         revision = getattr(importer, 'revision', 1)
-        # Replay everything once to add what an older version did not record.
-        rescan = rescan or state.get('revision', 1) != revision
+        selection = _digest(getattr(importer, 'selection', None))
+        # Replay everything once to add what an older version or other settings did not record.
+        rescan = rescan or state.get('revision', 1) != revision or state.get('selection') != selection
         # An importer may mutate its cursor while preparing the next batch.
         cursor = None if rescan else deepcopy(state.get('cursor'))
         for batch in importer.poll(config.machine, cursor):
@@ -70,7 +78,7 @@ def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
             checkpoint = json.loads(json.dumps(batch.cursor, allow_nan=False))
             counts.update(journal.append(batch.events))
             if not journal.dry_run:
-                updated = dict(state, cursor=checkpoint, revision=revision, checkpoint=now())
+                updated = dict(state, cursor=checkpoint, revision=revision, selection=selection, checkpoint=now())
                 save_state(path, updated)
                 state = updated
     except Exception as exc:
@@ -80,5 +88,5 @@ def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
     if not journal.dry_run:
         state.pop('error', None)
         state.pop('failed', None)
-        save_state(path, dict(state, revision=revision, success=now()))
+        save_state(path, dict(state, revision=revision, selection=selection, success=now()))
     return counts

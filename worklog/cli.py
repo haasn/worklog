@@ -239,6 +239,7 @@ def _status(args):
             continue
         state = read_state(path)
         state.pop('cursor', None)
+        state.pop('selection', None)
         if 'checkpoint' in state:
             age = datetime.now(UTC) - datetime.fromisoformat(state['checkpoint'])
             state['age_seconds'] = int(age.total_seconds())
