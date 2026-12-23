@@ -20,7 +20,9 @@ UNSPECIFIC = _EXPLICIT | FREE_TEXT - {'data.title_matches'}
 _NAMES = {'title': TITLE, 'window_title': TITLE, 'window_id': 'data.app', 'title_regex': TITLE}
 _PROJECT = {'name': str, 'color': str, 'archived': bool, 'over': list}
 _SLUG = re.compile(r'[A-Za-z0-9_-]+')
-_RESERVED = ('none', 'several')
+# Stands in for the project of excluded activity.
+EXCLUDED = 'excluded'
+_RESERVED = ('none', 'several', EXCLUDED)
 
 
 class Pattern(NamedTuple):
@@ -131,6 +133,14 @@ class Titles:
                 found = tuple(dict.fromkeys(self._patterns.fragments('activitywatch', TITLE, title)))
             self._cache[app, title] = found
         return found
+
+
+def parse_exclude(config: dict) -> dict[str, list[str]]:
+    """Read the patterns of activity which is not work."""
+    try:
+        return validate_patterns(config.get('exclude', {}))
+    except ValueError as exc:
+        raise ValueError(f'[exclude]: {exc}') from None
 
 
 def parse_projects(config: dict) -> list[dict]:

@@ -90,10 +90,10 @@ The dashboard has no login: any local user who can reach the port can read and e
 - **Tasks** are labels for the work on a project in a session. Click the label to choose or create one, then optionally which attributes of that work should detect the task from now on. A branch is usually the best one; the tasks page lists those without a task.
 - Text typed as a **pattern** is used unchanged: `motion_` matches anywhere, `^motion_` only at the start. Choosing a recorded value matches exactly that value.
 - The **sidebar** lists your projects and tasks with their hours in the selected period. Click one to see only its time; this replaces all other filters. **Project settings** or **Task settings** at the top right then edits it.
-- **Report** covers one period, which you choose at the top, next to any filters. Click a column of the chart to open that day, month or year. Open a session to split it, change its times, merge it with another or exclude it. Every change applies at once and can be undone.
+- **Report** covers one period, which you choose at the top, next to any filters. Click a column of the chart to open that day, month or year. Open a session to split it, change its times, merge it with another or exclude it. When excluding, you can choose attributes such as its directory or detected project to always exclude. Every change applies at once and can be undone.
 - **Parallel work** counts for every project and task it belongs to, so the total can exceed the elapsed time below it. See [Accounting](docs/reporting.md#accounting).
-- **Review** lists work without a task or with several possible ones, and activity matching several projects.
-- **Settings** has the timezone, rounding, how finely parallel work is counted, the gap which ends a session, and the sources to import. It edits the same `config.toml` and keeps your comments.
+- **Review** lists branches without a task, work without a task or with several possible ones, and activity matching several projects.
+- **Settings** has the timezone, rounding, how finely parallel work is counted, the gap which ends a session, what is never counted, and the sources to import. It edits the same `config.toml` and keeps your comments.
 
 **Download JSON** exports the summary on screen. To get the same format from the CLI:
 

@@ -8,7 +8,7 @@ from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
 from ..config import SOURCES, Table, _read_config, check_source, config_path, edit_tables, source_table, sources
 from ..credentials import AUTH_SOURCES, tokens_for
-from .patterns import parse_projects
+from .patterns import parse_exclude, parse_projects
 
 
 def duration(value: str) -> timedelta:
@@ -84,7 +84,7 @@ def describe(config: dict) -> dict:
             except ValueError:
                 row['token'] = None
         rows.append(row)
-    return {'report': config.get('report'), 'sources': rows}
+    return {'report': config.get('report'), 'exclude': config.get('exclude'), 'sources': rows}
 
 
 def check_table(config: dict, table: Table) -> None:
@@ -98,8 +98,10 @@ def check_table(config: dict, table: Table) -> None:
             check_source(table[1], profiles[table[1]])
     elif len(table) == 2 and table[0] == 'project':
         parse_projects(config)
+    elif table == ('exclude',):
+        parse_exclude(config)
     else:
-        raise ValueError('expected the report, a source or a project')
+        raise ValueError('expected the report, a source, a project or exclusions')
 
 
 def save_tables(changes: list[tuple[Table, dict | None, dict | None]]) -> None:

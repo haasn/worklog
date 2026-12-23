@@ -2,8 +2,9 @@ import {downloadSummary} from './api.js';
 import {chart} from './chart.js';
 import {shade} from './colors.js';
 import {el} from './dom.js';
+import {exclusionList} from './exclude.js';
 import {fieldName, pickAttribute, pickValue} from './fields.js';
-import {editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
+import {branchReview, editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, popoverOpen} from './picker.js';
 import {isShort, pickTask, preferProject, sessionDays, sessionRows} from './sessions.js';
@@ -42,11 +43,11 @@ function filterBar() {
     const text = value === 'none' ? none : row?.name ?? value;
     return chip(key, [row && dot(row.color), text], text);
   };
-  const choose = (anchor, key, none) => openPicker(anchor, {label: groupings[key], placeholder: `${groupings[key]}…`, items: [
+  const choose = (anchor, key, none, ...others) => openPicker(anchor, {label: groupings[key], placeholder: `${groupings[key]}…`, items: [
     ...[...state.report[`${key}s`]].sort((a, b) => a.name.localeCompare(b.name)).map(row => ({label: row.name, color: row.color, checked: row.id === query().get(key), pick: () => navigate({[key]: row.id})})),
-    {label: none, pick: () => navigate({[key]: 'none'})}]});
+    {label: none, pick: () => navigate({[key]: 'none'})}, ...others]});
   return el('div', {class: 'filters'},
-    owner && named('project', owner, 'Outside your projects'), label && named('task', label, 'No task'),
+    owner && (owner === 'excluded' ? chip('project', 'Excluded', 'Excluded') : named('project', owner, 'Outside your projects')), label && named('task', label, 'No task'),
     [...params].filter(([key]) => !reserved.includes(key)).map(([key, value]) =>
       chip(key, [el('span', {class: 'muted'}, fieldName(key)), ` ${value}`], `${fieldName(key)} ${value}`)),
     el('button', {type: 'button', class: 'label empty-label', 'data-focus': 'filter', 'aria-haspopup': 'listbox', onclick: event => {
@@ -56,7 +57,7 @@ function filterBar() {
       pickAttribute(anchor, {
         // A project by its detected name is not what the `project` filter means.
         exclude: ['project', 'branch'], projects, placeholder: 'Filter by…',
-        extra: [{label: 'Project', pick: () => choose(anchor, 'project', 'Outside your projects')},
+        extra: [{label: 'Project', pick: () => choose(anchor, 'project', 'Outside your projects', {label: 'Excluded', pick: () => navigate({project: 'excluded'})})},
           {label: 'Task', pick: () => choose(anchor, 'task', 'No task')},
           {label: 'Branch', pick: () => pickValue(anchor, {field: 'branch', projects, onpick})}],
         onpick,
@@ -79,7 +80,7 @@ function totals() {
     el('div', {class: 'stat', title: 'Work on several projects or tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
     !outside && sums.unclaimed_seconds > 0 && tileLink({project: 'none', task: null}, 'report', tile('Outside your projects', hours(sums.unclaimed_seconds), 'Not in the total')),
     count > 0 && tileLink({}, 'review', tile('To review', count, count === 1 ? 'session' : 'sessions')),
-    sums.excluded_seconds > 0 && el('div', {class: 'stat'}, tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
+    sums.excluded_seconds > 0 && tileLink({project: 'excluded', task: null}, 'report', tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
 }
 
 function breakdown() {
@@ -150,12 +151,13 @@ function reviewPage() {
   const {conflicts, ambiguous, unassigned, count} = pending();
   const pairs = Map.groupBy(ambiguous.flatMap(item => item.ambiguous.map(ids => ({key: ids.join(), ids, item}))), ({key}) => key);
   const owners = Map.groupBy(unassigned, ({part}) => part.project_id);
-  const group = (key, title, sessions, action, seconds = sessions.reduce((sum, item) => sum + item.rounded_seconds, 0)) => el('details', {class: 'card group', open: openGroups.has(key),
+  const group = (key, title, sessions, action, {owner, seconds = sessions.reduce((sum, item) => sum + item.rounded_seconds, 0)} = {}) => el('details', {class: 'card group', open: openGroups.has(key),
     ontoggle: event => { if (event.target.open) openGroups.add(key); else openGroups.delete(key); }},
   el('summary', null, title, el('span', {class: 'muted'}, `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}, ${hours(seconds)}`),
-    el('span', {class: 'spacer'}), action), sessionRows(sessions));
+    el('span', {class: 'spacer'}), action), sessionRows(sessions, owner));
   return [toolbar(),
     !count && !unassigned.length && el('p', {class: 'card empty'}, 'Nothing to review in this period.'),
+    branchReview(unassigned),
     conflicts.length > 0 && el('section', null, el('h2', null, 'Which task?'), el('div', {class: 'card'}, sessionRows(conflicts))),
     pairs.size > 0 && el('section', null, el('h2', null, 'Which project?'), [...pairs].map(([key, rows]) =>
       group(key, el('span', null, rows[0].ids.map(id => project(id)?.name).join(' or ')), rows.map(({item}) => item),
@@ -164,7 +166,7 @@ function reviewPage() {
     unassigned.length > 0 && el('section', null, el('h2', null, 'No task yet'), [...owners].map(([id, rows]) =>
       group(`task-${id}`, el('span', {class: 'project-name'}, dot(project(id)?.color), project(id)?.name ?? 'Several projects'), rows.map(({item}) => item),
         el('button', {type: 'button', 'data-focus': `label-${id}`, onclick: event => { event.preventDefault(); pickTask(event.currentTarget, {sessions: rows.map(({item}) => item), owner: id}); }}, 'Label all…'),
-        rows.reduce((sum, {part}) => sum + part.rounded_seconds, 0)))),
+        {owner: id, seconds: rows.reduce((sum, {part}) => sum + part.rounded_seconds, 0)}))),
   ];
 }
 
@@ -184,6 +186,7 @@ function settingsPage() {
     row('rounding', 'Round to', 'Each project and task in a session is rounded to the nearest multiple.', ['0m', '5m', '10m', '15m', '30m', '60m'], label),
     row('block', 'Count parallel work in blocks of', 'Everything matching within a block gets all of it. Longer blocks count more time for work done in parallel.', ['5m', '10m', '15m', '30m'], label),
     row('inactivity_grace', 'End a session after', 'A longer gap without activity starts a new session.', ['5m', '10m', '15m', '20m', '30m', '45m', '60m'], label)),
+  el('h2', null, 'Never count'), el('p', {class: 'hint'}, 'Activity matching any of these is not work, and left out of all totals.'), exclusionList(),
   el('h2', null, 'Sources'), el('p', {class: 'hint'}, 'What the scheduled import records on every machine using this config. Changes apply from the next import.'), sourceList()];
 }
 
@@ -195,7 +198,8 @@ function navigation(current) {
     const value = current === 'report' && filters().length === 1 && query().get(key);
     return value && state.report ? find(value)?.id ?? value : value;
   };
-  const owner = selected('project', project);
+  const chosen = selected('project', project);
+  const owner = chosen !== 'excluded' && chosen;  // Which has no entry of its own.
   const label = selected('task', task);
   const item = (key, active, changes, target, ...content) => {
     const node = link({...unfiltered(), ...changes}, target, content);

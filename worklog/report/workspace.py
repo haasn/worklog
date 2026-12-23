@@ -18,7 +18,7 @@ from ..model import Event
 from . import matching, overview, sessions, settings, store
 from .matching import SECOND, Entry, Owners
 from .overview import Ledger, stamp
-from .patterns import TITLE, UNSPECIFIC, Patterns, Titles, parse_projects
+from .patterns import EXCLUDED, TITLE, UNSPECIFIC, Patterns, Titles, parse_exclude, parse_projects
 from .projects import git_projects
 
 Records = dict[str, list[dict]]
@@ -103,14 +103,17 @@ class Workspace:
         config = settings.load_config()
         policy = settings.validate_policy(config.get('report', {}))
         root = _root()
-        records = {'projects': parse_projects(config), **store.load_records(root)}
+        records = {'projects': parse_projects(config),
+                   'exclude': [{'id': EXCLUDED, 'patterns': parse_exclude(config)}], **store.load_records(root)}
         self._journal.refresh((root / 'activity').resolve())
         # Names and colors do not affect accounting.
         key: object = (self._journal.revision, sources(config).get('activitywatch'),
                        [(row['id'], row['patterns'], row['over']) for row in records['projects']],
-                       [(row['id'], row['patterns'], row['projects']) for row in records['tasks']], records['entries'])
+                       [(row['id'], row['patterns'], row['projects']) for row in records['tasks']],
+                       records['exclude'], records['entries'])
         if self._owners[0] != key:
-            entries = matching.reveal(self._journal.entries, Titles(config, records['projects'] + records['tasks']))
+            entries = matching.reveal(self._journal.entries, Titles(
+                config, records['projects'] + records['tasks'] + records['exclude']))
             self._owners = key, entries, matching.classify(entries, records)
         _, entries, owners = self._owners
         grace = settings.duration(policy['inactivity_grace']) // timedelta(microseconds=1)
@@ -142,7 +145,7 @@ class Workspace:
         result = self._review(ledger, params)
         return result | {'config': settings.describe(settings.load_config()),
                          'policy': ledger.policy, 'projects': ledger.records['projects'],
-                         'tasks': ledger.records['tasks']}
+                         'tasks': ledger.records['tasks'], 'exclude': ledger.records['exclude'][0]['patterns']}
 
     def session(self, identity: str, *, reviewed: bool = False) -> dict:
         with self._lock:
@@ -197,7 +200,8 @@ class Workspace:
             links = {row['id']: set(row['projects']) for row in ledger.records['tasks']}
             matcher = Patterns(ledger.records['tasks'])
             for entry, owner in zip(ledger.entries, ledger.owners):
-                if (name := entry.event.get('branch')) is None or scope is not None and not scope & owner.projects:
+                if ((name := entry.event.get('branch')) is None or EXCLUDED in owner.projects
+                        or scope is not None and not scope & owner.projects):
                     continue
                 row = found.setdefault(name, {'branch': name, 'count': 0, 'projects': set(), 'task': False})
                 row['count'] += 1
@@ -210,7 +214,10 @@ class Workspace:
         return {'branches': [dict(row, last=stamp(row['last']), projects=sorted(row['projects'])) for row in rows]}
 
     def match(self, body: dict) -> dict:
-        """Count what a draft project or task would match, and which other projects also match."""
+        """Count what a draft would match, and which other projects also match.
+
+        Also count what now belongs to projects, and would not if it were excluded.
+        """
         draft = _draft(body, 'id')
         matcher = Patterns([dict(draft, id='draft')])
         scope = set(draft['projects'])
@@ -220,6 +227,8 @@ class Workspace:
             count = 0
             last = None
             shared: Counter[str] = Counter()
+            claimed: Counter[str] = Counter()
+            overridden = {tuple(row['ref']) for row in ledger.records['entries']}
             for entry, owner in zip(ledger.entries, ledger.owners):
                 source, attributes = entry.event['source'], entry.attributes + entry.hidden
                 own = matcher(source, attributes)
@@ -229,8 +238,11 @@ class Workspace:
                     other = others(source, attributes)
                     # Matching only free text gives way to any other match.
                     shared.update(other.strong if own.strong else () if other.strong else other.weak)
+                    if (own.strong or not other.strong) and entry.ref not in overridden:
+                        claimed.update(owner.projects - {EXCLUDED})
             return {'count': count, 'last': stamp(last) if last is not None else None,
-                    'shared': [{'project_id': project, 'count': number} for project, number in shared.most_common()]}
+                    'shared': [{'project_id': project, 'count': number} for project, number in shared.most_common()],
+                    'claimed': [{'project_id': project, 'count': number} for project, number in claimed.most_common()]}
 
     def evidence(self, body: dict) -> dict:
         """List attributes of sessions which could identify a draft task, but do not yet match it.

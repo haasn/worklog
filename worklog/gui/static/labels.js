@@ -1,10 +1,11 @@
 import {api, post} from './api.js';
 import {el} from './dom.js';
+import {excludeValue} from './exclude.js';
 import {fieldName, nextColor, patternName, pickAttribute, pickValue} from './fields.js';
 import {addRegex, addValue, listPatterns, patternKey, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
-import {edit, keepFilter, project, state, timezone} from './state.js';
-import {timeLabel} from './time.js';
+import {edit, keepFilter, link, project, state, timezone} from './state.js';
+import {hours, timeLabel} from './time.js';
 
 const projectIds = () => state.report.projects.map(row => row.id);
 
@@ -221,26 +222,75 @@ export function labelPage(kind) {
   ];
 }
 
-/** Offer branches which no task matches as new tasks, or as patterns of existing ones. */
+/** Offer a branch as a new task, or as a pattern of an existing one. */
+function pickBranchTask(anchor, row) {
+  const tasks = state.report.tasks.filter(task => !task.archived && (!task.projects.length || task.projects.some(id => row.projects.includes(id))));
+  openPicker(anchor, {
+    label: 'Task', placeholder: 'Add to task…',
+    items: [
+      {label: 'New task…', pick: () => editLabel('tasks', {name: row.branch, patterns: addValue({}, 'branch', row.branch), projects: row.projects.length === 1 ? row.projects : []})},
+      ...tasks.sort((a, b) => a.name.localeCompare(b.name)).map(task => ({label: task.name, color: task.color, heading: 'Add to',
+        pick: () => edit(`Added to ${task.name}`, saveTask({...task, patterns: addValue(task.patterns, 'branch', row.branch)})).catch(() => {})})),
+    ],
+  });
+}
+
+/** List all branches which no task matches. */
 function branchPanel() {
   const chips = el('div', {class: 'chips'});
   const panel = el('section', {class: 'card padded', hidden: true}, el('h2', null, 'Branches without a task'), chips);
   freeBranches([]).then(rows => {
-    const item = row => el('button', {type: 'button', class: 'label empty-label', 'data-focus': `branch-${row.branch}`, 'aria-haspopup': 'listbox', onclick: event => {
-      const tasks = state.report.tasks.filter(task => !task.archived && (!task.projects.length || task.projects.some(id => row.projects.includes(id))));
-      openPicker(event.currentTarget, {
-        label: 'Task', placeholder: 'Add to task…',
-        items: [
-          {label: 'New task…', pick: () => editLabel('tasks', {name: row.branch, patterns: addValue({}, 'branch', row.branch), projects: row.projects.length === 1 ? row.projects : []})},
-          ...tasks.sort((a, b) => a.name.localeCompare(b.name)).map(task => ({label: task.name, color: task.color, heading: 'Add to',
-            pick: () => edit(`Added to ${task.name}`, saveTask({...task, patterns: addValue(task.patterns, 'branch', row.branch)})).catch(() => {})})),
-        ],
-      });
-    }}, row.projects.map(id => dot(project(id)?.color)), row.branch);
+    const item = row => el('button', {type: 'button', class: 'label empty-label', 'data-focus': `branch-${row.branch}`, 'aria-haspopup': 'listbox',
+      onclick: event => pickBranchTask(event.currentTarget, row)}, row.projects.map(id => dot(project(id)?.color)), row.branch);
     const more = rows.length > 16 && el('button', {type: 'button', class: 'quiet', onclick: () => chips.replaceChildren(...rows.map(item))}, `Show ${rows.length - 16} more`);
     chips.replaceChildren(...rows.slice(0, 16).map(item), ...(more ? [more] : []));
     panel.hidden = !rows.length;
   }).catch(() => {});
+  return panel;
+}
+
+let known = [];
+let allBranches = false;
+
+/**
+ * List the branches of the sessions on screen which no task matches.
+ *
+ * `unassigned` has the parts of sessions without a task. Branches of other
+ * sessions come last, as they can still deserve their own task.
+ */
+export function branchReview(unassigned) {
+  const seen = new Map();
+  const visit = (sessions, change) => {
+    for (const session of sessions) {
+      for (const branch of new Set(session.tags.map(tag => tag.branch).filter(Boolean))) {
+        if (!seen.has(branch)) seen.set(branch, {parts: [], last: ''});
+        change(seen.get(branch), session);
+      }
+    }
+  };
+  visit(state.report.sessions, (item, session) => { if (session.end > item.last) item.last = session.end; });
+  for (const {item, part} of unassigned) visit([item], ({parts}) => parts.push({item, part}));
+  const list = el('ul', {class: 'card label-list branch-list'});
+  const more = el('button', {type: 'button', class: 'quiet', onclick: () => { allBranches = true; fill(); }});
+  const panel = el('section', null, el('h2', null, 'Branches without a task'), list, more);
+  function fill() {
+    const rows = known.filter(row => seen.has(row.branch)).map(row => {
+      const parts = seen.get(row.branch).parts.filter(({part}) => row.projects.includes(part.project_id));
+      return {...row, last: seen.get(row.branch).last, sessions: new Set(parts.map(({item}) => item)).size,
+        seconds: parts.reduce((sum, {part}) => sum + part.rounded_seconds, 0)};
+    }).sort((a, b) => b.seconds - a.seconds || b.last.localeCompare(a.last));
+    list.replaceChildren(...rows.slice(0, allBranches ? rows.length : 10).map(row => el('li', null,
+      el('span', {class: 'branch-name'}, row.projects.map(id => dot(project(id)?.color)), link({branch: row.branch}, 'report', row.branch)),
+      el('span', {class: 'muted'}, row.seconds ? `${row.sessions} ${row.sessions === 1 ? 'session' : 'sessions'}, ${hours(row.seconds)} without a task` : row.projects.map(id => project(id)?.name).join(', ')),
+      el('button', {type: 'button', 'data-focus': `branch-${row.branch}`, 'aria-haspopup': 'listbox', 'aria-label': `Task for ${row.branch}`,
+        onclick: event => pickBranchTask(event.currentTarget, row)}, 'Task…'))));
+    more.hidden = allBranches || rows.length <= 10;
+    more.textContent = `Show ${rows.length - 10} more`;
+    panel.hidden = !rows.length;
+  }
+  // Show what is known already, so that nothing moves unless it changed.
+  fill();
+  freeBranches([]).then(rows => { known = rows; if (panel.isConnected) fill(); }).catch(() => {});
   return panel;
 }
 
@@ -255,11 +305,12 @@ export function suggestionPanel() {
           {label: 'New project…', pick: () => editLabel('projects', {patterns: addValue({}, item.field, item.value), name: item.value.split('/').at(-1)})},
           ...state.report.projects.filter(row => !row.archived).map(row => ({label: row.name, color: row.color, heading: 'Add to',
             pick: () => edit(`Added to ${row.name}`, saveProjects({id: row.id, record: row, draft: {...row, patterns: addValue(row.patterns, item.field, item.value)}})).catch(() => {})})),
+          {label: 'Never count this', heading: 'Not work', pick: () => excludeValue(item.field, item.value)},
         ],
       });
     }}, '+ ', suggestionText(item))));
   }).catch(() => {});
-  return el('section', {class: 'card padded'}, el('h2', null, 'Add to a project'), chips);
+  return el('section', {class: 'card padded'}, el('h2', null, 'Add to a project, or never count'), chips);
 }
 
 /** With no projects yet, choose the first ones from recent activity. */

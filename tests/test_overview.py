@@ -11,7 +11,7 @@ class OverviewTest(unittest.TestCase):
     def report(self, params, *activity, policy=POLICY, **records):
         projects = [{'id': name, 'name': name.upper(), 'over': [], 'patterns': {'project': [f'^{name}$']}}
                     for name in 'ab']
-        records = {'projects': projects, 'tasks': [], 'entries': [], 'sessions': []} | records
+        records = {'projects': projects, 'tasks': [], 'entries': [], 'sessions': [], 'exclude': []} | records
         events = [{'v': 1, 'source': source, 'machine': source, 'id': f'{start}:{project}', 'type': 'work',
                    'ts': f'2026-{start}:00Z', 'duration': minutes * 60, 'project': project}
                   for start, minutes, project, source in activity]
@@ -64,6 +64,15 @@ class OverviewTest(unittest.TestCase):
             'actual_seconds': 3600, 'rounded_seconds': 3600, 'elapsed_seconds': 3600, 'unassigned_seconds': 3600,
             'conflict_seconds': 0, 'excluded_seconds': 3600, 'unclaimed_seconds': 0})
         self.assertEqual([s['status'] for s in result['sessions']], ['excluded', 'unassigned'])
+
+    def test_excluded_activity_is_only_part_of_its_own_total(self):
+        rules = [{'id': 'excluded', 'patterns': {'project': ['^x$']}}]
+        work = {'actual_seconds': 60, 'rounded_seconds': 60, 'elapsed_seconds': 60, 'unassigned_seconds': 60}
+        for params, expected in (({}, work | {'excluded_seconds': 50}), ({'project': 'a'}, work),
+                                 ({'project': 'excluded'}, {'excluded_seconds': 50})):
+            totals = self.report({'date': 'all'} | params, ('01-01T10:00', 60, 'a', 'pi'), ('01-01T11:00', 10, 'x', 'pi'),
+                                 ('01-02T10:00', 40, 'x', 'pi'), exclude=rules)['summary']['totals']
+            self.assertEqual({key: value / 60 for key, value in totals.items() if value}, expected)
 
     def test_unclaimed_sessions_only_count_when_selected(self):
         work = [('01-01T10:00', 40, 'x', 'pi'), ('01-01T12:00', 20, 'a', 'pi'), ('01-01T12:20', 10, 'x', 'pi')]

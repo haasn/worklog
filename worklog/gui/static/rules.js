@@ -8,14 +8,14 @@ import {closePopover, openPopover} from './picker.js';
 const order = field => field === 'branch' ? -1 : rank(field);
 
 /**
- * Ask which attributes of sessions should also identify their task from now on.
+ * Ask which attributes of sessions should also be matched from now on.
  *
- * `task` is a record or a draft of one. Calls `onsubmit` with its new patterns,
- * or with null to leave them alone, which includes when there is nothing to ask.
- * With `owner`, only that project of the sessions counts.
+ * Calls `onsubmit` with the new patterns, or with null to leave them alone,
+ * which includes when there is nothing to ask. `action` names the button for a
+ * number of rules, and `describe` adds to what they match. With `owner`, only
+ * that project of the sessions counts.
  */
-export async function askRules(anchor, {task, ids, owner, onsubmit}) {
-  const {patterns = {}, projects = []} = task;
+export async function askRules(anchor, {title, action, describe = () => '', patterns = {}, projects = [], ids, owner, onsubmit}) {
   // If the sessions have changed, labelling them fails with the same message.
   const {attributes} = await post('/api/evidence', {ids, patterns, projects, ...(owner && {project_id: owner})}).catch(() => ({attributes: []}));
   if (!attributes.length) return onsubmit(null);
@@ -28,7 +28,7 @@ export async function askRules(anchor, {task, ids, owner, onsubmit}) {
   const added = (base = {}) => chosen().reduce((result, row) => addRegex(result, row.key, row.input.value), base);
   function update() {
     const count = chosen().length;
-    submit.textContent = count ? `Label and add ${count} ${count === 1 ? 'rule' : 'rules'}` : 'Label only';
+    submit.textContent = action(count);
     const request = ++generation;
     clearTimeout(timer);
     matches.textContent = '';
@@ -36,7 +36,7 @@ export async function askRules(anchor, {task, ids, owner, onsubmit}) {
       let text;
       try {
         const result = await post('/api/match', {patterns: added(), projects});
-        text = `${count === 1 ? 'Matches' : 'Together, they match'} ${result.count.toLocaleString()} ${result.count === 1 ? 'entry' : 'entries'}`;
+        text = `${count === 1 ? 'Matches' : 'Together, they match'} ${result.count.toLocaleString()} ${result.count === 1 ? 'entry' : 'entries'}${describe(result)}`;
       } catch (error) {
         text = error.message;
       }
@@ -58,10 +58,10 @@ export async function askRules(anchor, {task, ids, owner, onsubmit}) {
     event.preventDefault();
     closePopover();
     onsubmit(chosen().length ? added(patterns) : null);
-  }}, el('strong', null, `Also detect ${task.name} by…`), el('div', {class: 'rule-groups'}, groups), matches,
+  }}, el('strong', null, title), el('div', {class: 'rule-groups'}, groups), matches,
   el('div', {class: 'editor-actions'}, el('span', {class: 'spacer'}), el('button', {type: 'button', onclick: closePopover}, 'Cancel'), submit));
   update();
   const place = anchor.isConnected ? anchor : document.querySelector(`[data-focus="${CSS.escape(anchor.dataset.focus)}"]`);
-  openPopover(place ?? document.body, content, {label: 'Rules for the task'});
+  openPopover(place ?? document.body, content, {label: title});
   submit.focus();
 }

@@ -26,8 +26,11 @@ export function removeRegex(patterns, key, regex) {
 export const listPatterns = patterns => Object.entries(patterns).flatMap(([key, list]) => list.map(regex => ({key, regex})));
 
 /** Describe a project as its table in the config. */
-export function projectTable({name, color, archived, over = [], patterns = {}}) {
-  const table = {name, ...(color && {color}), ...(archived && {archived}), ...(over.length && {over})};
+export const projectTable = ({name, color, archived, over = [], patterns = {}}) =>
+  patternTable(patterns, {name, ...(color && {color}), ...(archived && {archived}), ...(over.length && {over})});
+
+/** Add patterns to a table of the config. */
+export function patternTable(patterns, table = {}) {
   for (const [key, list] of Object.entries(patterns)) {
     const [attribute, source] = key.split(/\.(.*)/s, 2).reverse();
     const target = source ? table[source] ??= {} : table;
@@ -39,7 +42,7 @@ export function projectTable({name, color, archived, over = [], patterns = {}}) 
 /** Make an ID from a name, which is the name of the table. */
 export function projectId(name, taken) {
   const base = name.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
-  const used = [...taken, 'none', 'several'];
+  const used = [...taken, 'none', 'several', 'excluded'];
   let id = base;
   for (let number = 2; used.includes(id); number++) id = `${base}-${number}`;
   return id;
