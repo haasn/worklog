@@ -13,7 +13,7 @@ from .patterns import validate_patterns
 
 _FIELDS = {
     'tasks': {'name', 'color', 'archived', 'projects', 'patterns'},
-    'sessions': {'start', 'end', 'cover_start', 'cover_end', 'task_id', 'tasks', 'excluded', 'merged_from'},
+    'sessions': {'start', 'end', 'cover_start', 'cover_end', 'task_id', 'tasks', 'ignored', 'excluded', 'merged_from'},
     'entries': {'ref', 'project_id'},
 }
 _METADATA = {'v', 'id', 'revision', 'deleted'}
@@ -74,6 +74,9 @@ def _validate_session(record: dict) -> None:
     if not isinstance(tasks, dict) or not all(
             _text(project) and (task is None or _id(task)) for project, task in tasks.items()):
         raise ValueError('expected a task ID or null for each project')
+    # Projects which nothing in the session counts for, whatever matches them.
+    if 'ignored' in record:
+        _validate_ids(record, 'ignored')
     if type(record.setdefault('excluded', False)) is not bool:
         raise ValueError('excluded must be boolean')
     if 'merged_from' in record:

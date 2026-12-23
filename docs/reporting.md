@@ -30,6 +30,7 @@ The detected project (`project`) is the one recorded with the observation. Other
 - Splitting at a saved join restores the previous boundary and any gap. Previously automatic sessions are detected again from current activity and rules; previously edited sessions are restored from their saved records. For older merges without join history, **Split** only divides the session at a time you choose.
 - Work without a task belongs to the previous task of its project in the session, or else to the next one. Only entries which match several tasks conflict until you choose one.
 - Choosing a task for a part applies to all work on that project in the session. If the session has a single project, or the edit does not name one, it applies to the whole session as far as the task is linked to its projects.
+- Ignoring a project in a session means that nothing in it counts as work on that project. Its time goes to the other projects of the session, or is unclaimed if there are none. Choosing a task of that project counts it again.
 - A session outside all projects without a task is **unclaimed** as a whole. Otherwise, all of its time counts towards its parts.
 
 ## Accounting

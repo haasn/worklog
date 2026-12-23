@@ -270,6 +270,42 @@ class WorkspaceTest(unittest.TestCase):
             found = self.workspace.evidence(evidence | ({'project_id': project} if project else {}))['attributes']
             self.assertEqual({row['value'] for row in found if row['field'] == 'project'}, values)
 
+    def test_ignoring_a_project_in_a_session(self):
+        self.configure('other', {'name': 'Other', 'project': 'other'})
+        self.add('2026-03-02T10', 'other', step=7)
+
+        def parts(report):
+            return [{part['project_id']: part['task_id'] for part in session['parts']} for session in report['sessions']]
+
+        def edit(**body):
+            ids = [session['id'] for session in self.workspace.report(DATE)['sessions']]
+            return self.change('session', {'ids': ids, **body})
+        edit(op='label', task_id=self.task['id'], project_id='work')
+        result = edit(op='ignore', project_id='work')
+        self.assertEqual(parts(result['report']), [{'other': None}])
+        self.assertEqual(parts(self.undo(result)['report']), [{'work': self.task['id'], 'other': None}])
+        edit(op='ignore', project_id='work')
+        # This continues the session, which must not bring the project back.
+        self.add('2026-03-02T11', 'other')
+        self.journal.append([{'v': 1, 'source': 'pi', 'id': 'late', 'machine': 'machine', 'type': 'agent.prompt',
+                              'ts': '2026-03-02T11:12:00Z', 'project': 'work'}])
+        self.assertEqual(parts(self.workspace.report(DATE)), [{'other': None}])
+        with self.assertRaisesRegex(ValueError, 'has changed'):
+            edit(op='ignore', project_id='work')
+        result = edit(op='ignore', project_id='other')
+        self.assertEqual([row['status'] for row in result['report']['sessions']], ['unclaimed'])
+        # Unless a task says otherwise.
+        result = edit(op='label', task_id=self.task['id'])
+        self.assertEqual(parts(result['report']), [{'work': self.task['id']}])
+
+    def test_merging_keeps_a_project_which_only_one_session_ignores(self):
+        self.add('2026-03-02T15', 'work')
+        first, second = (session['id'] for session in self.workspace.report(DATE)['sessions'])
+        self.change('session', {'op': 'ignore', 'ids': [first], 'project_id': 'work'})
+        first, second = (session['id'] for session in self.workspace.report(DATE)['sessions'])
+        result = self.change('session', {'op': 'merge', 'ids': [first, second]})
+        self.assertEqual([row['status'] for row in result['report']['sessions']], ['unassigned'])
+
     def test_malformed_edits_are_rejected(self):
         ids = [self.workspace.report(DATE)['sessions'][0]['id']]
         for action, body in (('session', {'op': ['x']}), ('prefer', {'project_id': 'work', 'over': [['x']]}),

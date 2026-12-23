@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from ..config import data_path
 from . import matching, overview, sessions, settings, store
 from .overview import Ledger, stamp
+from .patterns import EXCLUDED
 
 Change = tuple[str, dict]
 ConfigChange = tuple[tuple[str, ...], dict | None, dict | None]
@@ -220,6 +221,27 @@ def _label(session: sessions.Session, task: str | None, project: str | None) -> 
     return record | {'task_id': task}
 
 
+def _ignore(ledger: Ledger, session: sessions.Session, project: str) -> dict:
+    """Stop counting a session for a project, along with the task chosen for it."""
+    owners = {part.project for part in session.parts} - {EXCLUDED}
+    if project not in owners:
+        raise ValueError('this session has changed; try again')
+    left = owners - {project}
+    record = _edit(session)
+    tasks = {key: task for key, task in record.pop('tasks', {}).items() if key != project}
+    links = next((row['projects'] for row in ledger.records['tasks'] if row['id'] == record.get('task_id')), [])
+    if not (left.intersection(links) if links else left):
+        record.pop('task_id', None)
+    return record | {'ignored': sorted({*record.get('ignored', ()), project})} | ({'tasks': tasks} if tasks else {})
+
+
+def _count_again(record: dict, projects: list[str]) -> dict:
+    """Choosing a task says that the session was work on its projects after all."""
+    result = {key: value for key, value in record.items() if key != 'ignored'}
+    ignored = [project for project in record.get('ignored', ()) if project not in projects]
+    return result | ({'ignored': ignored} if ignored else {})
+
+
 def _new(record: dict) -> dict:
     return {key: value for key, value in record.items() if key not in ('id', 'revision')}
 
@@ -259,7 +281,8 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
         record = {'id': uuid4().hex, **record}
         saved.append((kind, record))
         body = {key: value for key, value in body.items() if key != 'task'} | {'task_id': record['id']}
-    expected = {'label': {'ids', 'task_id'}, 'exclude': {'ids', 'excluded'}, 'move': {'id', 'start', 'end'},
+    expected = {'label': {'ids', 'task_id'}, 'ignore': {'ids', 'project_id'},
+                'exclude': {'ids', 'excluded'}, 'move': {'id', 'start', 'end'},
                 'split': {'id', 'at'}, 'merge': {'ids'}, 'reset': {'ids'}, 'add': {'start', 'end', 'task_id'}}
     if operation == 'label' and 'project_id' in body:
         expected['label'].add('project_id')
@@ -285,8 +308,13 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
             return _merge(ledger, selected)
         if any(session.start == session.end for session in selected):
             raise ValueError('this session has no duration; add time instead')
+        if operation == 'ignore':
+            return [('sessions', _ignore(ledger, session, body['project_id'])) for session in selected]
         if operation == 'label':
-            return saved + [('sessions', _label(session, body['task_id'], body.get('project_id'))) for session in selected]
+            tasks = [*ledger.records['tasks'], *(record for _, record in saved)]
+            projects = [project for row in tasks if row['id'] == body['task_id'] for project in row.get('projects', ())]
+            return saved + [('sessions', _count_again(_label(session, body['task_id'], body.get('project_id')), projects))
+                            for session in selected]
         return [('sessions', _edit(session, excluded=body['excluded'])) for session in selected]
     session = find_session(ledger, body['id'])
     if operation == 'move':
@@ -370,6 +398,11 @@ def _merge(ledger: Ledger, selected: list[sessions.Session]) -> list[Change]:
     tasks = {task for session in selected for part in session.parts if len(part.tasks) == 1 for task in part.tasks}
     record.pop('task_id', None)
     record.pop('tasks', None)
+    # Ignoring a project must not hide the work on it in another session.
+    ignored = {project for session in selected for project in (session.record or {}).get('ignored', ())}
+    record.pop('ignored', None)
+    if ignored := ignored - {part.project for session in selected for part in session.parts}:
+        record['ignored'] = sorted(ignored)
     if len(tasks) == 1:
         record['task_id'], = tasks
     else:

@@ -278,8 +278,26 @@ def _detect(items: list[Item], grace: int, links: dict[str, set[str]]) -> Iterat
                           items=part, spans=within)
 
 
-def _edited(record: dict, cover: Window, items: list[Item], grace: int) -> Session:
+def _ignore(record: dict, items: list[Item], links: dict[str, set[str]]) -> list[Item]:
+    """Drop matches of the projects ignored in a session, along with the tasks which depend on them."""
+    ignored = set(record.get('ignored', ()))
+    if not ignored:
+        return items
+    result = []
+    for item in items:
+        projects = item.owners.projects - ignored
+        if SEVERAL in ignored and len(projects) > 1:
+            projects = frozenset()
+        if projects != item.owners.projects:
+            tasks = frozenset(task for task in item.owners.tasks if not links.get(task) or links[task] & projects)
+            item = item._replace(owners=Owners(projects, tasks))
+        result.append(item)
+    return result
+
+
+def _edited(record: dict, cover: Window, items: list[Item], grace: int, links: dict[str, set[str]]) -> Session:
     start, end = max(microseconds(record['start']), cover[0]), min(microseconds(record['end']), cover[1])
+    items = _ignore(record, items, links)
     chosen = (record.get('task_id'), *record.get('tasks', {}).values())
     if any(task is not None for task in chosen) and all(
             item.owners.projects == {EXCLUDED} for item in items if item.claimed):
@@ -320,10 +338,12 @@ def _continues(edited: Session, detected: Session, links: dict[str, set[str]]) -
     return detected.key == {task}
 
 
-def _extend(edited: Session, detected: Session) -> None:
+def _extend(edited: Session, detected: Session, grace: int, links: dict[str, set[str]]) -> None:
     edited.start, edited.end = min(edited.start, detected.start), max(edited.end, detected.end)
-    edited.items = sorted(edited.items + detected.items)
-    edited.spans = sorted(edited.spans + detected.spans, key=lambda span: span[:2])
+    items = _ignore(edited.record, detected.items, links)
+    spans = detected.spans if items == detected.items else _spans(items, grace)
+    edited.items = sorted(edited.items + items)
+    edited.spans = sorted(edited.spans + spans, key=lambda span: span[:2])
     edited.measured += detected.measured
 
 
@@ -497,12 +517,13 @@ def _sessions(entries: list[Entry], owners: list[Owners], records: list[dict],
         while position < len(free) and (left is None or free[position].start < left):
             position += 1
         detected.extend(_detect(free[first:position], grace, links))
-    edited = [_edited(record, window, items, grace) for (window, record), items in zip(covers, covered)]
+    edited = [_edited(record, window, items, grace, links) for (window, record), items in zip(covers, covered)]
     # A point at the very end starts the next session, unless there is none.
     closing = dict(zip(ends, edited))
     for session in detected:
         if session.start == session.end and session.start in closing:
-            closing[session.start].items.extend(session.items)
+            edit = closing[session.start]
+            edit.items.extend(_ignore(edit.record, session.items, links))
     detected = [session for session in detected if session.start < session.end or session.start not in closing]
     sessions = sorted(edited + detected, key=lambda session: (session.start, session.end))
     result: list[Session] = []
@@ -512,12 +533,12 @@ def _sessions(entries: list[Entry], owners: list[Owners], records: list[dict],
             if (previous.record is not None and session.record is None
                     and previous.record['end'] == previous.record.get('cover_end')
                     and _continues(previous, session, links)):
-                _extend(previous, session)
+                _extend(previous, session, grace, links)
                 continue
             if (previous.record is None and session.record is not None
                     and session.record['start'] == session.record.get('cover_start')
                     and _continues(session, previous, links)):
-                _extend(session, previous)
+                _extend(session, previous, grace, links)
                 result.pop()
         result.append(session)
     for session in result:
