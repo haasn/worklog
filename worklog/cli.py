@@ -73,7 +73,7 @@ def parse_args(argv):
         filters.add_argument('--' + option, dest='selectors', action='append', metavar='PATTERN',
                              type=lambda value, key=field: (key, value), help=f'match {field}')
     filters.add_argument('--where', dest='selectors', action='append', type=selector,
-                         metavar='FIELD=PATTERN', help='match a field or list member, e.g. data.title_matches=mpv')
+                         metavar='FIELD=PATTERN', help='match a field or list member, e.g. data.title=*example*')
     status = commands.add_parser('status', help='show local importer health')
     sources = commands.add_parser('sources', help='list registered importers')
     settings = commands.add_parser('config', help='show or edit a source profile')
