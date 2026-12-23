@@ -19,6 +19,8 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 _open = build_opener(_NoRedirect()).open
+# An all-zero ID means there is no commit.
+_commit = re.compile(r'(?!0+$)[0-9a-f]{40,64}')
 _next = re.compile(r'<[^>]+>\s*;\s*rel="next"')
 
 
@@ -87,6 +89,7 @@ class PublicForge:
         elif instance is None:
             instance = self.domain
         self.origin, self.api_url = self.parse_instance(instance)
+        self.web_url = f'{urlsplit(self.api_url).scheme}://{self.origin}'
         if backfill_days is not None:
             if not self.windowed:
                 raise ValueError(f'{self.source} always reads the full retained feed')
@@ -204,6 +207,15 @@ class PublicForge:
             event['data'] = {'repository_id': repository_id}
         return event
 
+    def changes_url(self, repository, before, after, separator=''):
+        """Link the commits of a push, or only the last one for a new branch."""
+        if not repository or not isinstance(after, str) or not _commit.fullmatch(after):
+            return None
+        page = f'commit/{after}'
+        if isinstance(before, str) and _commit.fullmatch(before):
+            page = f'compare/{before}...{after}'
+        return f'{self.web_url}/{repository}{separator}/{page}'
+
     def pushed_ref(self, row):
         """Return the full name of the ref changed by a push."""
         return None
@@ -247,6 +259,8 @@ class PublicForge:
                 if kind:
                     event = self.event(row, stamp, kind, machine, repository_id)
                     details = self.details(row, kind, repository_id, url, auth)
+                    if not str(details.get('url')).startswith(('https://', 'http://')):
+                        details.pop('url', None)
                     if details:
                         event.setdefault('data', {}).update(details)
                     ref = self.pushed_ref(row) if kind == 'git.push' else None

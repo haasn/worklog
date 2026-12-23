@@ -16,10 +16,11 @@ class GitLabTests(unittest.TestCase):
                'target_type': 'MergeRequest', 'target_iid': 8, 'target_title': 'Fix it',
                'author_username': 'Alice'}
         note = dict(row, id=34, action_name='commented on', target_type='DiffNote', target_iid=70,
-                    note={'noteable_type': 'MergeRequest', 'noteable_iid': 8, 'body': 'not journaled'})
+                    note={'id': 70, 'noteable_type': 'MergeRequest', 'noteable_iid': 8, 'body': 'not journaled'})
         foreign = dict(row, id=35, author_username='bob')
         first_page = [row, note, foreign], {'X-Next-Page': '2'}
         api = 'https://gitlab.example.org/api/v4'
+        url = 'https://gitlab.example.org/org/repo/-/merge_requests/8'
         project = {'path_with_namespace': 'org/repo'}
         with (patch.object(importer, 'request', return_value=(project, {})) as lookup,
               patch.object(importer, 'page', side_effect=[first_page, RuntimeError('unavailable')]) as page):
@@ -31,8 +32,8 @@ class GitLabTests(unittest.TestCase):
                                                'id': 'gitlab.example.org:event:33', 'ts': now.isoformat(),
                                                'type': 'pull_request.merged', 'data': {'repository_id': 42,
                                                'repository': 'org/repo', 'item_kind': 'pull_request', 'item_number': 8,
-                                               'item_title': 'Fix it'}})
-            self.assertEqual(batch.events[1]['data'], batch.events[0]['data'])
+                                               'item_title': 'Fix it', 'url': url}})
+            self.assertEqual(batch.events[1]['data'], batch.events[0]['data'] | {'url': f'{url}#note_70'})
             lookup.assert_called_once_with(api, 'projects/42', None)
             with self.assertRaisesRegex(RuntimeError, 'unavailable'):
                 next(batches)

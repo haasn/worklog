@@ -11,10 +11,11 @@ from worklog.config import SOURCES
 class GitHubTests(unittest.TestCase):
     def test_public_pagination_and_stable_identity(self):
         importer = SOURCES['github'](username='octocat', instance='https://api.github.com')
+        url = 'https://github.com/org/repo/pull/7#pullrequestreview-1'
         review = {'id': '123', 'type': 'PullRequestReviewEvent', 'public': True,
                   'created_at': '2026-03-01T10:00:00Z', 'repo': {'id': 42, 'name': 'org/repo'},
                   'payload': {'action': 'created', 'pull_request': {'number': 7},
-                              'review': {'body': 'not journaled'}}}
+                              'review': {'body': 'not journaled', 'html_url': url}}}
         requests = []
 
         def open_page(request, *, timeout):
@@ -24,7 +25,8 @@ class GitHubTests(unittest.TestCase):
                 rows = [review, dict(review, id='124', public=False)]
                 headers = {'Link': '<https://other.invalid/>; rel="next"'}
             else:
-                rows = [dict(review, id='125', type='PushEvent', payload={'ref': 'refs/heads/topic'})]
+                rows = [dict(review, id='125', type='PushEvent', payload={
+                    'ref': 'refs/heads/topic', 'before': '0' * 40, 'head': 'a' * 40})]
                 headers = {}
             response = io.BytesIO(json.dumps(rows).encode())
             response.headers = headers
@@ -37,9 +39,10 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(records[0], {'v': 1, 'source': 'github', 'machine': 'desk',
                                      'id': 'github.com:event:123', 'ts': '2026-03-01T10:00:00+00:00',
                                      'type': 'review.submitted', 'data': {'repository_id': 42,
-                                     'repository': 'org/repo', 'item_kind': 'pull_request', 'item_number': 7}})
+                                     'repository': 'org/repo', 'item_kind': 'pull_request', 'item_number': 7, 'url': url}})
         self.assertEqual([event['type'] for event in records], ['review.submitted', 'git.push'])
         self.assertEqual(records[1]['branch'], 'topic')
+        self.assertEqual(records[1]['data']['url'], f"https://github.com/org/repo/commit/{'a' * 40}")
 
     def test_private_feed_requires_a_matching_account_and_protected_token(self):
         with TemporaryDirectory() as directory:

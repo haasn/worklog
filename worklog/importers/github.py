@@ -60,11 +60,18 @@ class GitHub(PublicForge):
         repository = (row.get('repo') or {}).get('name')
         event_type = row.get('type')
         payload = row.get('payload') or {}
+        written = payload.get('comment') or payload.get('review') or payload.get('release') or {}
+        if event_type == 'PushEvent':
+            url = self.changes_url(repository, payload.get('before'), payload.get('head'))
+            return reference(repository) | {'url': url}
         if event_type in ('PullRequestEvent', 'PullRequestReviewEvent', 'PullRequestReviewCommentEvent'):
             pull = payload.get('pull_request') or {}
-            return reference(repository, 'pull_request', pull.get('number') or payload.get('number'), pull.get('title'))
+            number = pull.get('number') or payload.get('number')
+            data = reference(repository, 'pull_request', number, pull.get('title'))
+            return data | {'url': written.get('html_url') or f'{self.web_url}/{repository}/pull/{number}'}
         if event_type in ('IssuesEvent', 'IssueCommentEvent'):
             issue = payload.get('issue') or {}
             item = 'pull_request' if isinstance(issue.get('pull_request'), dict) else 'issue'
-            return reference(repository, item, issue.get('number'), issue.get('title'))
-        return reference(repository)
+            data = reference(repository, item, issue.get('number'), issue.get('title'))
+            return data | {'url': written.get('html_url') or issue.get('html_url')}
+        return reference(repository) | {'url': written.get('html_url')}

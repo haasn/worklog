@@ -62,9 +62,18 @@ class GitLab(PublicForge):
         repository = self.repository(repository_id, url, auth)
         target = row.get('target_type')
         number = row.get('target_iid')
+        note = row.get('note') or {}
         if target in _NOTES:
-            note = row.get('note') or {}
             target = note.get('noteable_type')
             number = note.get('noteable_iid')
         item = {'Issue': 'issue', 'WorkItem': 'issue', 'MergeRequest': 'pull_request'}.get(target)
-        return reference(repository, item, number, row.get('target_title'))
+        data = reference(repository, item, number, row.get('target_title'))
+        if kind == 'git.push':
+            push = row.get('push_data') or {}
+            data['url'] = self.changes_url(repository, push.get('commit_from'), push.get('commit_to'), '/-')
+        elif repository and 'item_number' in data:
+            page = 'merge_requests' if item == 'pull_request' else 'issues'
+            data['url'] = f'{self.web_url}/{repository}/-/{page}/{number}'
+            if type(note.get('id')) is int:
+                data['url'] += f"#note_{note['id']}"
+        return data

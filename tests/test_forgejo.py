@@ -22,7 +22,8 @@ class ForgejoTests(unittest.TestCase):
         self.assertEqual(batch.events, [{'v': 1, 'source': 'forgejo', 'machine': 'desk',
                                          'id': 'example.org/forge:event:9', 'ts': now.isoformat(),
                                          'type': 'review.submitted', 'data': {'repository_id': 42,
-                                         'repository': 'org/repo', 'item_kind': 'pull_request', 'item_number': 7}}])
+                                         'repository': 'org/repo', 'item_kind': 'pull_request', 'item_number': 7,
+                                         'url': 'https://example.org/forge/org/repo/pulls/7'}}])
         self.assertEqual(checkpoint.cursor, {'checked': {'example.org/forge/alice': now.date().isoformat()}})
         self.assertEqual(importer.classify(rows[2], private=True), ('review.submitted', 42))
         self.assertEqual(importer.classify(rows[1], private=True), (None, None))
