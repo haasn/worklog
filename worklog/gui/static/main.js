@@ -6,7 +6,7 @@ import {exclusionList} from './exclude.js';
 import {fieldName, pickAttribute, pickValue} from './fields.js';
 import {ambiguityButton, branchReview, editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
-import {closePopover, dot, openPicker, popoverOpen} from './picker.js';
+import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {isShort, pickTask, preferProject, sessionDays, sessionRows} from './sessions.js';
 import {sourceList} from './sources.js';
 import {currentToast, dismiss, edit, link, load, navigate, onChange, page, project, query, refresh, state, task} from './state.js';
@@ -199,47 +199,63 @@ function settingsPage() {
 
 const render = {report: reportPage, review: reviewPage, projects: () => labelPage('projects'), tasks: () => labelPage('tasks'), settings: settingsPage};
 
-/** Every entry replaces all filters. With several, only the report itself is current. */
-function navigation(current) {
-  const selected = (key, find) => {
-    const value = current === 'report' && filters().length === 1 && query().get(key);
-    return value && state.report ? find(value)?.id ?? value : value;
-  };
-  const chosen = selected('project', project);
-  const owner = chosen !== 'excluded' && chosen;  // Which has no entry of its own.
-  const label = selected('task', task);
-  const item = (key, active, changes, target, ...content) => {
-    const node = link({...unfiltered(), ...changes}, target, content);
-    node.className = 'nav-item';
-    node.dataset.focus = `page-${key}`;
-    if (active) node.setAttribute('aria-current', 'page');
-    return node;
-  };
-  const pageItem = (key, name = pages[key], ...extra) => item(key, key === current && !(key === 'report' && (owner || label)), {}, key, name, extra);
-  const count = state.report?.review_count ?? 0;
-  const times = state.report?.project_seconds ?? {};
-  const taskTimes = state.report?.task_seconds ?? {};
-  const content = (seconds, row, none) => [row && dot(row.color), el('span', {class: `nav-name${row ? '' : ' muted'}`}, row?.name ?? none),
-    seconds > 0 && el('span', {class: 'sum'}, hours(seconds))];
-  const projectItem = (id, row) => {
-    const node = item(id, id === owner, {project: id}, 'report', content(times[id], row, 'Outside'));
-    const button = row && ambiguityButton(row);
-    return button ? el('div', {class: 'nav-ambiguous'}, node, button) : node;
-  };
-  const taskItem = (id, row) => item(`task-${id}`, id === label, {task: id}, 'report', content(taskTimes[id], row, 'No task'));
-  const tasks = (state.report?.tasks ?? []).filter(row => row.id === label || !row.archived)
-    .sort(byName);
-  const rows = (state.report?.projects ?? []).filter(row => row.id === owner || !row.archived).sort(byName);
-  const add = (kind, name) => el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `nav-new-${kind}`, disabled: !state.report, onclick: () => editLabel(kind)}, name);
-  return [pageItem('report'), pageItem('review', 'Review', count > 0 && el('span', {class: 'count'}, count)),
-    el('div', {class: 'nav-group'}, el('h2', null, 'Projects'), rows.map(row => projectItem(row.id, row)),
-      rows.length > 0 && (times.none > 0 || owner === 'none') && projectItem('none')),
-    pageItem('projects', 'All projects'), add('projects', '+ New project'),
-    el('div', {class: 'nav-group'}, el('h2', null, 'Tasks'), tasks.map(row => taskItem(row.id, row)),
-      tasks.length > 0 && (taskTimes.none > 0 || label === 'none') && taskItem('none')),
-    pageItem('tasks', 'All tasks'), add('tasks', '+ New task'),
-    pageItem('settings')];
+/** Navigation replaces the filters, but keeps period and grouping. */
+function navLink(key, active, changes, target, ...content) {
+  const node = link({...unfiltered(), ...changes}, target, content);
+  node.className = 'nav-item';
+  node.dataset.focus = `page-${key}`;
+  if (active) node.setAttribute('aria-current', 'page');
+  return node;
 }
+
+function selectedShortcut(key, find) {
+  const value = page() === 'report' && filters().length === 1 && query().get(key);
+  return value && state.report ? find(value)?.id ?? value : value;
+}
+
+function navigation(current) {
+  const count = state.report?.review_count ?? 0;
+  const owner = selectedShortcut('project', project);
+  const scoped = (owner && owner !== 'excluded') || selectedShortcut('task', task);
+  return Object.entries(pages).map(([key, title]) => {
+    const active = key === current;
+    const exact = active && !(key === 'report' && scoped);
+    const node = navLink(key, exact, {}, key, title, key === 'review' && count > 0 && el('span', {class: 'nav-count'}, count));
+    if (active) node.classList.add('nav-active');
+    return node;
+  });
+}
+
+function shortcuts(event) {
+  const anchor = event.currentTarget;
+  if (anchor.getAttribute('aria-expanded') === 'true') return closePopover();
+  const section = (kind, key, none) => {
+    const active = selectedShortcut(key, {project, task}[key]);
+    const times = state.report[`${key}_seconds`];
+    const rows = state.report[kind].filter(row => row.id === active || !row.archived).sort(byName);
+    const item = (id, row) => {
+      const node = navLink(`quick-${key}-${id}`, id === active, {[key]: id}, 'report', row && dot(row.color),
+        el('span', {class: 'nav-name'}, row?.name ?? none), times[id] > 0 && el('span', {class: 'sum'}, hours(times[id])));
+      const warning = key === 'project' && row && ambiguityButton(row);
+      return warning ? el('div', {class: 'nav-ambiguous'}, node, warning) : node;
+    };
+    const add = el('button', {type: 'button', class: 'nav-item nav-add', onclick: () => editLabel(kind)}, `+ New ${key}`);
+    return el('section', {class: 'nav-group'}, el('h2', null, pages[kind]), rows.map(row => item(row.id, row)),
+      rows.length > 0 && (times.none > 0 || active === 'none') && item('none'), add);
+  };
+  const content = el('div', {class: 'quick-links'}, section('projects', 'project', 'Outside your projects'), section('tasks', 'task', 'No task'));
+  content.addEventListener('click', event => {
+    if (!event.target.closest('button, a') || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    closePopover();
+    anchor.focus({preventScroll: true});
+  }, true);
+  openPopover(anchor, content, {label: 'Jump to a project or task', onclose: () => anchor.setAttribute('aria-expanded', 'false')});
+  anchor.setAttribute('aria-expanded', 'true');
+  (content.querySelector('[aria-current]') ?? content.querySelector('.nav-item')).focus();
+}
+
+const quickNavigation = el('button', {type: 'button', class: 'report-select', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: shortcuts}, 'Jump to…');
+byId('quick-navigation').append(quickNavigation);
 
 function show() {
   postponed = false;
@@ -247,6 +263,7 @@ function show() {
   const focus = document.activeElement?.closest?.('#content, #navigation') && document.activeElement.dataset.focus;
   document.title = `${pages[name]} · Worklog`;
   byId('navigation').replaceChildren(...navigation(name));
+  quickNavigation.disabled = !state.report;
   byId('content').setAttribute('aria-busy', String(state.busy));
   byId('error').replaceChildren(...(state.error ? [el('p', null, state.error), el('button', {type: 'button', onclick: load}, 'Retry'),
     location.search && el('button', {type: 'button', onclick: () => { history.pushState(null, '', location.pathname + location.hash); load(); }}, 'Clear filters')].filter(Boolean) : []));
