@@ -66,7 +66,7 @@
 .session-evidence-scroll > .session-empty { padding-inline: 1.4rem; }
 .session-evidence-slot:empty { min-height: 10rem; }
 .session-evidence-slot + .session-evidence-slot { border-top: 2px solid color-mix(in srgb, var(--line) 75%, var(--muted)); }
-.session-evidence-scroll .session-evidence-header { position: sticky; top: 0; z-index: 2; background: var(--session-side); }
+.session-review-browser .session-evidence-header { position: sticky; top: 0; z-index: 2; background: var(--session-side); }
 .session-evidence-header, .session-evidence-body { padding: .9rem 1.4rem; }
 .session-evidence-header { border-bottom: 1px solid var(--line); }
 .session-evidence-controls, .session-evidence-context { flex-wrap: wrap; }
