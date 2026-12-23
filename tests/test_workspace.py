@@ -257,4 +257,17 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(self.workspace.values('project', projects='work')['values'],
                          [{'value': 'work', 'count': 12}])
         draft = self.workspace.match({'patterns': {'cwd': ['^~/src/'], 'project': ['work']}})
-        self.assertEqual((draft['count'], draft['shared']), (14, [{'project_id': 'work', 'count': 12}]))
+        self.assertEqual(draft['count'], 14)
+        shared, = draft['shared']
+        self.assertEqual((shared['project_id'], shared['count']), ('work', 12))
+        rule = {'key': 'project', 'regex': 'work', 'count': 12, 'distinct': 1,
+                'values': [{'field': 'project', 'value': 'work', 'count': 12}]}
+        self.assertEqual(shared['rules'], [{'project_id': None, **rule}, {'project_id': 'work', **rule}])
+
+    def test_overlaps_do_not_reveal_free_text(self):
+        self.journal.append([{'v': 1, 'source': 'pi', 'id': 'text', 'machine': 'machine', 'type': 'agent.prompt',
+                              'ts': '2026-03-04T10:00:00Z', 'data': {'text': 'private demo'}}])
+        self.configure('demo', {'name': 'Demo', 'match': 'demo'})
+        shared, = self.workspace.match({'patterns': {'text': ['d.m']}})['shared']
+        self.assertEqual([rule['values'] for rule in shared['rules']],
+                         [[{'field': 'data.text', 'value': None, 'count': 1}]] * 2)
