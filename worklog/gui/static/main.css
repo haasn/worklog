@@ -107,6 +107,9 @@ input[type=color] { width: 2.6rem; padding: .2rem; }
 .nav-item .sum { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .nav-item[aria-current] :is(.sum, .muted) { color: inherit; }
 .nav-item[aria-current] .dot { box-shadow: 0 0 0 1.5px var(--bg); }
+.nav-ambiguous { display: flex; align-items: center; border-radius: 6px; background: var(--warn-bg); }
+.nav-ambiguous .nav-item { flex: 1; min-width: 0; }
+.ambiguity { min-height: 0; padding: 2px 8px; border: 0; background: transparent; color: var(--warn); }
 .nav-add { font-size: 13px; color: var(--text-2); }
 .nav-item[data-focus=page-settings] { margin-top: auto; }
 main { width: 100%; max-width: 78rem; padding: 24px 32px 5rem; }

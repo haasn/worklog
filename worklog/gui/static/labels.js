@@ -237,6 +237,15 @@ export function editLabel(kind, record = {}) {
   }).catch(() => {});
 }
 
+/** Point out a project which shares activity with others until it is decided which of them wins. */
+export function ambiguityButton(row) {
+  const others = state.report.ambiguous[row.id];
+  if (!others) return null;
+  const title = `Some activity also matches ${others.map(id => project(id)?.name).join(', ')}. Choose which project it counts as.`;
+  return el('button', {type: 'button', class: 'ambiguity', title, 'aria-label': `${row.name}: ${title}`, 'data-focus': `ambiguity-${row.id}`,
+    onclick: () => editLabel('projects', row)}, '⚠');
+}
+
 export function labelPage(kind) {
   const rows = [...state.report[kind]].sort((a, b) => a.archived - b.archived || byName(a, b));
   const noun = kind === 'projects' ? 'project' : 'task';
@@ -247,6 +256,7 @@ export function labelPage(kind) {
       if (!event.target.closest('button')) editLabel(kind, row);
     }},
     el('button', {type: 'button', class: 'label-name', 'data-focus': row.id, onclick: () => editLabel(kind, row)}, dot(row.color), row.name),
+    kind === 'projects' && ambiguityButton(row),
     el('div', {class: 'chips'},
       kind === 'tasks' && row.projects.map(id => project(id)).filter(Boolean).map(owner => el('span', {class: 'chip'}, dot(owner.color), owner.name)),
       listPatterns(row.patterns).map(item => el('span', {class: 'chip'}, patternText(item))),

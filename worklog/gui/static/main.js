@@ -4,7 +4,7 @@ import {shade} from './colors.js';
 import {el} from './dom.js';
 import {exclusionList} from './exclude.js';
 import {fieldName, pickAttribute, pickValue} from './fields.js';
-import {branchReview, editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
+import {ambiguityButton, branchReview, editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, popoverOpen} from './picker.js';
 import {isShort, pickTask, preferProject, sessionDays, sessionRows} from './sessions.js';
@@ -220,7 +220,11 @@ function navigation(current) {
   const taskTimes = state.report?.task_seconds ?? {};
   const content = (seconds, row, none) => [row && dot(row.color), el('span', {class: `nav-name${row ? '' : ' muted'}`}, row?.name ?? none),
     seconds > 0 && el('span', {class: 'sum'}, hours(seconds))];
-  const projectItem = (id, row) => item(id, id === owner, {project: id}, 'report', content(times[id], row, 'Outside'));
+  const projectItem = (id, row) => {
+    const node = item(id, id === owner, {project: id}, 'report', content(times[id], row, 'Outside'));
+    const button = row && ambiguityButton(row);
+    return button ? el('div', {class: 'nav-ambiguous'}, node, button) : node;
+  };
   const taskItem = (id, row) => item(`task-${id}`, id === label, {task: id}, 'report', content(taskTimes[id], row, 'No task'));
   const tasks = (state.report?.tasks ?? []).filter(row => row.id === label || !row.archived)
     .sort(byName);
