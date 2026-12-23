@@ -319,6 +319,22 @@ def report(ledger: Ledger, query: Query) -> dict:
     }
 
 
+def _in_project(session: Session) -> bool:
+    return any(part.project is not None for part in session.parts)
+
+
+def _without_prompt(entry: Entry) -> Entry:
+    if not entry.event['type'].startswith('agent.'):
+        return entry
+    return entry._replace(attributes=tuple(pair for pair in entry.attributes if pair[0] != 'data.text'))
+
+
+def visible(ledger: Ledger) -> list[Entry]:
+    """List all entries, leaving out agent prompts unless their session belongs to a project."""
+    shown = {item.index for session in ledger.sessions if _in_project(session) for item in session.items}
+    return [entry if index in shown else _without_prompt(entry) for index, entry in enumerate(ledger.entries)]
+
+
 def detail(ledger: Ledger, session: Session) -> dict:
     """Describe the entries of one session, and what was being worked on when."""
     overridden = {tuple(entry['ref']) for entry in ledger.records['entries']}
@@ -326,6 +342,8 @@ def detail(ledger: Ledger, session: Session) -> dict:
     rows = []
     for index, owners in sorted(found.items()):
         entry = ledger.entries[index]
+        if not _in_project(session):
+            entry = _without_prompt(entry)
         rows.append({'ref': list(entry.ref), 'start': stamp(entry.start), 'end': stamp(entry.end),
                      'projects': sorted(owners.projects), 'tasks': sorted(owners.tasks),
                      'overridden': entry.ref in overridden, 'type': entry.event['type'],

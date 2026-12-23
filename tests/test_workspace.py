@@ -160,6 +160,16 @@ class WorkspaceTest(unittest.TestCase):
         self.assertNotIn('SENTINEL', json.dumps(result))
         self.assertIn('Demo', json.dumps(result))
 
+    def test_prompts_are_only_served_for_sessions_in_a_project(self):
+        self.add('2026-03-02T15', 'other')
+        self.journal.append([{'v': 1, 'source': 'pi', 'id': str(hour), 'machine': 'machine', 'type': 'agent.prompt',
+                              'ts': f'2026-03-02T{hour}:20:00Z', 'data': {'text': text}}
+                             for hour, text in ((10, 'SHOWN'), (15, 'HIDDEN'))])
+        claimed, unclaimed = (json.dumps(self.workspace.session(row['id'])) for row in self.workspace.report(DATE)['sessions'])
+        self.assertIn('SHOWN', claimed)
+        self.assertNotIn('HIDDEN', unclaimed)
+        self.assertEqual([row['value'] for row in self.workspace.values('data.text')['values']], ['SHOWN'])
+
     def test_suggestions_cover_different_unclaimed_entries(self):
         self.add('2026-03-02T12', 'other')
         self.journal.append([{'v': 1, 'source': 'pi', 'id': f'{path}:{number}', 'machine': 'machine',
