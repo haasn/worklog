@@ -1,6 +1,7 @@
 import {api} from './api.js';
 import {shade} from './colors.js';
 import {el, external} from './dom.js';
+import {describeLoss, saveExclusions} from './exclude.js';
 import {fieldName, hidden, nextColor, rank} from './fields.js';
 import {closePopover, dot, openPicker, openPopover} from './picker.js';
 import {taskRecord} from './patterns.js';
@@ -89,6 +90,14 @@ export function pickTask(anchor, {sessions, owner, onpick}) {
     }}),
   });
 }
+
+/** Exclude a session, or whatever explains why it is not work. */
+const exclude = (anchor, session) => askRules(anchor, {
+  title: 'Always exclude by…', action: count => count ? 'Always exclude' : 'Only this session', describe: describeLoss,
+  patterns: state.report.exclude, ids: [session.id],
+  onsubmit: patterns => change(session, patterns ? 'Added to what is always excluded' : 'Excluded the session',
+    patterns ? saveExclusions(patterns) : ['session', {op: 'exclude', ids: [session.id], excluded: true}]),
+});
 
 const reset = session => change(session, 'Back to automatic', ['session', {op: 'reset', ids: [session.id]}]);
 
@@ -385,8 +394,10 @@ function sessionPanel(session, siblings, owner) {
     !point && el('button', {type: 'button', 'data-focus': 'split', onclick: event =>
       splitForm(event.currentTarget, session, Math.round((ms(session.start) + ms(session.end)) / 2 / SNAP) * SNAP)}, 'Split…'),
     merge(siblings[index - 1], '↑ Merge with'), merge(siblings[index + 1], '↓ Merge with'),
-    !point && el('button', {type: 'button', 'data-focus': 'exclude', onclick: () => change(session, excluded ? 'Included the session' : 'Excluded the session',
-      ['session', {op: 'exclude', ids: [session.id], excluded: !excluded}])}, excluded ? 'Include' : 'Exclude'),
+    isRuledOut(session) ? link({}, 'settings', 'Excluded by your rules') :
+      !point && el('button', {type: 'button', 'data-focus': 'exclude', 'aria-haspopup': excluded ? null : 'dialog', onclick: event => excluded ?
+        change(session, 'Included the session', ['session', {op: 'exclude', ids: [session.id], excluded: false}]) :
+        exclude(event.currentTarget, session)}, excluded ? 'Include' : 'Exclude…'),
     session.edited && el('button', {type: 'button', onclick: () => reset(session)}, 'Back to automatic')), scope, prompts, attributes, entries);
   detail(session).then(result => {
     if (!point) track.replaceChildren(editTrack(session, result.spans));

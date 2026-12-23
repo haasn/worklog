@@ -145,7 +145,7 @@ class Workspace:
         result = self._review(ledger, params)
         return result | {'config': settings.describe(settings.load_config()),
                          'policy': ledger.policy, 'projects': ledger.records['projects'],
-                         'tasks': ledger.records['tasks']}
+                         'tasks': ledger.records['tasks'], 'exclude': ledger.records['exclude'][0]['patterns']}
 
     def session(self, identity: str, *, reviewed: bool = False) -> dict:
         with self._lock:
@@ -214,7 +214,10 @@ class Workspace:
         return {'branches': [dict(row, last=stamp(row['last']), projects=sorted(row['projects'])) for row in rows]}
 
     def match(self, body: dict) -> dict:
-        """Count what a draft project or task would match, and which other projects also match."""
+        """Count what a draft would match, and which other projects also match.
+
+        Also count what now belongs to projects, and would not if it were excluded.
+        """
         draft = _draft(body, 'id')
         matcher = Patterns([dict(draft, id='draft')])
         scope = set(draft['projects'])
@@ -224,6 +227,8 @@ class Workspace:
             count = 0
             last = None
             shared: Counter[str] = Counter()
+            claimed: Counter[str] = Counter()
+            overridden = {tuple(row['ref']) for row in ledger.records['entries']}
             for entry, owner in zip(ledger.entries, ledger.owners):
                 source, attributes = entry.event['source'], entry.attributes + entry.hidden
                 own = matcher(source, attributes)
@@ -233,8 +238,11 @@ class Workspace:
                     other = others(source, attributes)
                     # Matching only free text gives way to any other match.
                     shared.update(other.strong if own.strong else () if other.strong else other.weak)
+                    if (own.strong or not other.strong) and entry.ref not in overridden:
+                        claimed.update(owner.projects - {EXCLUDED})
             return {'count': count, 'last': stamp(last) if last is not None else None,
-                    'shared': [{'project_id': project, 'count': number} for project, number in shared.most_common()]}
+                    'shared': [{'project_id': project, 'count': number} for project, number in shared.most_common()],
+                    'claimed': [{'project_id': project, 'count': number} for project, number in claimed.most_common()]}
 
     def evidence(self, body: dict) -> dict:
         """List attributes of sessions which could identify a draft task, but do not yet match it.

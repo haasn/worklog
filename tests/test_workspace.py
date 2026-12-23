@@ -68,6 +68,15 @@ class WorkspaceTest(unittest.TestCase):
                 self.assertEqual(self.sessions(result['report']), expected)
                 self.assertEqual(self.sessions(self.undo(result)['report']), original)
 
+    def test_excluding_by_a_rule_can_be_undone(self):
+        self.add('2026-03-02T15', 'other')
+        original = self.sessions()
+        rule = {'project': '^(work|other)$'}
+        self.assertEqual(self.workspace.match({'patterns': rule})['claimed'], [{'project_id': 'work', 'count': 12}])
+        result = self.change('config', {'changes': [{'table': ['exclude'], 'value': rule, 'expected': None}]})
+        self.assertEqual({status for _, _, status, _, _ in self.sessions(result['report'])}, {'excluded'})
+        self.assertEqual(self.sessions(self.undo(result)['report']), original)
+
     def test_editing_an_edited_session(self):
         session, = self.workspace.report(DATE)['sessions']
         self.change('session', {'op': 'split', 'id': session['id'], 'at': '2026-03-02T11:20'})

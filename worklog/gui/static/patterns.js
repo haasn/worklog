@@ -26,8 +26,11 @@ export function removeRegex(patterns, key, regex) {
 export const listPatterns = patterns => Object.entries(patterns).flatMap(([key, list]) => list.map(regex => ({key, regex})));
 
 /** Describe a project as its table in the config. */
-export function projectTable({name, color, archived, over = [], patterns = {}}) {
-  const table = {name, ...(color && {color}), ...(archived && {archived}), ...(over.length && {over})};
+export const projectTable = ({name, color, archived, over = [], patterns = {}}) =>
+  patternTable(patterns, {name, ...(color && {color}), ...(archived && {archived}), ...(over.length && {over})});
+
+/** Add patterns to a table of the config. */
+export function patternTable(patterns, table = {}) {
   for (const [key, list] of Object.entries(patterns)) {
     const [attribute, source] = key.split(/\.(.*)/s, 2).reverse();
     const target = source ? table[source] ??= {} : table;

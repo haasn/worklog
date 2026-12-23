@@ -84,7 +84,7 @@ def describe(config: dict) -> dict:
             except ValueError:
                 row['token'] = None
         rows.append(row)
-    return {'report': config.get('report'), 'sources': rows}
+    return {'report': config.get('report'), 'exclude': config.get('exclude'), 'sources': rows}
 
 
 def check_table(config: dict, table: Table) -> None:
