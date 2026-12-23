@@ -206,6 +206,30 @@ def inherit(items: list[Entry], trailers: Iterable[str]) -> list[Entry]:
     return items
 
 
+def link_visits(items: list[Entry]) -> list[Entry]:
+    """Add the branch and title of pull requests to visits of their pages, as recorded by the forges."""
+    def key(host: str, data: dict) -> tuple:
+        return host, str(data.get('repository')).casefold(), data.get('item_kind'), data['item_number']
+    known: dict[tuple, dict[str, str]] = defaultdict(dict)
+    for entry in items:
+        data = entry.event.get('data', {})
+        host, forge, _ = entry.event['id'].partition(':event:')
+        if forge and 'item_number' in data:
+            known[key(host, data)].update({field: value for field, value in entry.attributes
+                                           if field in ('branch', 'data.item_title')})
+    result = []
+    for entry in items:
+        data = entry.event.get('data', {})
+        if entry.event['source'] == 'firefox' and 'item_number' in data:
+            found = known.get(key(data['page'].partition('/')[0], data), {})
+            event = entry.event | ({'branch': found['branch']} if 'branch' in found else {})
+            if 'data.item_title' in found:
+                event['data'] = data | {'item_title': found['data.item_title']}
+            entry = entry._replace(event=event, attributes=entry.attributes + tuple(found.items()))
+        result.append(entry)
+    return result
+
+
 def reveal(items: Iterable[Entry], titles: Titles) -> list[Entry]:
     """Add the parts of window titles which may be shown."""
     result = []

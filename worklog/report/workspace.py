@@ -157,7 +157,7 @@ class Workspace:
         """Update the entries, unless only rules which cannot affect them have changed."""
         key: object = self._journal.revision, trailers
         if self._inherited[0] != key:
-            entries = matching.inherit(self._journal.entries, trailers)
+            entries = matching.inherit(matching.link_visits(self._journal.entries), trailers)
             self._inherited = key, entries, matching.index(entries)
         key = key, titles.key
         if self._revealed[0] != key:

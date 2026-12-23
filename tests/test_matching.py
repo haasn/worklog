@@ -1,6 +1,6 @@
 import unittest
 
-from worklog.report.matching import Matcher, classify, entries, inherit, reveal
+from worklog.report.matching import Matcher, classify, entries, inherit, link_visits, reveal
 from worklog.report.patterns import Titles
 
 
@@ -78,6 +78,15 @@ class MatchingTest(unittest.TestCase):
                 item, = entries([event('e', source='firefox', data={'page': page})])
                 found = dict(item.attributes)
                 self.assertEqual(tuple(map(found.get, ('repository', 'data.item_kind', 'data.item_number'))), expected)
+
+    def test_visits_of_a_pull_request_have_its_branch(self):
+        request = {'repository': 'a/b', 'item_kind': 'pull_request', 'item_number': 4}
+        items = link_visits(entries([
+            event('git.example:event:1', source='forgejo', branch='topic', data=request),
+            *(event(page, source='firefox', data={'page': page})
+              for page in ('git.example/A/b/pulls/4', 'other.example/a/b/pulls/4', 'git.example/a/b/issues/4'))]))
+        self.assertEqual({item.event['id']: item.event.get('branch') for item in items if item.event['source'] == 'firefox'},
+                         {'git.example/A/b/pulls/4': 'topic', 'other.example/a/b/pulls/4': None, 'git.example/a/b/issues/4': None})
 
     def test_the_account_of_claude_is_not_what_it_works_on(self):
         for program, args, expected in (
