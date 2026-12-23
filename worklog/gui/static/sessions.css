@@ -13,21 +13,16 @@
 .session-list-scroll { flex: 1; user-select: none; }
 .session-evidence-scroll { border-left: 1px solid var(--border); }
 .session-review-browser .session-browser-layout { height: min(32rem, 55dvh); }
-.session-review-browser .session-list-scroll > ul { padding-block: .45rem; }
+.session-list-scroll > ul { padding-block: .45rem; }
 .session-browser-day { container: session-day / inline-size; }
 .session-browser-day .session-browser-list { container: session-list / inline-size; }
-.session-day-header { padding: .5rem .85rem .35rem; }
-.session-day-header h2 { font-size: 1rem; }
+.session-day-header { padding: .8rem 1.4rem; }
 .session-day-header .session-day-add { padding: .25rem .4rem; min-height: 0; font-size: .8rem; white-space: nowrap; }
-.session-timeline { padding: .7rem .3rem 0; }
+.session-timeline { padding-top: 1rem; }
 .session-browser-day .session-browser-layout { border-top: 1px solid var(--border); }
-.session-browser-day :is(.session-browser-list, .session-evidence-scroll) { max-height: min(22rem, 55dvh); }
+.session-browser-day :is(.session-browser-list, .session-evidence-scroll) { max-height: min(38rem, 72dvh); }
 /* Keep lazy evidence from moving the rest of the report as it loads. */
-.session-browser-day .session-evidence-scroll:has(.session-evidence-slot) { contain: size; min-height: min(12rem, 55dvh); }
-.session-browser-day .session-browser-list { padding-inline: .55rem; }
-.session-browser-day .session-list-scroll > ul { padding-block: .25rem; }
-.session-browser-day :is(.session-evidence-header, .session-evidence-body) { padding: .55rem .85rem; }
-.session-browser-day .session-evidence-slot:empty { min-height: 6rem; }
+.session-browser-day .session-evidence-scroll:has(.session-evidence-slot) { contain: size; min-height: min(22rem, 55dvh); }
 .session-rail { position: relative; height: 18px; border-radius: 4px; background: var(--bg-2); touch-action: none; cursor: crosshair; }
 .session-rail .session-segment { position: absolute; min-height: 0; min-width: 2px; height: 100%; padding: 0; border: 1px solid var(--bg); border-radius: 4px; }
 .session-rail .session-segment.excluded { background: repeating-linear-gradient(45deg, var(--stripe) 0 3px, var(--bg-2) 3px 6px); }
@@ -41,7 +36,7 @@
 .session-browser-row { padding-block: 1px; }
 .session-browser .session-select {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: 8.75rem minmax(0, 1fr) auto;
   align-items: start;
   gap: .8rem;
   width: 100%;
@@ -49,7 +44,7 @@
   border: 1px solid transparent;
   background: transparent;
   border-radius: 8px;
-  padding: .4rem .65rem;
+  padding: .6rem .8rem;
   font-weight: 500;
   overflow-wrap: anywhere;
   touch-action: pan-y;
@@ -70,7 +65,7 @@
 .session-evidence-scroll > .session-empty { padding-inline: 1.4rem; }
 .session-evidence-slot:empty { min-height: 10rem; }
 .session-evidence-slot + .session-evidence-slot { border-top: 2px solid color-mix(in srgb, var(--border) 75%, var(--text-2)); }
-.session-review-browser .session-evidence-header { position: sticky; top: 0; z-index: 2; background: var(--bg); }
+.session-evidence-header { position: sticky; top: 0; z-index: 2; background: var(--bg); }
 .session-evidence-header, .session-evidence-body { padding: .9rem 1.4rem; }
 .session-evidence-header { border-bottom: 1px solid var(--border); }
 .session-evidence-controls, .session-evidence-context { flex-wrap: wrap; }
@@ -99,7 +94,7 @@
 }
 .session-transcript .session-preview:hover { color: var(--primary); }
 .session-preview + .session-preview, .session-transcript-more { border-top: 1px solid var(--border); }
-.session-preview time { flex: none; color: var(--text-2); font-size: .76rem; }
+.session-preview time { flex: none; min-width: 2.4rem; color: var(--text-2); font-size: .76rem; }
 .session-preview span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .session-preview::after { content: '›'; margin-inline-start: auto; color: var(--primary); }
 .session-transcript-more[open] .session-show-more, .session-transcript-more:not([open]) .session-show-fewer { display: none; }
@@ -119,17 +114,15 @@
 .session-reader code { padding: .05em .2em; border-radius: 4px; background: var(--bg-2); color: var(--primary); }
 .session-reader small { display: block; margin-bottom: .45rem; overflow-wrap: anywhere; }
 
-.session-browser-day .session-select { gap: .55rem; padding: .3rem .45rem; }
-.session-browser-day .session-actions { padding: .4rem .1rem; }
-
 @container session-day (max-width: 46rem) {
   .session-browser-layout { grid-template-columns: minmax(0, 1fr); }
   .session-evidence-scroll { border-left: 0; border-top: 1px solid var(--border); }
-  .session-browser-day .session-browser-list { max-height: min(16rem, 40dvh); }
+  .session-browser-day .session-browser-list { max-height: min(26rem, 50dvh); }
   .session-browser-day .session-evidence-scroll:has(.session-evidence-slot) { min-height: min(15rem, 45dvh); }
 }
 @container session-day (max-width: 34rem) {
-  .session-browser-day .session-select { gap: .4rem; }
+  .session-browser-day :is(.session-day-header, .session-browser-list, .session-evidence-header, .session-evidence-body) { padding-inline: .8rem; }
+  .session-browser-day .session-select { grid-template-columns: 6rem minmax(0, 1fr) auto; gap: .4rem; padding-inline: .45rem; }
   .session-select .session-clock { white-space: normal; }
   .session-transcript { padding: .65rem; }
   .session-recorded .attributes { grid-template-columns: minmax(0, 1fr); }
@@ -141,7 +134,7 @@
 }
 @media (max-width: 560px) {
   .session-review-browser :is(.session-browser-list, .session-evidence-header, .session-evidence-body) { padding-inline: .8rem; }
-  .session-review-browser .session-select { gap: .4rem; padding-inline: .45rem; }
+  .session-review-browser .session-select { grid-template-columns: 6rem minmax(0, 1fr) auto; gap: .4rem; padding-inline: .45rem; }
   .session-review-browser .session-clock { white-space: normal; }
   .session-review-browser .session-transcript { padding: .65rem; }
   .session-review-browser .session-recorded .attributes { grid-template-columns: minmax(0, 1fr); }
