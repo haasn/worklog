@@ -110,9 +110,10 @@ class Workspace:
         _, entries, owners = self._owners
         grace = seconds('report.inactivity_grace', policy['inactivity_grace']) * SECOND
         block = seconds('report.block', policy['block']) * SECOND
-        key = key, grace, block, records['sessions']
+        lead = seconds('report.lead_in', policy['lead_in']) * SECOND if policy['lead_in'] != '0m' else 0
+        key = key, grace, block, lead, records['sessions']
         if self._sessions[0] != key:
-            self._sessions = key, sessions.build(entries, owners, records, grace, block)
+            self._sessions = key, sessions.build(entries, owners, records, grace, block, lead)
         return Ledger(entries, owners, self._sessions[1], records, policy)
 
     def report(self, params: Mapping[str, str]) -> dict:

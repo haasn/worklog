@@ -1,6 +1,6 @@
 """Detect sessions in classified activity and apply the user's edits to them."""
 
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
@@ -111,12 +111,16 @@ def _union(windows: Iterable[Window]) -> list[Window]:
     return result
 
 
-def _activity(entries: list[Entry], owners: list[Owners]) -> list[Item]:
+def _idle(entries: list[Entry]) -> dict[str, list[Window]]:
     idle: dict[str, list[Window]] = defaultdict(list)
     for entry in entries:
         if entry.event['type'] == 'desktop.idle':
             idle[entry.event['machine']].append((entry.start, entry.end))
-    idle = {machine: _union(windows) for machine, windows in idle.items()}
+    return {machine: _union(windows) for machine, windows in idle.items()}
+
+
+def _activity(entries: list[Entry], owners: list[Owners]) -> list[Item]:
+    idle = _idle(entries)
     ends = {machine: [end for _, end in windows] for machine, windows in idle.items()}
     result = []
     for index, (entry, owner) in enumerate(zip(entries, owners, strict=True)):
@@ -488,6 +492,25 @@ def _sessions(entries: list[Entry], owners: list[Owners], records: dict[str, lis
     return result
 
 
+def _lead_in(sessions: list[Session], entries: list[Entry], links: dict[str, set[str]], lead: int, block: int) -> None:
+    """Add the time before the first activity, unless something else is known about it."""
+    idle = _idle(entries)
+    previous = 0
+    for session in sessions:
+        if session.record is None and not session.unclaimed:
+            start = max(session.start - lead, previous)
+            event = entries[min(session.items).index].event
+            if event['source'] not in FORGES:
+                windows = idle.get(event['machine'], [])
+                if number := bisect_left(windows, (session.start,)):
+                    start = max(start, min(windows[number - 1][1], session.start))
+            if start < session.start:
+                session.start = start
+                session.spans[0] = session.spans[0]._replace(start=start)
+                session.parts = _parts(session, links, block)
+        previous = max(previous, session.end)
+
+
 def _stretches(sessions: list[Session], grace: int) -> Iterator[list[Session]]:
     """Group sessions without a break between them. An edited session stands alone."""
     group: list[Session] = []
@@ -524,7 +547,7 @@ def _confirm(sessions: list[Session], owners: list[Owners], soft: set[int],
 
 
 def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[dict]],
-          grace: int, block: int = MIN_SWITCH // 3) -> list[Session]:
+          grace: int, block: int = MIN_SWITCH // 3, lead: int = 0) -> list[Session]:
     """Return disjoint sessions in order.
 
     A session ends when there is no activity for longer than the grace period,
@@ -537,6 +560,8 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
 
     An edited session keeps growing with matching activity, unless that edge
     was moved or the session was added by hand.
+
+    Detected sessions start up to `lead` before their first activity.
     """
     links = {task['id']: set(task['projects']) for task in records['tasks']}
     overridden = {tuple(entry['ref']) for entry in records['entries']}
@@ -546,6 +571,8 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
         sessions = _sessions(entries, owners, records, links, grace, block)
         confirmed = _confirm(sessions, owners, soft, links, grace)
         if confirmed == owners:
+            # Only now, as it does not shorten the gaps between sessions.
+            _lead_in(sessions, entries, links, lead, block)
             return sessions
         # Without some of the matches, sessions can end elsewhere.
         owners = confirmed

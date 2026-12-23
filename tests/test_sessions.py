@@ -35,7 +35,7 @@ def edit(start, end, *, cover=None, **fields):
 class SessionsTest(unittest.TestCase):
     """Projects `a`, `b` and `c` match by name; the first two have a task each. `x` is excluded."""
 
-    def build(self, events, *edits, tasks=('a', 'b'), assigned=()):
+    def build(self, events, *edits, tasks=('a', 'b'), assigned=(), lead=0):
         projects = [{'id': name, 'over': [], 'patterns': {'project': [f'^{name}$', '^ab$'] if name in 'ab' else [f'^{name}$']}} for name in 'abc']
         tasks = [{'id': name.upper(), 'projects': [name], 'patterns': {'project': [f'^{name}$']}}
                  for name in tasks]
@@ -43,7 +43,7 @@ class SessionsTest(unittest.TestCase):
                    'exclude': [{'id': 'excluded', 'patterns': {'project': ['^x$']}}],
                    'entries': [{'ref': [entry['source'], entry['id']], 'project_id': name} for entry, name in assigned]}
         items = entries(events)
-        return build(items, classify(items, records), records, 10 * MINUTE)
+        return build(items, classify(items, records), records, 10 * MINUTE, lead=lead * MINUTE)
 
     def spans(self, *args, **kwargs):
         return [((s.start - ORIGIN) / MINUTE, (s.end - ORIGIN) / MINUTE,
@@ -56,6 +56,17 @@ class SessionsTest(unittest.TestCase):
     def test_only_a_gap_over_the_grace_ends_a_session(self):
         events = [event(0, 'a'), event(10, 'c', machine='laptop'), event(20, 'a'), event(31, 'a')]
         self.assertEqual(self.spans(events), [(0, 20, 'A'), (31, 31, 'A')])
+
+    def test_lead_in_stops_at_whatever_is_known(self):
+        idle = event(70, until=90, kind='desktop.idle')
+        events = [event(0, 'a'), event(10, 'b'), event(20, 'a'), event(40, 'a'), event(100, 'a'), event(200, 'a'),
+                  event(300, 'x')]
+        plain = self.build([idle, *events], edit(195, 200, task_id=None))
+        early = self.build([idle, *events], edit(195, 200, task_id=None), lead=30)
+        minutes = [((session.start - ORIGIN) / MINUTE, (session.end - ORIGIN) / MINUTE) for session in early]
+        self.assertEqual(minutes, [(-30, 20), (20, 40), (90, 100), (195, 200), (270, 300)])
+        self.assertEqual([session.id for session in early], [session.id for session in plain])
+        self.assertEqual(sum(part.elapsed for part in early[1].parts), 20 * MINUTE)
 
     def test_focused_windows_only_extend_other_evidence(self):
         def focus(start, end, project):
