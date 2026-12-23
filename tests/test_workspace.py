@@ -94,6 +94,28 @@ class WorkspaceTest(unittest.TestCase):
                          [('14:00', '17:00'), ('17:05', '17:10')])
         self.assertEqual(merged[-1]['id'], unselected['id'])
 
+    def test_merge_counts_manually_added_time_for_each_project_without_entries(self):
+        self.configure('other', {'name': 'Other', 'project': 'other'})
+        other = self.change('tasks', {'name': 'Other task', 'projects': ['other']})['saved'][0]
+        date = '2026-03-03'
+        ids = []
+        for start, end, task in (('08:00', '09:00', self.task), ('10:00', '12:00', other)):
+            added = self.change('session', {'op': 'add', 'start': f'{date}T{start}Z', 'end': f'{date}T{end}Z',
+                                            'task_id': task['id']})
+            ids.append(added['saved'][0]['id'])
+        self.change('session', {'op': 'merge', 'ids': ids})
+        self.workspace = Workspace()
+        report = self.workspace.report({'date': date})
+
+        def actual(report):
+            return {(row['project_id'], row['task_id']): row['actual_seconds'] for row in report['summary']['rows']}
+
+        self.assertEqual(actual(report), {('work', self.task['id']): 4800, ('other', other['id']): 9600})
+        merged, = report['sessions']
+        label = {'op': 'label', 'ids': [merged['id']], 'project_id': 'work', 'task_id': None}
+        self.assertEqual(actual(self.workspace.change('session', label, {'date': date})['report']),
+                         {('work', None): 4800, ('other', other['id']): 9600})
+
     def test_excluding_several_sessions_and_undoing_together(self):
         self.add('2026-03-02T12', 'other')
         before = self.workspace.report(DATE)['sessions']
