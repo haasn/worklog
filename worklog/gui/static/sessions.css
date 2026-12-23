@@ -5,7 +5,6 @@
 }
 .session-days { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; }
 .session-days .section-heading { margin: 0; }
-.session-browser-header h2 { display: flex; align-items: center; gap: .45rem; }
 .session-days > .session-more { justify-self: start; }
 .session-browser-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.24fr); }
 .session-browser-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-inline: 1.4rem; }

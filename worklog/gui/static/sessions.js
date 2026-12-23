@@ -798,7 +798,7 @@ export function sessionDays() {
   const observer = observeEvidence();
   const cards = new Map();
   const title = el('header', {class: 'session-browser-header'},
-    heading(owner ? [dot(owner.color), owner.name, ' · Sessions'] : 'Sessions', null,
+    heading('Sessions', null,
       shortCount > 0 && action(browser.showShort ? 'Hide sessions that round to zero' : `Show ${countSessions(shortCount)} that round to zero`, () => {
         browser.showShort = !browser.showShort;
         update();
