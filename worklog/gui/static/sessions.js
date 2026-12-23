@@ -488,7 +488,18 @@ function openInReport(session) {
   return node;
 }
 
-function selectionActions(selected, review, focusPrefix, add) {
+/** Assign the part which all of the sessions show, so that their other projects keep their tasks. */
+function assignAction(selected, owner, focusPrefix, enabled) {
+  const sessions = selected.map(({session}) => session);
+  const owners = new Set(owner ? [owner] : selected.map(({parts}) => mainPart(parts).project_id));
+  const [target] = owners;
+  const shared = owners.size === 1 && target && sessions.every(item => item.parts.some(part => part.project_id === target));
+  return action('Assign…', anchor => pickTask(anchor, {sessions, owner: target}), {class: 'accent', disabled: !enabled || !shared,
+    'aria-haspopup': 'listbox', 'data-focus': `${focusPrefix}assign`,
+    title: !enabled ? 'Select sessions with duration that are not excluded' : shared ? null : 'Select sessions of the same project to assign them together'});
+}
+
+function selectionActions(selected, review, focusPrefix, add, owner) {
   const sessions = selected.map(({session}) => session);
   const [session] = sessions;
   const total = sessions.reduce((sum, item) => sum + item.actual_seconds, 0);
@@ -499,6 +510,7 @@ function selectionActions(selected, review, focusPrefix, add) {
     el('span', {class: 'spacer'}), add,
     one ? action('Split', anchor => splitSession(anchor, session), {class: 'accent', disabled: !hasDuration(session)}) :
       action('Merge', anchor => mergeSessions(anchor, sessions), {class: 'accent', disabled: !merge, title: merge ? null : 'Select consecutive sessions to merge'}),
+    !one && assignAction(selected, owner, focusPrefix, batch),
     one ? excludeAction(session, focusPrefix) : action('Exclude', anchor => excludeSessions(anchor, sessions),
       {class: 'quiet', disabled: !batch, title: batch ? null : 'Select sessions with duration that are not already excluded'}),
     review && one && openInReport(session)] : [add && el('span', {class: 'spacer'}), add])].filter(Boolean);
@@ -573,7 +585,7 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {revie
   }
   const chronological = ids => [...ids].map(id => slotById.get(id)).sort((a, b) => a.index - b.index);
   function actions(selected) {
-    bar.replaceChildren(...selectionActions(selected, review, evidenceFocus, add));
+    bar.replaceChildren(...selectionActions(selected, review, evidenceFocus, add, owner));
     bar.hidden = !bar.hasChildNodes();
   }
   function select(ids, resetScroll = true) {
