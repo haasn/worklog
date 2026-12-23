@@ -15,6 +15,8 @@ MIN_SWITCH = 15 * 60 * SECOND
 MAX_GAP = 30 * 60 * SECOND
 _FORGES = {'github', 'gitlab', 'forgejo'}
 _PRESENCE = {'desktop.idle', 'desktop.active'}
+# Focus can be accidental, so it only extends work which something else proves.
+_SOFT = {'window.focus'}
 # Stands in for a project where several match.
 SEVERAL = 'several'
 NONE = 'none'
@@ -416,19 +418,8 @@ def _parts(session: Session, links: dict[str, set[str]], block: int) -> list[Par
     return sorted(parts, key=lambda part: (-part.elapsed, part.project or '', sorted(part.tasks)))
 
 
-def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[dict]],
-          grace: int, block: int = MIN_SWITCH // 3) -> list[Session]:
-    """Return disjoint sessions in order.
-
-    A session ends when there is no activity for longer than the grace period,
-    or when activity moves to another task for at least MIN_SWITCH, or to
-    another project without a task. Several tasks which overlap or alternate
-    for that long stay in one session.
-
-    An edited session keeps growing with matching activity, unless that edge
-    was moved or the session was added by hand.
-    """
-    links = {task['id']: set(task['projects']) for task in records['tasks']}
+def _sessions(entries: list[Entry], owners: list[Owners], records: dict[str, list[dict]],
+              links: dict[str, set[str]], grace: int, block: int) -> list[Session]:
     covers = _covers(record for record in records['sessions']
                      if record.get('task_id') is None or record['task_id'] in links)
     windows = [window for window, _ in covers]
@@ -484,3 +475,65 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
             first = min(session.items)
             session.id = sha256('\0'.join((*entries[first.index].ref, str(session.start))).encode()).hexdigest()[:32]
     return result
+
+
+def _stretches(sessions: list[Session], grace: int) -> Iterator[list[Session]]:
+    """Group sessions without a break between them. An edited session stands alone."""
+    group: list[Session] = []
+    for session in sessions:
+        if group and (session.record is not None or group[-1].record is not None
+                      or session.start - group[-1].end > grace):
+            yield group
+            group = []
+        group.append(session)
+    if group:
+        yield group
+
+
+def _confirm(sessions: list[Session], owners: list[Owners], soft: set[int],
+             links: dict[str, set[str]], grace: int) -> list[Owners]:
+    """Limit soft evidence to the projects and tasks which have other evidence in the same stretch."""
+    kept: dict[int, Owners] = {}
+    for stretch in _stretches(sessions, grace):
+        items = [item for session in stretch for item in session.items]
+        projects = set().union(*(item.owners.projects for item in items if item.index not in soft))
+        tasks = set().union(*(item.owners.tasks for item in items if item.index not in soft))
+        for record in (session.record for session in stretch if session.record is not None):
+            chosen = {record.get('task_id'), *record.get('tasks', {}).values()} & links.keys()
+            tasks |= chosen
+            projects |= set(record.get('tasks', {})).union(*(links[task] for task in chosen))
+        for item in items:
+            if item.index in soft:
+                # Edits can divide an entry between several stretches.
+                other = kept.get(item.index, Owners())
+                kept[item.index] = Owners(other.projects | item.owners.projects & projects,
+                                          other.tasks | item.owners.tasks & tasks)
+    return [kept.get(index, owner) for index, owner in enumerate(owners)]
+
+
+def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[dict]],
+          grace: int, block: int = MIN_SWITCH // 3) -> list[Session]:
+    """Return disjoint sessions in order.
+
+    A session ends when there is no activity for longer than the grace period,
+    or when activity moves to another task for at least MIN_SWITCH, or to
+    another project without a task. Several tasks which overlap or alternate
+    for that long stay in one session.
+
+    Focused windows only count for what has other evidence in the same stretch
+    of work.
+
+    An edited session keeps growing with matching activity, unless that edge
+    was moved or the session was added by hand.
+    """
+    links = {task['id']: set(task['projects']) for task in records['tasks']}
+    overridden = {tuple(entry['ref']) for entry in records['entries']}
+    soft = {index for index, entry in enumerate(entries)
+            if entry.event['type'] in _SOFT and entry.ref not in overridden}
+    while True:
+        sessions = _sessions(entries, owners, records, links, grace, block)
+        confirmed = _confirm(sessions, owners, soft, links, grace)
+        if confirmed == owners:
+            return sessions
+        # Without some of the matches, sessions can end elsewhere.
+        owners = confirmed
