@@ -30,6 +30,15 @@ class Pattern(NamedTuple):
     source: str | None
     field: str | None  # None matches any attribute which is not in _EXPLICIT.
     regex: re.Pattern[str]
+    key: str
+
+
+class Reason(NamedTuple):
+    """The pattern of a record, and what it matched."""
+    key: str
+    regex: str
+    field: str
+    value: str | None  # None for free text, as any pattern could reveal private parts of it.
 
 
 def _regexes(value: object) -> list[str]:
@@ -63,7 +72,7 @@ def compile_patterns(patterns: dict[str, list[str]]) -> Iterator[Pattern]:
             source, name = '', key
         field = None if key == 'match' else _NAMES.get(name) or (name if name in SELECTORS else f'data.{name}')
         for regex in regexes:
-            yield Pattern(source or None, field, re.compile(regex, re.IGNORECASE))
+            yield Pattern(source or None, field, re.compile(regex, re.IGNORECASE), key)
 
 
 class Matches(NamedTuple):
@@ -105,6 +114,16 @@ class Patterns:
                     owner for pattern, owner in self._applicable(source, field) if pattern.regex.search(value))
             (weak if field in FREE_TEXT else strong).update(found)
         return Matches(frozenset(strong), frozenset(weak))
+
+    def reasons(self, source: str, attributes: Iterable[tuple[str, str]]) -> dict[str, set[Reason]]:
+        """Explain the best matches of an entry."""
+        found: dict[bool, dict[str, set[Reason]]] = {False: defaultdict(set), True: defaultdict(set)}
+        for field, value in attributes:
+            free = field in FREE_TEXT
+            for pattern, owner in self._applicable(source, field):
+                if pattern.regex.search(value):
+                    found[free][owner].add(Reason(pattern.key, pattern.regex.pattern, field, None if free else value))
+        return found[False] or found[True]
 
     def fragments(self, source: str, field: str, value: str) -> Iterator[str]:
         """Find the parts of a value which match."""

@@ -1,7 +1,7 @@
 """Serve reports and edits from an incrementally updated view of the journal."""
 
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from pathlib import Path, PurePosixPath
 from stat import S_ISREG
@@ -15,7 +15,7 @@ from .edits import (config_changes, edit_entries, edit_session, edit_task, find_
                     save_records, session_revision, undo_edit)
 from .matching import SECOND, Entry, Owners
 from .overview import Ledger, stamp
-from .patterns import EXCLUDED, TITLE, UNSPECIFIC, Patterns, Titles, parse_exclude, parse_projects
+from .patterns import EXCLUDED, TITLE, UNSPECIFIC, Patterns, Reason, Titles, parse_exclude, parse_projects
 from .projects import git_projects
 
 # Attributes worth suggesting for a new project. Others are shared or too specific.
@@ -71,6 +71,26 @@ def _read_day(paths: Iterable[Path]) -> list[Event]:
     for path in sorted(paths):
         load(path, index)
     return list(index.values())
+
+
+class _Rules:
+    """Count which patterns match, and what."""
+
+    def __init__(self) -> None:
+        self._entries: Counter[tuple[str | None, str, str]] = Counter()
+        self._values: dict[tuple[str | None, str, str], Counter[tuple[str, str | None]]] = defaultdict(Counter)
+
+    def add(self, project: str | None, reasons: Iterable[Reason]) -> None:
+        for reason in reasons:
+            self._values[project, reason.key, reason.regex][reason.field, reason.value] += 1
+        self._entries.update({(project, reason.key, reason.regex) for reason in reasons})
+
+    def describe(self) -> list[dict]:
+        return [{'project_id': project, 'key': key, 'regex': regex, 'count': number,
+                 'distinct': len(values := self._values[project, key, regex]),
+                 'values': [{'field': field, 'value': value, 'count': count}
+                            for (field, value), count in values.most_common(3)]}
+                for (project, key, regex), number in self._entries.most_common()]
 
 
 def _ambiguous(owners: Iterable[Owners]) -> dict[str, list[str]]:
@@ -221,6 +241,7 @@ class Workspace:
             count = 0
             last = None
             shared: Counter[str] = Counter()
+            reasons: dict[str, _Rules] = defaultdict(_Rules)
             claimed: Counter[str] = Counter()
             overridden = {tuple(row['ref']) for row in ledger.records['entries']}
             for entry, owner in zip(ledger.entries, ledger.owners):
@@ -231,11 +252,17 @@ class Workspace:
                     last = entry.start
                     other = others(source, attributes)
                     # Matching only free text gives way to any other match.
-                    shared.update(other.strong if own.strong else () if other.strong else other.weak)
+                    if also := other.strong if own.strong else () if other.strong else other.weak:
+                        shared.update(also)
+                        mine, theirs = (rules.reasons(source, attributes) for rules in (matcher, others))
+                        for project in also:
+                            reasons[project].add(None, mine['draft'])
+                            reasons[project].add(project, theirs[project])
                     if (own.strong or not other.strong) and entry.ref not in overridden:
                         claimed.update(owner.projects - {EXCLUDED})
             return {'count': count, 'last': stamp(last) if last is not None else None,
-                    'shared': [{'project_id': project, 'count': number} for project, number in shared.most_common()],
+                    'shared': [{'project_id': project, 'count': number, 'rules': reasons[project].describe()}
+                               for project, number in shared.most_common()],
                     'claimed': [{'project_id': project, 'count': number} for project, number in claimed.most_common()]}
 
     def evidence(self, body: dict) -> dict:
