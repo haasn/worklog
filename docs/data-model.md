@@ -40,7 +40,9 @@ One UTF-8 JSON object per line, terminated by LF. Examples from `activity/deskto
 | `duration` | Optional finite, nonnegative seconds measured by the source. Absent means a point observation; zero is a valid measurement. |
 | `data` | Optional object of source-specific JSON metadata, e.g. app category, worktree ID or command category. |
 
-Omit unknown optional fields. Keep additional metadata inside `data`. Readers ignore unknown fields and report unsupported versions. Allowlist the fields to keep, and never copy whole transcripts or API responses. Pass free text which can contain credentials, such as command lines and prompts, through `importers.text.redact`. Reports hide `data.title` of ActivityWatch, except for configured parts; do not store private text under another name.
+Omit unknown optional fields. Keep additional metadata inside `data`. Readers ignore unknown fields and report unsupported versions. Allowlist the fields to keep, and never copy whole transcripts or API responses. Pass free text which can contain credentials, such as command lines and prompts, through `importers.text.redact`. Text from a forge is already published there, so it is kept as it is. Reports hide `data.title` of ActivityWatch, except for configured parts; do not store private text under another name.
+
+The issue, comment, review or commit which an entry is about can have a web page, linked by `data.url`. `data.text` is what the user wrote, such as a prompt or comment.
 
 ## Identity and replay
 
