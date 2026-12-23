@@ -28,7 +28,7 @@ function pending() {
   const ambiguous = sessions.filter(item => item.ambiguous.length);
   const unassigned = sessions.flatMap(item => item.parts.filter(part => part.rounded_seconds && !part.task_id && !part.candidates.length && !part.labelled)
     .map(part => ({item, part})));
-  return {conflicts, ambiguous, unassigned, count: sessions.filter(item => item.needs_review).length};
+  return {sessions, conflicts, ambiguous, unassigned, count: sessions.filter(item => item.needs_review).length};
 }
 
 function filterBar() {
@@ -148,17 +148,17 @@ function reportPage() {
 const toolbar = (...extra) => el('div', {class: 'toolbar'}, periodBar(), filterBar(), extra.length > 0 && el('div', {class: 'actions'}, extra));
 
 function reviewPage() {
-  const {conflicts, ambiguous, unassigned, count} = pending();
+  const {sessions: siblings, conflicts, ambiguous, unassigned, count} = pending();
   const pairs = Map.groupBy(ambiguous.flatMap(item => item.ambiguous.map(ids => ({key: ids.join(), ids, item}))), ({key}) => key);
   const owners = Map.groupBy(unassigned, ({part}) => part.project_id);
   const group = (key, title, sessions, action, {owner, seconds = sessions.reduce((sum, item) => sum + item.rounded_seconds, 0)} = {}) => el('details', {class: 'card group', open: openGroups.has(key),
     ontoggle: event => { if (event.target.open) openGroups.add(key); else openGroups.delete(key); }},
   el('summary', null, title, el('span', {class: 'muted'}, `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}, ${hours(seconds)}`),
-    el('span', {class: 'spacer'}), action), sessionRows(sessions, owner));
+    el('span', {class: 'spacer'}), action), sessionRows(sessions, siblings, owner));
   return [toolbar(),
     !count && !unassigned.length && el('p', {class: 'card empty'}, 'Nothing to review in this period.'),
     branchReview(unassigned),
-    conflicts.length > 0 && el('section', null, el('h2', null, 'Which task?'), el('div', {class: 'card'}, sessionRows(conflicts))),
+    conflicts.length > 0 && el('section', null, el('h2', null, 'Which task?'), el('div', {class: 'card'}, sessionRows(conflicts, siblings))),
     pairs.size > 0 && el('section', null, el('h2', null, 'Which project?'), [...pairs].map(([key, rows]) =>
       group(key, el('span', null, rows[0].ids.map(id => project(id)?.name).join(' or ')), rows.map(({item}) => item),
         el('span', {class: 'choices'}, rows[0].ids.map(project).filter(Boolean).map(row => el('button', {type: 'button', title: `${row.name} wins whenever both match`,
