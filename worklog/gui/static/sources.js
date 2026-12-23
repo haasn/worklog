@@ -34,9 +34,6 @@ function read({key, type, lines, regex}, text) {
   return type === 'number' ? Number(text) : text.trim();
 }
 
-const summary = ({value, token}) => [value ? value.enabled === false ? 'Manual' : 'Automatic' : 'Not set up',
-  value?.username, value?.interval && `every ${value.interval}`, value && token && 'with token'].filter(Boolean).join(' · ');
-
 function editSource(source) {
   const {name, value, token} = source;
   const old = {...value};
@@ -77,7 +74,13 @@ function editSource(source) {
   dialog.showModal();
 }
 
-export const sourceList = () => el('ul', {class: 'card label-list'}, state.report.config.sources.map(source =>
-  el('li', {class: !source.value && 'archived', onclick: event => { if (!event.target.closest('button')) editSource(source); }},
-    el('button', {type: 'button', class: 'label-name', 'data-focus': `source-${source.name}`, onclick: () => editSource(source)}, sourceName(source.name)),
-    el('span', {class: 'muted'}, summary(source)))));
+export const sourceList = () => el('ul', {class: 'card source-list'}, state.report.config.sources.map(source => {
+  const {name, value, token} = source;
+  const automatic = value && value.enabled !== false;
+  const status = !value ? 'Not set up' : automatic ? 'Automatic' : 'Manual';
+  const details = [value?.username, value?.interval && `every ${value.interval}`, value && token && 'with token'].filter(Boolean);
+  return el('li', null, el('button', {type: 'button', class: 'source-entry', 'aria-haspopup': 'dialog', 'data-focus': `source-${name}`, onclick: () => editSource(source)},
+    el('strong', null, sourceName(name)),
+    el('span', {class: 'muted source-summary'}, el('span', {class: automatic && 'accent'}, status), details.length ? ` · ${details.join(' · ')}` : null),
+    el('span', {class: 'source-chevron muted', 'aria-hidden': 'true'}, '›')));
+}));
