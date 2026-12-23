@@ -1,6 +1,8 @@
 import json
 import unittest
+from contextlib import redirect_stderr
 from http.client import HTTPConnection
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -61,6 +63,11 @@ class GuiServerTest(unittest.TestCase):
         self.dispatch.side_effect = ValueError('unknown task')
         status, _, body = self.request('GET', '/api/report')
         self.assertEqual((status, json.loads(body)), (400, {'error': 'unknown task'}))
+        self.dispatch.side_effect = TypeError('private')
+        with redirect_stderr(StringIO()):
+            status, _, body = self.request('GET', '/api/report')
+        self.assertEqual(status, 500)
+        self.assertNotIn(b'private', body)
 
     def test_rejects_foreign_requests_and_non_object_mutations(self):
         good = {'Origin': self.server.url, 'Content-Type': 'application/json'}

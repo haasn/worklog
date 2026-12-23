@@ -1,4 +1,5 @@
 import json
+import traceback
 import webbrowser
 from collections.abc import Callable
 from contextlib import suppress
@@ -91,6 +92,9 @@ class _Handler(BaseHTTPRequestHandler):
                 record = self.server.dispatch(self.command, path, dict(parse_qsl(query, keep_blank_values=True)), body)
             except ValueError as exc:
                 self._json(400, {'error': str(exc)})
+            except Exception:
+                traceback.print_exc()
+                self._json(500, {'error': 'internal error; see the output of the server'})
             else:
                 self._json(200, record)
             return
