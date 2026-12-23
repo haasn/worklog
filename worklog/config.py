@@ -3,12 +3,12 @@ import json
 import os
 import re
 import socket
-import tempfile
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .files import replace_file, xdg
 from .importers.activitywatch import ActivityWatch
 from .importers.claude import Claude
 from .importers.fish import Fish
@@ -36,13 +36,12 @@ FORGES = {name: source for name, source in SOURCES.items() if issubclass(source,
 SHOWN_TITLES = ('window_title', 'window_id')
 
 
-def xdg(name: str, default: str) -> Path:
-    base = Path(os.environ.get(name, ''))
-    return (base if base.is_absolute() else Path.home() / default) / 'worklog'
-
-
 def config_path() -> Path:
-    return xdg('XDG_CONFIG_HOME', '.config') / 'config.toml'
+    return xdg('XDG_CONFIG_HOME', '.config') / 'worklog/config.toml'
+
+
+def data_path() -> Path:
+    return xdg('XDG_DATA_HOME', '.local/share') / 'worklog'
 
 
 def _interval_seconds(name: str, value: object) -> int:
@@ -317,15 +316,7 @@ def _edit_config(update: Callable[[str], str]) -> None:
         updated = update(original)
         if updated == original:
             return
-        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
-            try:
-                tmp.write(updated.encode())
-                tmp.flush()
-                os.fsync(tmp.fileno())
-                os.replace(tmp.name, target)
-                os.fsync(directory)
-            finally:
-                Path(tmp.name).unlink(missing_ok=True)
+        replace_file(target, updated.encode())
     finally:
         os.close(directory)
 
@@ -365,4 +356,4 @@ class Config:
             if name == 'activitywatch':
                 for key in SHOWN_TITLES:
                     options.pop(key, None)
-        return cls(xdg('XDG_DATA_HOME', '.local/share'), socket.gethostname(), profiles, disabled, intervals)
+        return cls(data_path(), socket.gethostname(), profiles, disabled, intervals)

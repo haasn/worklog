@@ -7,6 +7,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from pathlib import Path
 
+from .files import sync_dir
 from .model import Event, normalize
 
 Index = dict[tuple[str, str], Event]
@@ -16,14 +17,6 @@ _ENRICHABLE = {'github': _FORGE_DETAILS, 'gitlab': _FORGE_DETAILS, 'forgejo': _F
                'activitywatch': ('app', 'title'), 'fish': ('program', 'args'),
                'claude': ('text',), 'pi': ('text',), 'zed': ('command',),
                'git': ('worktree', 'subject', 'component', 'files', 'sponsored-by', 'fixes', 'closes', 'see-also')}
-
-
-def sync_dir(path: Path) -> None:
-    fd = os.open(path, os.O_DIRECTORY | os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
 
 
 def signature(path: Path) -> tuple[int, int] | None:

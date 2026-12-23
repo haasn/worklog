@@ -9,8 +9,9 @@ from getpass import GetPassWarning, getpass
 from pathlib import Path
 
 from .config import FORGES, config_path, sources
+from .files import replace_file
 from .importers.forge import token_text
-from .private import read_private, write_private
+from .private import read_private
 
 
 def _secrets(path: Path) -> dict[str, dict[str, str]]:
@@ -94,7 +95,7 @@ def configure_token(name: str, token_file: str | None) -> str:
         sections = [f'[tokens.{source}]\n' + ''.join(
             f'{json.dumps(key)} = {json.dumps(value)}\n' for key, value in sorted(values.items()))
             for source, values in sorted(tokens.items())]
-        write_private(secret_file, '\n'.join(sections).encode('ascii'))
+        replace_file(secret_file, '\n'.join(sections).encode('ascii'))
     finally:
         os.close(directory)
     return forge.origin

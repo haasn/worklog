@@ -8,15 +8,13 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 
+from ..files import xdg
 from ..model import Event
 from . import Batch, Cursor, FileSource
 
 
 def database_path() -> Path:
-    base = Path(os.environ.get('XDG_DATA_HOME', ''))
-    if not base.is_absolute():
-        base = Path.home() / '.local/share'
-    return base / 'zed/db/0-stable/db.sqlite'
+    return xdg('XDG_DATA_HOME', '.local/share') / 'zed/db/0-stable/db.sqlite'
 
 
 class Zed(FileSource):

@@ -12,7 +12,7 @@ from threading import Lock
 from uuid import NAMESPACE_URL, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
-from ..config import sources, xdg
+from ..config import data_path, sources
 from ..journal import Index, load
 from ..model import Event
 from . import matching, overview, sessions, settings, store
@@ -83,10 +83,6 @@ def _read_day(paths: Iterable[Path]) -> list[Event]:
     return list(index.values())
 
 
-def _root() -> Path:
-    return xdg('XDG_DATA_HOME', '.local/share')
-
-
 def _identity(kind: str, *parts: str) -> str:
     return uuid5(NAMESPACE_URL, '\0'.join((f'worklog:reporting:{kind}', *parts))).hex
 
@@ -102,7 +98,7 @@ class Workspace:
     def _ledger(self) -> Ledger:
         config = settings.load_config()
         policy = settings.validate_policy(config.get('report', {}))
-        root = _root()
+        root = data_path()
         records = {'projects': parse_projects(config),
                    'exclude': [{'id': EXCLUDED, 'patterns': parse_exclude(config)}], **store.load_records(root)}
         self._journal.refresh((root / 'activity').resolve())
@@ -135,7 +131,7 @@ class Workspace:
     def catalog(self) -> dict:
         """Read task and project definitions without scanning the journal."""
         config = settings.load_config()
-        return {'projects': parse_projects(config), 'tasks': store.load_records(_root())['tasks']}
+        return {'projects': parse_projects(config), 'tasks': store.load_records(data_path())['tasks']}
 
     def _review(self, ledger: Ledger, params: Mapping[str, str]) -> dict:
         return overview.report(ledger, overview.parse(params, ledger.records, ledger.policy))
@@ -352,7 +348,7 @@ def _count(entries: Iterable[Entry], fields: tuple[str, ...] | None = None) -> d
 
 
 def _save(changes: list[Change]) -> tuple[list[dict], list[list]]:
-    root = _root()
+    root = data_path()
     changes = [(kind, store.validate_record(kind, record)) for kind, record in changes]
     previous = store.load_records(root, include_deleted=True)
     stored = {(kind, record['id']): record for kind, records in previous.items() for record in records}
