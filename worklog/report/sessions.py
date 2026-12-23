@@ -325,12 +325,34 @@ def _main_projects(session: Session) -> set[str]:
     return {project for project, time in elapsed.items() if time == most}
 
 
+def _main_tasks(session: Session, project: str) -> frozenset[str]:
+    """The tasks which most of the work on a project with a task went to."""
+    elapsed: dict[frozenset[str], int] = defaultdict(int)
+    for span in session.spans:
+        if span.key and project in span.projects:
+            elapsed[span.key] += span.end - span.start
+    return max(elapsed, key=lambda tasks: (elapsed[tasks], sorted(tasks)), default=frozenset())
+
+
+def _same_main_work(edited: Session, detected: Session) -> bool:
+    """Compare what most of the time went to, as sessions can contain a little of anything."""
+    projects = _main_projects(edited)
+    if edited.excluded or len(projects) != 1 or EXCLUDED in projects or projects != _main_projects(detected):
+        return False
+    project, = projects
+    chosen = edited.record.get('tasks', {})
+    tasks = frozenset((chosen[project],)) - {None} if project in chosen else _main_tasks(edited, project)
+    later = _main_tasks(detected, project)
+    return tasks == later or bool(tasks) and not later
+
+
 def _continues(edited: Session, detected: Session, links: dict[str, set[str]]) -> bool:
     task = edited.record.get('task_id')
     if task is None:
         # With a task per project, the session was meant to be about several.
         projects = _main_projects if edited.record.get('tasks') else _candidates
-        return _same_work(edited.key, projects(edited), detected.key, projects(detected))
+        return (_same_work(edited.key, projects(edited), detected.key, projects(detected))
+                or _same_main_work(edited, detected))
     if detected.key is None:
         return edited.key is None
     if not detected.key:

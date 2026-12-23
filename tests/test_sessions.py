@@ -254,3 +254,9 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(self.spans(events, edit(20, 60, task_id='A')), [(0, 60, 'A')])
         self.assertEqual(self.spans(events, edit(0, 40, task_id='B')), [(0, 40, 'B'), (40, 60, 'A')])
         self.assertEqual(self.spans(events, edit(0, 30, cover=(0, 40), task_id='A')), [(0, 30, 'A'), (40, 60, 'A')])
+        # A little of another task does not matter, but the task chosen for most of it does.
+        events += [event(12, 'b')]
+        for task, expected in (('A', [(0, 60)]), ('B', [(0, 40), (40, 60)]), (None, [(0, 40), (40, 60)])):
+            with self.subTest(task=task):
+                found = self.spans(events, edit(0, 40, tasks={'a': task}))
+                self.assertEqual([span[:2] for span in found], expected)
