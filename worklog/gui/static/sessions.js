@@ -39,12 +39,12 @@ const filtersParts = params => params.has('project') || params.has('task');
 
 const change = (message, ...steps) => edit(message, ...steps).catch(() => {});
 
-/** Choose the task of whole sessions, or only of their parts in the project `owner`. */
-function pickTask(anchor, {sessions, owner, onpick}) {
-  const parts = sessions.flatMap(item => item.parts).filter(part => owner === undefined || part.project_id === owner);
+/** Choose the task of whole sessions, or only of their parts in the project `owner` or which are `undecided`. */
+function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
+  const parts = sessions.flatMap(item => item.parts).filter(part => undecided ? part.needs_review : owner === undefined || part.project_id === owner);
   const owners = new Set(parts.map(part => part.project_id));
   const candidates = sessions.length === 1 ? parts.flatMap(part => part.candidates) : [];
-  const scope = owner === undefined ? {} : {project_id: owner ?? 'none'};
+  const scope = undecided ? {undecided} : owner === undefined ? {} : {project_id: owner ?? 'none'};
   const ids = sessions.map(item => item.id);
   const clear = () => change('Removed the task', ['session', {op: 'label', ids, ...scope, task_id: null}]);
   /** Label with a task, which is saved as well if it is new or gets more patterns. */
@@ -61,9 +61,10 @@ function pickTask(anchor, {sessions, owner, onpick}) {
   const suggested = tasks.filter(row => candidates.includes(row.id));
   const first = linked.filter(row => !suggested.includes(row));
   const rest = tasks.filter(row => !suggested.includes(row) && !linked.includes(row));
-  const name = parts.length > 0 && partName(parts[0]);
-  const none = !onpick && owner && {label: 'None', below: project(owner) ? `This was not work on ${name}` : 'This was not work on any of these projects',
-    pick: () => change(project(owner) ? `Not counted as ${name}` : 'Not counted for these projects', ['session', {op: 'ignore', ids, project_id: owner}])};
+  const name = [...new Set(parts.map(partName))].join(' or ');
+  const known = [...owners].every(id => project(id));
+  const none = !onpick && (owner || undecided) && {label: 'None', below: known ? `This was not work on ${name}` : 'This was not work on any of these projects',
+    pick: () => change(known ? `Not counted as ${name}` : 'Not counted for these projects', ['session', {op: 'ignore', ids, ...scope}])};
   const items = [none, ...suggested.map(entry('Detected')), ...first.map(entry('Tasks')), ...rest.map(entry(first.length ? 'Other tasks' : 'Tasks'))].filter(Boolean);
   if (!onpick && parts.some(part => part.task_id || part.candidates.length)) items.push({label: 'No task', below: owner ? `Still counts as ${name}` : null, heading: 'Change', pick: clear});
   if (!onpick && sessions.length === 1 && parts.some(part => part.labelled)) items.push({label: 'Back to automatic', heading: 'Change', pick: () => reset(sessions[0])});
@@ -479,18 +480,7 @@ function dayTimeline({slots, start, end, zone}, register, focusPrefix) {
   return {node, min, max, slots};
 }
 
-/** Assign the part which all of the sessions show, so that their other projects keep their tasks. */
-function assignAction(selected, owner, focusPrefix, enabled) {
-  const sessions = selected.map(({session}) => session);
-  const owners = new Set(owner ? [owner] : selected.map(({parts}) => mainPart(parts).project_id));
-  const [target] = owners;
-  const shared = owners.size === 1 && target && sessions.every(item => item.parts.some(part => part.project_id === target));
-  return action('Assign…', anchor => pickTask(anchor, {sessions, owner: target}), {class: 'accent', disabled: !enabled || !shared,
-    'aria-haspopup': 'listbox', 'data-focus': `${focusPrefix}assign`,
-    title: !enabled ? 'Select sessions with duration that are not excluded' : shared ? null : 'Select sessions of the same project to assign them together'});
-}
-
-function selectionActions(selected, focusPrefix, add, owner) {
+function selectionActions(selected, focusPrefix, add) {
   const sessions = selected.map(({session}) => session);
   const [session] = sessions;
   const total = sessions.reduce((sum, item) => sum + item.actual_seconds, 0);
@@ -501,7 +491,6 @@ function selectionActions(selected, focusPrefix, add, owner) {
     el('span', {class: 'spacer'}), add,
     one ? action('Split', anchor => splitSession(anchor, session), {class: 'accent', disabled: !hasDuration(session)}) :
       action('Merge', anchor => mergeSessions(anchor, sessions), {class: 'accent', disabled: !merge, title: merge ? null : 'Select consecutive sessions to merge'}),
-    !one && assignAction(selected, owner, focusPrefix, batch),
     one ? excludeAction(session, focusPrefix) : action('Exclude', anchor => excludeSessions(anchor, sessions),
       {class: 'quiet', disabled: !batch, title: batch ? null : 'Select sessions with duration that are not already excluded'})] : [add && el('span', {class: 'spacer'}), add])].filter(Boolean);
 }
@@ -573,7 +562,7 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {focus
   }
   const chronological = ids => [...ids].map(id => slotById.get(id)).sort((a, b) => a.index - b.index);
   function actions(selected) {
-    bar.replaceChildren(...selectionActions(selected, focusPrefix, add, owner));
+    bar.replaceChildren(...selectionActions(selected, focusPrefix, add));
     bar.hidden = !bar.hasChildNodes();
   }
   function select(ids, resetScroll = true) {
@@ -791,6 +780,14 @@ export function sessionDays() {
       }, {class: 'quiet session-more', 'data-focus': 'short'})));
   const addButton = date => action('New', anchor => addSession(anchor, date, pickTask),
     {class: 'accent', title: 'Add a session', 'aria-haspopup': 'dialog', 'data-focus': `add-${date}`});
+  /** Decide everything which needs a task on a day, or only for the project on screen. */
+  const reviewActions = (date, items) => {
+    const pending = items.filter(slot => slot.pending);
+    const sessions = pending.filter(slot => slot.parts.some(part => part.needs_review)).map(({session}) => session);
+    return [pending.length > 0 && el('span', {class: 'nav-count', title: `${countSessions(pending.length)} to review`}, pending.length),
+      sessions.length > 0 && action('Assign all…', anchor => pickTask(anchor, {sessions, owner: owner?.id, undecided: !owner}),
+        {class: 'add', 'data-focus': `assign-${date}`, 'aria-haspopup': 'listbox'})].filter(Boolean);
+  };
   const node = el('section', {class: 'session-days'}, title);
   for (const date of shownDates) {
     const items = groups.get(date) ?? [];
@@ -819,7 +816,7 @@ export function sessionDays() {
     cards.set(date, view);
     if (preselected) chosen.push(view);
     node.append(el('section', {class: 'card session-browser session-browser-day', 'data-date': date},
-      el('header', {class: 'session-day-header'}, heading(dayLabel(date), hours(total))),
+      el('header', {class: 'row session-day-header'}, heading(dayLabel(date), hours(total)), reviewActions(date, items)),
       view.node));
   }
   if (!shownDates.length) node.append(el('div', {class: 'card row session-empty'}, el('span', {class: 'hint spacer'}, 'No sessions to show.'), addButton(localDate(Date.now(), zone))));

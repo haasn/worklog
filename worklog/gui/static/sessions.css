@@ -14,7 +14,9 @@
 .session-list-scroll > ul { padding-block: .45rem; }
 .session-browser-day { container: session-day / inline-size; display: flex; flex-direction: column; height: clamp(30rem, 65dvh, 46rem); }
 .session-browser-day .session-browser-list { container: session-list / inline-size; }
-.session-day-header { padding: .8rem 1.4rem; }
+.session-day-header { flex-wrap: wrap; min-height: 3.4rem; padding: .5rem 1.4rem; }
+.session-day-header .nav-count { margin: 0; }
+.session-day-header button { min-height: 0; padding: .2rem .65rem; font-size: .85rem; }
 .session-timeline { padding-top: 1rem; }
 .session-browser-day .session-browser-layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); border-top: 1px solid var(--border); }
 .session-rail { position: relative; height: 18px; border-radius: 4px; background: var(--bg-2); touch-action: none; cursor: crosshair; }
