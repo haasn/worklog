@@ -173,6 +173,8 @@ a.stat:hover { border-color: var(--primary); text-decoration: none; }
 .chart .tip-row .swatch { flex: none; margin: 0; }
 .chart .tip-total { margin-top: 4px; padding: 4px 0 0; border-top: 1px solid var(--border); }
 
+.report-overview { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+.report-overview:empty { display: none; }
 .breakdown { overflow: clip; }
 .breakdown-header { padding: 10px 16px; }
 .breakdown-header .muted { font-size: .85rem; }

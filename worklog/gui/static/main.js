@@ -165,7 +165,7 @@ function reportPage() {
   const outside = query().get('project') === 'none';
   const visible = outside || sessions.some(item => item.status !== 'unclaimed');
   return [toolbar(reportTitle()), totals(),
-    outside && suggestionPanel(), visible && chart(), visible && summary.rows.length > 0 && breakdown(),
+    outside && suggestionPanel(), visible && el('div', {class: 'report-overview'}, chart(), summary.rows.length > 0 && breakdown()),
     visible ? sessionDays() : el('p', {class: 'card empty'}, 'Nothing here. Try another period or remove a filter.')];
 }
 
