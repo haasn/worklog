@@ -5,8 +5,8 @@
 .nav-group h2 { margin: 5px 8px 4px; color: var(--text-2); font-size: .75rem; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
 .nav-item, .nav-ambiguous { display: flex; align-items: center; }
 .nav-item { gap: .45rem; width: 100%; min-height: 0; padding: 6px 8px; border: 0; border-radius: 7px; color: var(--text); text-align: start; }
-.nav-item:hover:not(:disabled) { background: var(--bg-3); text-decoration: none; }
-.nav-item[aria-current] { background: var(--bg-3); color: var(--primary); box-shadow: inset 3px 0 var(--primary); }
+.nav-item:not([aria-current]):hover:not(:disabled) { background: var(--bg-3); text-decoration: none; }
+.nav-item[aria-current] { background: var(--primary); color: var(--bg); }
 .nav-item[aria-current] .dot { box-shadow: 0 0 0 1.5px var(--bg); }
 .nav-item[aria-current] .sum { color: inherit; }
 .nav-ambiguous { border-radius: 7px; background: var(--warn-bg); }
@@ -20,7 +20,7 @@
 .quick-links .nav-group + .nav-group { border-inline-start: 1px solid var(--border); padding-inline-start: 12px; }
 
 @media (width > 800px) {
-  .worklog-shell { display: grid; grid-template-columns: 15rem minmax(0, 1fr); align-items: start; }
+  .worklog-shell { display: grid; grid-template-columns: 18rem minmax(0, 1fr); align-items: start; }
   #sidebar {
     position: sticky;
     inset-block-start: 0;
@@ -58,8 +58,9 @@
   .nav-pages, .sidebar-shortcuts, .sidebar-shortcuts .nav-group, .nav-settings { display: contents; }
   .sidebar-shortcuts .nav-group > :not(.nav-manage), .nav-all { display: none; }
   #navigation .nav-item { padding-inline: clamp(7px, 1.2vw, 15px); color: var(--text-2); font-size: .86rem; font-weight: 600; white-space: nowrap; }
-  #navigation .nav-item:hover { background: var(--bg); color: var(--text); }
-  #navigation .nav-item:is([aria-current], .nav-scoped) { background: var(--bg-3); color: var(--primary); box-shadow: none; }
+  #navigation .nav-item:not([aria-current]):hover { background: var(--bg); color: var(--text); }
+  #navigation .nav-item[aria-current] { color: var(--bg); }
+  #navigation .nav-item.nav-scoped { background: var(--bg-3); color: var(--primary); }
 }
 
 #app-main { width: 100%; max-width: 74rem; margin-inline: auto; padding: clamp(12px, 2vw, 24px) clamp(14px, 3vw, 36px) 4rem; }
