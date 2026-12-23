@@ -71,7 +71,7 @@ export function editLabel(kind, record = {}) {
     render();
   };
   const keys = el('datalist', {id: 'pattern-keys'});
-  api('/api/fields').then(({fields}) => keys.replaceChildren(...['window_title', ...fields.map(({field}) => field.replace(/^data\./, ''))]
+  api('/api/fields').then(({fields}) => keys.replaceChildren(...[...new Set(['window_title', 'page', 'page_title', ...fields.map(({field}) => field.replace(/^data\./, ''))])]
     .map(value => el('option', {value})))).catch(() => {});
 
   const add = (field, value) => {

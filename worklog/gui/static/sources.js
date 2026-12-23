@@ -8,12 +8,12 @@ const backfill = {key: 'backfill_days', label: 'First import, in days', type: 'n
 const options = {
   activitywatch: [
     {key: 'port', label: 'Port', type: 'number', min: 1, max: 65535, placeholder: '5600'},
-    {key: 'window_title', label: 'Show these parts of window titles', lines: true, regex: true, hint: 'Regular expressions, one per line. Parts matched by a project are shown too.'},
+    {key: 'window_title', label: 'Also show these parts of window titles', lines: true, regex: true, hint: 'Regular expressions, one per line. For parts which no project or task matches.'},
     {key: 'window_id', label: 'Show full titles of these apps', lines: true, regex: true, hint: 'Regular expressions, one per line.'},
   ],
   firefox: [{...path, label: 'Profile', placeholder: 'All profiles'},
-    {key: 'match', label: 'Record only these pages', lines: true, regex: true, hint: 'Regular expressions for the address or title, one per line. Nothing else is recorded.'},
-    {key: 'ignore', label: 'Except these', lines: true, regex: true, hint: 'Regular expressions, one per line.'}],
+    {key: 'match', label: 'Also record these pages', lines: true, regex: true, hint: 'Regular expressions for the address or title, one per line. Pages matched by a project are always recorded, and no others.'},
+    {key: 'ignore', label: 'Never record these pages', lines: true, regex: true, hint: 'Regular expressions, one per line. They also apply to pages matched by a project.'}],
   claude: [path], fish: [path], pi: [path], zed: [path],
   git: [{...path, placeholder: 'The directory of your repositories'}, {key: 'identities', label: 'Only updates by', lines: true, hint: 'Your email addresses, one per line. Leave empty for everyone.'},
     {key: 'trailers', label: 'Trailers of commit messages to record', lines: true, hint: 'One per line, by default fixes, closes and see-also.'},
