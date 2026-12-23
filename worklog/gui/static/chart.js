@@ -11,7 +11,7 @@ let width = 0;
 
 const formats = {day: {long: {weekday: 'long', day: 'numeric', month: 'long'}, short: {day: 'numeric', month: 'short'}},
   month: {long: {month: 'long', year: 'numeric'}, short: {month: 'short'}}, year: {long: {year: 'numeric'}, short: {year: 'numeric'}}};
-const sum = values => Object.values(values).reduce((total, value) => total + value, 0);
+const duration = elapsed => elapsed.reduce((total, {seconds}) => total + seconds, 0);
 
 /** The projects by their total, the largest at the bottom. The smallest share a color if there are many. */
 function seriesOf(columns) {
@@ -22,10 +22,27 @@ function seriesOf(columns) {
   const ids = [...totals].filter(([, seconds]) => seconds > 0).sort(([, a], [, b]) => b - a).map(([id]) => id);
   const special = {several: 'Several projects', none: 'No project'};
   const shown = ids.length > SERIES ? ids.slice(0, SERIES - 1) : ids;
-  const series = shown.map(id => ({label: project(id)?.name ?? special[id] ?? id, color: shade(project(id)?.color), value: values => values[id] ?? 0}));
+  const series = shown.map(id => ({label: project(id)?.name ?? special[id] ?? id, color: shade(project(id)?.color), ids: [id]}));
   const rest = ids.slice(shown.length);
-  if (rest.length) series.push({label: 'Other', color: 'var(--several)', value: values => rest.reduce((total, id) => total + (values[id] ?? 0), 0)});
+  if (rest.length) series.push({label: 'Other', color: 'var(--several)', ids: rest});
   return series;
+}
+
+/** Divide the elapsed time of a column by which series were worked on at once, so that each stays together. */
+function stack(elapsed, series) {
+  const groups = new Map();
+  for (const {projects, seconds} of elapsed) {
+    // Projects which round to nothing only count for the elapsed time.
+    const members = series.flatMap(({ids}, index) => ids.some(id => projects.includes(id)) ? [index] : []);
+    const group = groups.get(members.join()) ?? {members, seconds: 0};
+    group.seconds += seconds;
+    groups.set(members.join(), group);
+  }
+  const order = ({members: a}, {members: b}) => {
+    const index = a.findIndex((member, position) => member !== b[position]);
+    return index < 0 ? a.length - b.length : a[index] - (b[index] ?? -1);
+  };
+  return [...groups.values()].filter(({seconds}) => seconds > 0).sort(order);
 }
 
 function scale(seconds) {
@@ -35,14 +52,14 @@ function scale(seconds) {
   return {step, limit: Math.ceil(most / step - 1e-9) * step};
 }
 
-function column(left, top, size, height, round) {
-  const radius = round ? Math.min(4, size / 2, height) : 0;
-  return `M${left},${top + height}V${top + radius}Q${left},${top} ${left + radius},${top}H${left + size - radius}Q${left + size},${top} ${left + size},${top + radius}V${top + height}Z`;
+function column(left, top, size, height, roundLeft, roundRight) {
+  const radius = Math.min(4, size / 2, height), a = roundLeft ? radius : 0, b = roundRight ? radius : 0;
+  return `M${left},${top + height}V${top + a}Q${left},${top} ${left + a},${top}H${left + size - b}Q${left + size},${top} ${left + size},${top + b}V${top + height}Z`;
 }
 
 function draw({unit, columns}, series, tip) {
   const inner = {width: width - MARGIN.left - MARGIN.right, height: HEIGHT - MARGIN.top - MARGIN.bottom};
-  const {step, limit} = scale(Math.max(...columns.map(item => sum(item.projects))));
+  const {step, limit} = scale(Math.max(...columns.map(item => duration(item.elapsed))));
   const y = value => MARGIN.top + inner.height * (1 - value / limit);
   const band = inner.width / columns.length;
   const size = Math.max(2, Math.min(28, band * .65));
@@ -52,26 +69,34 @@ function draw({unit, columns}, series, tip) {
       svg('text', {x: MARGIN.left - 8, y: y(value) + 4, class: 'axis-label', 'text-anchor': 'end'}, `${value}h`));
   }
   const every = Math.ceil(46 / band);
-  const hits = columns.map(({date, projects}, index) => {
+  const hits = columns.map(({date, projects, elapsed}, index) => {
     const center = MARGIN.left + band * (index + .5);
-    const parts = series.map(item => ({...item, seconds: item.value(projects)})).filter(item => item.seconds > 0);
-    let total = 0;
-    parts.forEach((part, number) => {
-      const bottom = y(total / 3600) - (number ? 2 : 0);
-      total += part.seconds;
-      const top = y(total / 3600);
-      if (bottom - top > .5) root.append(svg('path', {fill: part.color, d: column(center - size / 2, top, size, bottom - top, number === parts.length - 1)}));
+    const parts = series.map(item => ({...item, seconds: item.ids.reduce((sum, id) => sum + (projects[id] ?? 0), 0)})).filter(item => item.seconds > 0);
+    const total = parts.reduce((sum, part) => sum + part.seconds, 0);
+    const groups = stack(elapsed, series);
+    const parallel = groups.some(({members}) => members.length > 1);
+    let height = 0;
+    groups.forEach(({members, seconds}, number) => {
+      const bottom = y(height / 3600) - (number ? 1 : 0);
+      height += seconds;
+      const top = y(height / 3600);
+      if (bottom - top <= .5) return;
+      const colors = members.length ? members.map(member => series[member].color) : ['var(--several)'];
+      const last = number === groups.length - 1, share = size / colors.length;
+      colors.forEach((color, lane) => root.append(svg('path', {fill: color,
+        d: column(center - size / 2 + share * lane, top, share, bottom - top, last && !lane, last && lane === colors.length - 1)})));
     });
     if (index % every === 0) root.append(svg('text', {x: center, y: HEIGHT - 8, class: 'axis-label', 'text-anchor': 'middle'},
       unit === 'day' && index && !date.endsWith('-01') && band * every < 60 ? Number(date.slice(8)) : formatDate(date, formats[unit].short)));
     const title = formatDate(date, formats[unit].long);
     const show = () => {
-      tip.replaceChildren(el('div', {class: 'tip-date'}, title),
+      tip.replaceChildren(...[el('div', {class: 'tip-date'}, title),
         ...parts.toReversed().map(part => {
           const key = el('span', {class: 'swatch'});
           key.style.background = part.color;
           return el('div', {class: 'tip-row'}, key, el('span', null, part.label), el('strong', null, hours(part.seconds)));
-        }), parts.length !== 1 && el('div', {class: 'tip-total'}, 'Total', el('strong', null, hours(total))));
+        }), parts.length !== 1 && el('div', {class: 'tip-total'}, 'Total', el('strong', null, hours(total))),
+        parallel && el('div', {class: 'tip-row muted'}, 'Elapsed', el('strong', null, hours(height)))].filter(Boolean));
       tip.hidden = false;
       const right = center + size / 2 + 8;
       const left = right + tip.offsetWidth <= width ? right : center - size / 2 - 8 - tip.offsetWidth;
@@ -79,7 +104,7 @@ function draw({unit, columns}, series, tip) {
     };
     const open = () => navigate({date, after: null, before: null}, 'report');
     return svg('rect', {x: MARGIN.left + band * index, y: MARGIN.top, width: band, height: inner.height, class: 'hit', role: 'link', tabindex: index ? -1 : 0,
-      'data-focus': `column-${date}`, 'aria-label': `${title}: ${hours(total)}`, onpointerenter: show, onfocus: show, onblur: () => { tip.hidden = true; }, onclick: open,
+      'data-focus': `column-${date}`, 'aria-label': `${title}: ${hours(total)}${parallel ? `, ${hours(height)} elapsed` : ''}`, onpointerenter: show, onfocus: show, onblur: () => { tip.hidden = true; }, onclick: open,
       onkeydown: event => {
         const next = {ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: columns.length - 1}[event.key];
         if (hits[next]) {
@@ -112,7 +137,7 @@ export function chart() {
   });
   observer.observe(plot);
   return el('figure', {class: 'card chart', onpointerleave: () => { tip.hidden = true; }},
-    el('figcaption', null, el('h2', null, `Hours per ${data.unit}`),
+    el('figcaption', null, el('h2', {title: 'The height is the elapsed time. Colors side by side were worked on at the same time, and each counts in full.'}, `Hours per ${data.unit}`),
       series.length > 1 && el('div', {class: 'legend'}, series.map(({label, color}) => {
         const key = el('span', {class: 'swatch'});
         key.style.background = color;
