@@ -161,6 +161,12 @@ class LabelSessions(ToolInput):
     project_id: str | None = Field(None, description='Only label this part of the sessions; "none" is a part without a project')
 
 
+class IgnoreProject(ToolInput):
+    op: Literal['ignore']
+    sessions: SessionRefs
+    project_id: str = Field(description='Project the sessions were not work on, despite matching evidence')
+
+
 class ExcludeSessions(ToolInput):
     op: Literal['exclude']
     sessions: SessionRefs
@@ -192,8 +198,8 @@ class SplitSession(ToolInput):
     at: str
 
 
-SessionEdit = Annotated[LabelSessions | ExcludeSessions | SelectSessions | AddSession | MoveSession | SplitSession,
-                        Field(discriminator='op')]
+SessionEdit = Annotated[LabelSessions | IgnoreProject | ExcludeSessions | SelectSessions
+                        | AddSession | MoveSession | SplitSession, Field(discriminator='op')]
 
 
 def _unique(items: list) -> None:
@@ -255,7 +261,7 @@ def _write_tools(server: FastMCP, workspace: Workspace) -> None:
 
     @server.tool(annotations=_WRITE)
     def edit_session(edit: SessionEdit) -> dict[str, Any]:
-        """Label, clear (label with null), include/exclude, reset, merge, add, move or split a session.
+        """Label, clear (label with null), ignore a project in, include/exclude, reset, merge, add, move or split a session.
         A label applies to the projects of its task, unless limited to one project of the session.
         Get each selected session's current revision first. Add, move and merge can trim overlapping edits.
         Use ISO timestamps with offsets (otherwise interpreted in the report timezone)."""
@@ -266,7 +272,7 @@ def _write_tools(server: FastMCP, workspace: Workspace) -> None:
         if isinstance(edit, MoveSession | SplitSession):
             body['id'] = edit.session.id
             revisions[edit.session.id] = edit.session.revision
-        elif isinstance(edit, LabelSessions | ExcludeSessions | SelectSessions):
+        elif isinstance(edit, LabelSessions | IgnoreProject | ExcludeSessions | SelectSessions):
             body['ids'] = [session.id for session in edit.sessions]
             _unique(body['ids'])
             revisions = {session.id: session.revision for session in edit.sessions}
