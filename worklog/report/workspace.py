@@ -45,7 +45,9 @@ class _Journal:
             if S_ISREG(info.st_mode):
                 files.setdefault(path.name, {})[path] = (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
         if activity != self._activity:
+            revision = self.revision
             self.__init__()
+            self.revision = revision  # Never reused, as caches depend on it.
         changed = {day for day in files.keys() | self._files.keys() if files.get(day) != self._files.get(day)}
         if not changed and self._activity is not None:
             return
