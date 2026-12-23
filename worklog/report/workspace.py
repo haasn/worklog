@@ -315,7 +315,7 @@ class Workspace:
                 edits = {'tasks': _task, 'session': _session_edit, 'entries': _entry_edit, 'undo': _undo}
                 if action not in edits:
                     raise ValueError('unknown report endpoint')
-                saved, undo = _save(edits[action](ledger, body, action))
+                saved, undo = _save(edits[action](ledger, body))
                 result = {'saved': saved, 'undo': {'action': 'undo', 'body': {'changes': undo}}}
             return result if params is None else result | {'report': self._report(params)}
 
@@ -335,12 +335,11 @@ def _compile(regex: str) -> re.Pattern[str]:
         raise ValueError(f'invalid regular expression: {exc}') from None
 
 
-def _count(entries: Iterable[Entry], fields: tuple[str, ...] | None = None) -> dict[str, Counter[str]]:
+def _count(entries: Iterable[Entry]) -> dict[str, Counter[str]]:
     counts: dict[str, Counter[str]] = {}
     for entry in entries:
         for field, value in entry.attributes:
-            if fields is None or field in fields:
-                counts.setdefault(field, Counter())[value] += 1
+            counts.setdefault(field, Counter())[value] += 1
     return counts
 
 
@@ -392,7 +391,7 @@ def _save_config(changes: list[ConfigChange]) -> dict:
     return {'undo': {'action': 'config', 'body': {'changes': undo}}}
 
 
-def _undo(ledger: Ledger, body: dict, _: str) -> list[Change]:
+def _undo(ledger: Ledger, body: dict) -> list[Change]:
     changes = body.get('changes')
     if (not isinstance(changes, list) or not all(
             isinstance(item, list) and len(item) == 2 and isinstance(item[1], dict) for item in changes)):
@@ -400,7 +399,7 @@ def _undo(ledger: Ledger, body: dict, _: str) -> list[Change]:
     return [(kind, record) for kind, record in changes]
 
 
-def _task(ledger: Ledger, body: dict, _: str) -> list[Change]:
+def _task(ledger: Ledger, body: dict) -> list[Change]:
     if body.keys() - {'v', 'id', 'revision', 'deleted', *_FIELDS}:
         raise ValueError('invalid fields for a task')
     if body.get('deleted'):
@@ -427,7 +426,7 @@ def _prefer(ledger: Ledger, body: dict) -> list[ConfigChange]:
     return changes
 
 
-def _entry_edit(ledger: Ledger, body: dict, _: str) -> list[Change]:
+def _entry_edit(ledger: Ledger, body: dict) -> list[Change]:
     """Set the project of entries, or go back to matching their attributes."""
     refs = body.get('refs')
     if (body.keys() - {'refs', 'project_id'} or not isinstance(refs, list) or not refs
@@ -527,7 +526,7 @@ def _make_room(ledger: Ledger, start: int, end: int, *keep: str) -> list[Change]
     return changes
 
 
-def _session_edit(ledger: Ledger, body: dict, _: str) -> list[Change]:
+def _session_edit(ledger: Ledger, body: dict) -> list[Change]:
     operation = body.get('op')
     if not all(isinstance(body.get(key, ''), str) for key in ('op', 'project_id')):
         raise ValueError('invalid session edit')
@@ -536,7 +535,7 @@ def _session_edit(ledger: Ledger, body: dict, _: str) -> list[Change]:
         # Changing the task first could change which sessions there are.
         if not isinstance(body['task'], dict) or body['task'].get('deleted') or 'task_id' in body:
             raise ValueError('expected a task to save')
-        (kind, record), = _task(ledger, body['task'], 'tasks')
+        (kind, record), = _task(ledger, body['task'])
         record = {'id': uuid4().hex, **record}
         saved.append((kind, record))
         body = {key: value for key, value in body.items() if key != 'task'} | {'task_id': record['id']}

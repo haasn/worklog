@@ -51,7 +51,7 @@ let count = 0;
  * `items` is a list, or a function which searches for a text. `create` turns a
  * text without an exact match into another item.
  */
-export function openPicker(anchor, {items, create, placeholder = 'Search…', label = placeholder, header}) {
+export function openPicker(anchor, {items, create, placeholder = 'Search…', label = placeholder}) {
   const id = `picker-${++count}`;
   let shown = [];
   let active = 0;
@@ -77,7 +77,7 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
       event.preventDefault();
     },
   });
-  const node = openPopover(anchor, [header && el('div', {class: 'picker-header'}, header), input, list], {label, onclose: () => { generation++; clearTimeout(timer); }});
+  const node = openPopover(anchor, [input, list], {label, onclose: () => { generation++; clearTimeout(timer); }});
   node.classList.add('picker');
 
   function choose(item) {
