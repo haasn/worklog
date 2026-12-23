@@ -1,26 +1,34 @@
 import {api, post} from './api.js';
 import {el} from './dom.js';
 import {excludeValue} from './exclude.js';
-import {fieldName, nextColor, patternName, pickAttribute, pickValue} from './fields.js';
-import {addRegex, addValue, listPatterns, patternKey, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
+import {fieldName, nextColor, patternName} from './fields.js';
+import {addRegex, addValue, listPatterns, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
+import {pickRule, regexText} from './rule-picker.js';
 import {edit, keepFilter, link, project, state, timezone} from './state.js';
-import {byName, countSessions, describeMatches, plural} from './text.js';
+import {byName, countSessions, plural} from './text.js';
 import {hours, timeLabel} from './time.js';
+import {dropdown, heading, showDialog} from './ui.js';
 
 const projectIds = () => state.report.projects.map(row => row.id);
+const suggestedName = value => value.split('/').filter(Boolean).at(-1) ?? value;
+const action = (label, variant, onclick, attrs) => el('button', {type: 'button', class: variant, onclick, ...attrs}, label);
+const removeButton = (label, remove) => action('×', 'quiet label-remove', remove, {'aria-label': `Remove ${label}`});
+const entries = count => plural(count, 'entry', 'entries');
+const setCount = (sectionHeading, count) => { sectionHeading.querySelector('.count').textContent = count.toLocaleString(); };
 
 const attributeText = ({field, value}) => [el('span', {class: 'muted'}, fieldName(field)), ` ${value}`];
-const patternText = ({key, regex}) => [el('span', {class: 'muted'}, patternName(key)), ' ', el('code', null, regex)];
+const patternText = ({key, regex}) => [el('span', {class: 'muted'}, patternName(key)), ' ', regexText(regex)];
 // Most suggestions are detected projects, so only name other attributes.
 const suggestionText = item => item.field === 'project' ? item.value : attributeText(item);
-/** Show which patterns of both projects match the same entries, and what they found there. */
-const overlapReasons = (rules, own) => el('ul', {class: 'reasons'}, [...rules].sort((a, b) => !!a.project_id - !!b.project_id).map(rule =>
-  el('li', null, el('strong', null, rule.project_id ? project(rule.project_id)?.name : own), ' by ', patternText(rule),
-    el('ul', null, rule.values.map(item => el('li', null, item.value === null ? el('span', {class: 'muted'}, fieldName(item.field)) : attributeText(item), el('span', {class: 'muted'}, ` × ${item.count.toLocaleString()}`))),
-      rule.distinct > rule.values.length && el('li', {class: 'muted'}, `and ${rule.distinct - rule.values.length} more`)))));
-const chip = (content, label, remove) => el('span', {class: 'chip'}, content,
-  el('button', {type: 'button', 'aria-label': `Remove ${label}`, onclick: remove}, '×'));
+
+function ruleEvidence({key, regex, count, values, distinct}) {
+  return el('div', {class: 'label-evidence'},
+    el('div', {class: 'row'}, el('strong', {class: 'spacer'}, patternName(key)), el('small', null, entries(count))),
+    regexText(regex), values.map(({field, value, count}) => el('div', {class: 'label-hit'},
+      el('small', null, fieldName(field)), el('code', null, value), el('span', null, `× ${count.toLocaleString()}`))),
+    distinct > values.length && el('small', {class: 'label-rest'}, `and ${(distinct - values.length).toLocaleString()} more`));
+}
 
 const trunks = ['master', 'main', 'trunk', 'develop'];
 
@@ -28,7 +36,7 @@ const trunks = ['master', 'main', 'trunk', 'develop'];
 const freeBranches = async projects => (await api(`/api/branches?${new URLSearchParams({projects: projects.join()})}`)).branches
   .filter(row => !row.task && row.projects.length && !trunks.includes(row.branch));
 
-/** Whether a pattern being edited covers a branch. Unlike the server, this may not understand all of Python's syntax. */
+/** Unlike the server, this may not understand all of Python's regex syntax. */
 const matchesBranch = (patterns, branch) => (patterns.branch ?? []).some(regex => {
   try {
     return new RegExp(regex, 'i').test(branch);
@@ -37,127 +45,230 @@ const matchesBranch = (patterns, branch) => (patterns.branch ?? []).some(regex =
   }
 });
 
+let overlapId = 0;
+
 /** Edit or create a project or task. The two only differ in what they relate to. */
 export function editLabel(kind, record = {}) {
-  const noun = kind === 'projects' ? 'project' : 'task';
+  const isTask = kind === 'tasks';
+  const noun = isTask ? 'task' : 'project';
+  const title = `${record.id ? 'Edit' : 'New'} ${noun}`;
   const draft = {name: '', color: nextColor(state.report[kind]), archived: false, patterns: {}, projects: [], ...record};
   const winners = new Map();
-  /** Which project already wins over the other, if either. */
   const winner = id => {
-    const own = record.over?.includes(id);
-    const other = record.id && project(id)?.over.includes(record.id);
-    return own === other ? null : own ? 'this' : other ? 'other' : null;
+    const own = !!record.over?.includes(id);
+    const other = !!(record.id && project(id)?.over.includes(record.id));
+    return own === other ? null : own ? 'this' : 'other';
   };
+  const chosen = id => winners.get(id) ?? winner(id);
+  const expandedPairs = new Set();
+  let shared = [];
   let generation = 0;
-  const name = el('input', {value: draft.name, required: true, autocomplete: 'off', placeholder: 'Name'});
-  const color = el('input', {type: 'color', value: draft.color ?? '#8a93a6', 'aria-label': 'Color', oninput: () => { draft.color = color.value; }});
-  const attributes = el('div', {class: 'chips'});
-  const branches = el('div', {class: 'chips'});
-  const recent = el('div', {class: 'chips'});
-  const linked = el('div', {class: 'chips'});
-  const matches = el('div', {class: 'matches', 'aria-live': 'polite'});
-  const suggestions = el('div', {class: 'chips'});
+  const suggestions = isTask ? Promise.resolve([]) : api('/api/suggestions').then(result => result.suggestions, () => []);
+  const name = el('input', {class: 'label-editor-name', value: draft.name, required: true, autocomplete: 'off', placeholder: 'Name',
+    'aria-label': 'Name', oninput: renderShared});
+  const color = el('input', {type: 'color', value: draft.color ?? '#8a93a6', 'aria-label': 'Color',
+    oninput: () => { draft.color = color.value; renderShared(); }});
+  const metric = el('div', {class: 'label-metric', 'aria-live': 'polite'});
+  const sharedStatus = el('small', {class: 'label-shared-status muted'});
+  const sharedRows = el('div');
+  const review = el('details', {class: 'label-shared', hidden: true},
+    el('summary', null, el('span', {class: 'spacer'}, 'Shared matches'), sharedStatus), sharedRows);
+  review.addEventListener('toggle', () => { if (review.open) renderShared(); });
   const problem = el('p', {class: 'problem', role: 'alert', hidden: true});
-  const submit = el('button', {class: 'primary'}, record.id ? 'Save' : `Create ${noun}`);
-  const archive = record.id && el('button', {type: 'button', onclick: toggleArchived}, record.archived ? 'Unarchive' : 'Archive');
+  const submit = el('button', {type: 'submit', class: 'primary'}, record.id ? 'Save changes' : `Create ${noun}`);
+  const archive = record.id && action(record.archived ? 'Unarchive' : 'Archive', 'quiet', toggleArchived);
 
-  const key = el('input', {class: 'pattern-key', list: 'pattern-keys', placeholder: 'Anything', 'aria-label': 'Attribute, such as branch or git.branch', spellcheck: 'false', autocomplete: 'off'});
-  const regex = el('input', {class: 'pattern-regex', placeholder: 'Regular expression', 'aria-label': 'Regular expression', spellcheck: 'false', autocomplete: 'off',
-    onkeydown: event => { if (event.key === 'Enter' && regex.value) { event.preventDefault(); addTyped(); } }});
-  const addTyped = () => {
-    if (!regex.value) return;
-    draft.patterns = addRegex(draft.patterns, key.value.trim() || 'match', regex.value);
-    key.value = regex.value = '';
-    render();
-  };
-  const keys = el('datalist', {id: 'pattern-keys'});
-  api('/api/fields').then(({fields}) => keys.replaceChildren(...[...new Set(['window_title', 'page', 'page_title', ...fields.map(({field}) => field.replace(/^data\./, ''))])]
-    .map(value => el('option', {value})))).catch(() => {});
+  const linked = el('div', {class: 'label-scope'});
+  const addProject = action('+ Project', 'add', event => openPicker(event.currentTarget, {
+    label: 'Project', placeholder: 'Project…',
+    items: state.report.projects.filter(row => !row.archived && !draft.projects.includes(row.id)).map(row => ({
+      label: row.name, color: row.color, pick: () => setScope([...draft.projects, row.id]),
+    })),
+  }), {'aria-haspopup': 'listbox'});
+  const projectHeading = heading('Only in projects', 0, addProject);
 
-  const add = (field, value) => {
-    draft.patterns = addValue(draft.patterns, field, value);
-    if (!name.value) name.value = value.split('/').filter(Boolean).at(-1);
-    render();
-  };
-
-  const addTypedValue = (field, text) => {
-    draft.patterns = addRegex(draft.patterns, patternKey(field), text);
-    render();
-  };
-
+  const branchRows = el('div', {class: 'label-branch-rows'});
+  const branchSearch = el('input', {class: 'label-branch-search', type: 'search', hidden: true,
+    placeholder: 'Find a branch…', 'aria-label': 'Find a branch', oninput: filterBranches});
+  const branchToggle = action('', 'accent label-branch-toggle', () => {
+    branchesExpanded = !branchesExpanded;
+    if (!branchesExpanded) branchSearch.value = '';
+    renderRules();
+    if (branchesExpanded) branchSearch.focus();
+  });
+  const addBranch = action('+ Branch', 'add', event => chooseRule(event.currentTarget, undefined, 'branch'), {'aria-haspopup': 'dialog'});
+  const branchHeading = heading('Branches', 0, addBranch);
+  const recent = el('div', {class: 'label-recent'});
+  let branchesExpanded = false;
+  let branchRequest = 0;
   let free = [];
-  let freeOf;
-  /** Offer branches to add with one click. */
-  function suggestBranches() {
-    const scope = draft.projects.join();
-    if (freeOf !== scope) {
-      freeOf = scope;
-      freeBranches(draft.projects).then(rows => {
-        if (freeOf !== scope) return;
-        free = rows;
-        suggestBranches();
-      }).catch(() => {});
-    }
-    const rest = free.filter(({branch}) => !matchesBranch(draft.patterns, branch)).slice(0, 8);
-    recent.replaceChildren(...rest.map(({branch}) => el('button', {type: 'button', class: 'label empty-label', onclick: () => add('branch', branch)}, `+ ${branch}`)));
+
+  const ruleRows = el('div', {class: 'label-rule-well'});
+  const addRule = action('+ Rule', 'add', event => chooseRule(event.currentTarget), {'aria-haspopup': 'dialog'});
+  const ruleHeading = heading(isTask ? 'Other rules' : 'Match any rule', 0, addRule);
+
+  function renderScope() {
+    setCount(projectHeading, draft.projects.length);
+    linked.replaceChildren(...(draft.projects.length ? draft.projects.map(id => {
+      const owner = project(id);
+      const label = owner?.name ?? 'Deleted project';
+      return el('span', {class: 'row'}, dot(owner?.color), label,
+        removeButton(label, () => { setScope(draft.projects.filter(other => other !== id)); addProject.focus(); }));
+    }) : [el('span', {class: 'muted'}, 'All projects')]));
   }
 
-  async function count() {
+  function setScope(projects) {
+    draft.projects = projects;
+    renderScope();
+    loadBranches();
+    countMatches();
+  }
+
+  function filterBranches() {
+    const filter = branchSearch.value.trim().toLowerCase();
+    for (const row of branchRows.children) row.hidden = !row.textContent.toLowerCase().includes(filter);
+  }
+
+  function renderRecent() {
+    const rows = free.filter(({branch}) => !matchesBranch(draft.patterns, branch)).slice(0, 8);
+    recent.hidden = !rows.length;
+    recent.replaceChildren(el('small', null, 'Recent branches without a task'),
+      el('div', {class: 'label-branch-offers'}, rows.map(({branch}) => action(`+ ${branch}`, 'quiet', () => {
+        draft.patterns = addValue(draft.patterns, 'branch', branch);
+        if (!name.value) name.value = suggestedName(branch);
+        renderRules();
+        addBranch.focus();
+        countMatches();
+      }))));
+  }
+
+  async function loadBranches() {
+    const request = ++branchRequest;
+    free = [];
+    renderRecent();
+    try {
+      const rows = await freeBranches(draft.projects);
+      if (request === branchRequest && dialog.open) {
+        free = rows;
+        renderRecent();
+      }
+    } catch { /* Optional branch suggestions. */ }
+  }
+
+  async function chooseRule(anchor, item, field) {
+    const offered = await suggestions;
+    if (!dialog.open || !anchor.isConnected) return;
+    pickRule(anchor, {...item, field, projects: isTask ? draft.projects.join() : '', suggestions: offered, onpick(key, regex, recordedValue) {
+      if (item?.key === key && item.regex === regex) return;
+      if (item?.key === key && !draft.patterns[key].includes(regex)) {
+        draft.patterns = {...draft.patterns, [key]: draft.patterns[key].map(value => value === item.regex ? regex : value)};
+      } else {
+        if (item) draft.patterns = removeRegex(draft.patterns, item.key, item.regex);
+        draft.patterns = addRegex(draft.patterns, key, regex);
+      }
+      if (!name.value && recordedValue) name.value = suggestedName(recordedValue);
+      renderRules();
+      (isTask && key === 'branch' ? addBranch : addRule).focus();
+      countMatches();
+    }});
+  }
+
+  function renderRules() {
+    const patterns = listPatterns(draft.patterns);
+    const other = patterns.filter(item => !isTask || item.key !== 'branch');
+    const line = (item, branch) => {
+      const label = `${patternName(item.key)} ${item.regex}`;
+      return el('div', {class: 'label-rule-row'},
+        action([!branch && el('small', null, patternName(item.key)), regexText(item.regex)], 'label-rule-edit',
+          event => chooseRule(event.currentTarget, item, branch ? 'branch' : undefined), {'aria-label': `Edit ${label}`, 'aria-haspopup': 'dialog'}),
+        removeButton(label, () => {
+          draft.patterns = removeRegex(draft.patterns, item.key, item.regex);
+          renderRules();
+          (branch ? addBranch : addRule).focus();
+          countMatches();
+        }));
+    };
+    setCount(ruleHeading, other.length);
+    ruleRows.replaceChildren(...(other.length ? other.map(item => line(item, false)) : [el('p', {class: 'muted'}, 'No rules yet')]));
+    if (!isTask) return;
+    const branches = patterns.filter(item => item.key === 'branch');
+    setCount(branchHeading, branches.length);
+    branchesExpanded &&= branches.length > 3;
+    const shown = branchesExpanded ? branches : branches.slice(0, 3);
+    branchSearch.hidden = !branchesExpanded;
+    if (!branchesExpanded) branchSearch.value = '';
+    branchToggle.hidden = branches.length <= 3;
+    branchToggle.textContent = branchesExpanded ? 'Show fewer ↑' : `View all ${branches.length.toLocaleString()} branches →`;
+    branchToggle.setAttribute('aria-expanded', String(branchesExpanded));
+    branchRows.replaceChildren(...(shown.length ? shown.map(item => line(item, true)) : [el('p', {class: 'muted'}, 'No branch rules yet')]));
+    filterBranches();
+    renderRecent();
+  }
+
+  function updateSharedStatus() {
+    const unresolved = shared.filter(row => !chosen(row.project_id)).length;
+    sharedStatus.textContent = `${plural(shared.length, 'project', 'projects')} · ${unresolved ? `${unresolved.toLocaleString()} unresolved` : 'All resolved'}`;
+  }
+
+  function renderShared() {
+    if (!review.open || !shared.length) return;
+    const ownName = name.value.trim() || 'This project';
+    const rows = shared.map(({project_id: id, count, rules}) => {
+      const other = project(id);
+      const otherName = other?.name ?? id;
+      const detail = el('div', {class: 'label-breakdown', id: `label-overlap-${++overlapId}`, hidden: true});
+      const fillDetail = () => {
+        if (detail.childNodes.length) return;
+        for (const [owner, label] of [[null, ownName], [id, otherName]]) {
+          detail.append(el('section', null, el('h3', null, label),
+            rules.filter(rule => rule.project_id === owner).map(ruleEvidence)));
+        }
+      };
+      const toggle = action('Details', 'accent label-detail-toggle', () => {
+        detail.hidden = !detail.hidden;
+        if (detail.hidden) expandedPairs.delete(id);
+        else { expandedPairs.add(id); fillDetail(); }
+        toggle.setAttribute('aria-expanded', String(!detail.hidden));
+      }, {'aria-label': `Details for ${otherName}`, 'aria-controls': detail.id, 'aria-expanded': String(expandedPairs.has(id))});
+      if (expandedPairs.has(id)) { detail.hidden = false; fillDetail(); }
+      const choice = dropdown({label: `Count overlaps with ${otherName} as`, value: chosen(id) ?? '', items: [
+        !winner(id) && {value: '', label: 'Choose…'},
+        {value: 'other', label: otherName, color: other?.color},
+        {value: 'this', label: ownName, color: color.value},
+      ].filter(Boolean), onchange: value => {
+        if (!value || value === winner(id)) winners.delete(id);
+        else winners.set(id, value);
+        updateSharedStatus();
+      }});
+      return el('div', {class: 'label-pair'}, el('div', null, otherName, el('small', null, entries(count))), toggle, choice, detail);
+    });
+    sharedRows.replaceChildren(el('div', {class: 'row label-shared-columns muted'}, el('span', {class: 'spacer'}, 'Also matches'), 'Count as'), ...rows);
+  }
+
+  async function countMatches() {
     const request = ++generation;
+    const updateShared = rows => {
+      shared = rows;
+      review.hidden = !rows.length;
+      if (!rows.length) sharedRows.replaceChildren();
+      updateSharedStatus();
+      renderShared();
+    };
     if (!Object.keys(draft.patterns).length) {
-      matches.replaceChildren(kind === 'tasks' ? 'Without patterns, only label sessions by hand.' : 'Add a pattern to match activity.');
+      metric.replaceChildren(el('small', null, isTask ? 'Manual labeling only' : 'Add a rule to match activity.'));
+      updateShared([]);
       return;
     }
     try {
-      const result = await post('/api/match', {patterns: draft.patterns, ...(draft.id && {id: draft.id}), ...(kind === 'tasks' && {projects: draft.projects})});
-      if (request !== generation) return;
-      const latest = result.last && `, last on ${timeLabel(result.last, timezone(), true)}`;
-      const shared = kind === 'projects' ? result.shared.sort((a, b) => !!winner(a.project_id) - !!winner(b.project_id)) : [];
-      matches.replaceChildren(el('p', null, describeMatches(result) + (latest ?? '')),
-        ...shared.map(({project_id: id, count: number, rules}) => {
-          const other = project(id);
-          const settled = winner(id);
-          const option = (value, label) => el('label', null, el('input', {type: 'radio', name: `over-${id}`, checked: (winners.get(id) ?? settled) === value,
-            onchange: () => { if (value === settled) winners.delete(id); else winners.set(id, value); }}), label);
-          return el('fieldset', {class: `shared${settled ? '' : ' unsettled'}`}, el('legend', null, `${number.toLocaleString()} of them also match ${other.name}. Count them as:`),
-            option('this', name.value || 'This project'), option('other', other.name),
-            el('details', {open: !settled}, el('summary', null, 'Why both match'), overlapReasons(rules, name.value || 'This project')));
-        }));
+      const result = await post('/api/match', {patterns: draft.patterns, ...(draft.id && {id: draft.id}), ...(isTask && {projects: draft.projects})});
+      if (request !== generation || !dialog.open) return;
+      metric.replaceChildren(plural(result.count, 'match', 'matches'), result.last && el('small', null, `Last match · ${timeLabel(result.last, timezone(), true)}`));
+      if (!isTask) updateShared(result.shared.sort((a, b) => !!chosen(a.project_id) - !!chosen(b.project_id)));
     } catch (error) {
-      if (request === generation) matches.replaceChildren(el('p', {class: 'problem'}, error.message));
+      if (request !== generation || !dialog.open) return;
+      metric.replaceChildren(el('span', {class: 'problem'}, error.message));
+      updateShared([]);
     }
-  }
-
-  function render() {
-    const chips = listPatterns(draft.patterns).map(item => {
-      const own = kind === 'tasks' && item.key === 'branch';
-      const remove = () => { draft.patterns = removeRegex(draft.patterns, item.key, item.regex); render(); };
-      const text = el('button', {type: 'button', class: 'pattern', title: 'Edit', onclick: () => {
-        remove();
-        key.value = item.key === 'match' ? '' : item.key;
-        regex.value = item.regex;
-        regex.focus();
-      }}, own ? el('code', null, item.regex) : patternText(item));
-      return {own, node: chip(text, `${patternName(item.key)} ${item.regex}`, remove)};
-    });
-    const nodes = own => chips.filter(item => item.own === own).map(item => item.node);
-    attributes.replaceChildren(...nodes(false), el('button', {type: 'button', class: 'label empty-label', onclick: event => pickAttribute(event.currentTarget, {
-      placeholder: 'Match by…', projects: kind === 'tasks' ? draft.projects.join() : '', onpick: add, onregex: addTypedValue,
-    })}, '+ Recorded value'));
-    if (kind === 'tasks') {
-      branches.replaceChildren(...nodes(true), el('button', {type: 'button', class: 'label empty-label', onclick: event =>
-        pickValue(event.currentTarget, {field: 'branch', projects: draft.projects.join(), onpick: add, onregex: addTypedValue})}, '+ Branch'));
-      suggestBranches();
-    }
-    if (kind === 'tasks') linked.replaceChildren(...draft.projects.map(id => chip([dot(project(id)?.color), project(id)?.name ?? 'Deleted project'], project(id)?.name, () => {
-      draft.projects = draft.projects.filter(other => other !== id);
-      render();
-    })), el('button', {type: 'button', class: 'label empty-label', onclick: event => openPicker(event.currentTarget, {
-      label: 'Project', placeholder: 'Project…',
-      items: state.report.projects.filter(row => !row.archived && !draft.projects.includes(row.id)).map(row => ({label: row.name, color: row.color,
-        pick: () => { draft.projects = [...draft.projects, row.id]; render(); }})),
-    })}, '+ Project'));
-    count();
   }
 
   function fail(error) {
@@ -178,7 +289,7 @@ export function editLabel(kind, record = {}) {
     }
   }
 
-  const content = () => JSON.stringify([name.value.trim(), draft.color, draft.patterns, draft.projects, [...winners], key.value, regex.value]);
+  const content = () => JSON.stringify([name.value.trim(), draft.color, draft.patterns, draft.projects, [...winners]]);
   const saved = content();
 
   /** Applies at once, but leaves any other changes to be saved or cancelled. */
@@ -190,7 +301,7 @@ export function editLabel(kind, record = {}) {
     keepFilter(noun, record.id);
     try {
       const [{report}] = await edit(`${archived ? 'Archived' : 'Unarchived'} ${record.name}`,
-        kind === 'projects' ? saveProjects({id: record.id, draft: changed, record}) : saveTask(changed));
+        isTask ? saveTask(changed) : saveProjects({id: record.id, draft: changed, record}));
       if (content() === saved) {
         dialog.close();
         return;
@@ -205,42 +316,34 @@ export function editLabel(kind, record = {}) {
     }
   }
 
-  const form = el('form', {class: 'editor', onsubmit: event => {
+  const form = el('form', {onsubmit: event => {
     event.preventDefault();
-    addTyped();
     draft.name = name.value.trim();
     const own = record.id ?? projectId(draft.name, projectIds());
-    const steps = [kind === 'projects' ? saveProjects({id: own, draft, record}) : saveTask(draft)];
-    for (const [id, chosen] of winners) {
-      steps.push(['prefer', chosen === 'this' ? {project_id: own, over: [id]} : {project_id: id, over: [own]}]);
+    const steps = [isTask ? saveTask(draft) : saveProjects({id: own, draft, record})];
+    for (const [id, value] of winners) {
+      steps.push(['prefer', value === 'this' ? {project_id: own, over: [id]} : {project_id: id, over: [own]}]);
     }
     save([`${record.id ? 'Saved' : 'Created'} ${draft.name}`, ...steps]);
   }},
-  el('div', {class: 'editor-name'}, color, name),
-  kind === 'tasks' && el('section', null, el('h3', null, 'Projects'), linked, el('p', {class: 'hint'}, 'If any are set, the task only matches within them.')),
-  kind === 'tasks' && el('section', null, el('h3', null, 'Branches'), branches, recent),
-  el('section', null, el('h3', null, kind === 'tasks' ? 'Other patterns' : 'Matches any of'), attributes,
-    el('div', {class: 'pattern-form'}, key, regex, el('button', {type: 'button', onclick: addTyped}, 'Add'), keys),
-    el('p', {class: 'hint'}, 'Upper and lower case are the same. Leave the attribute empty to search all of them.'), matches), suggestions, problem,
-  el('div', {class: 'editor-actions'},
-    record.id && el('button', {type: 'button', class: 'danger', onclick: () => save([`Deleted ${record.name}`, kind === 'projects' ? saveProjects({id: record.id, record}) : ['tasks', {id: record.id, revision: record.revision, deleted: true}]], true)}, 'Delete'),
-    archive,
-    el('span', {class: 'spacer'}),
-    el('button', {type: 'button', onclick: () => dialog.close()}, 'Cancel'), submit));
-  const title = record.id ? `Edit ${noun}` : `New ${noun}`;
-  const dialog = el('dialog', {'aria-label': title, onclose: () => dialog.remove()}, el('h2', null, title), form);
-  document.body.append(dialog);
-  render();
-  dialog.showModal();
-  (record.id || Object.keys(draft.patterns).length ? submit : name).focus();
-  if (kind === 'projects') api('/api/suggestions').then(result => {
-    const show = () => {
-      const rest = result.suggestions.filter(item => addValue(draft.patterns, item.field, item.value) !== draft.patterns);
-      suggestions.replaceChildren(...(rest.length ? [el('h3', null, 'Recent activity outside your projects')] : []), ...rest.map(item =>
-        el('button', {type: 'button', class: 'label empty-label', onclick: () => { add(item.field, item.value); show(); }}, '+ ', suggestionText(item))));
-    };
-    show();
-  }).catch(() => {});
+  el('header', {class: 'dialog-header label-editor-header'}, color,
+    el('div', {class: 'spacer'}, el('h2', null, title), name), metric),
+  el('div', {class: 'dialog-body label-editor-body'},
+    isTask && el('section', null, projectHeading, linked),
+    isTask && el('section', null, branchHeading, branchSearch, branchRows, branchToggle, recent),
+    el('section', null, ruleHeading, ruleRows),
+    !isTask && review,
+    problem),
+  el('footer', {class: 'dialog-footer label-editor-footer'}, archive,
+    record.id && action('Delete', 'quiet danger', () => save([`Deleted ${record.name}`, isTask ?
+      ['tasks', {id: record.id, revision: record.revision, deleted: true}] : saveProjects({id: record.id, record})], true)),
+    el('span', {class: 'spacer'}), action('Cancel', 'quiet', () => dialog.close()), submit));
+  const dialog = showDialog({label: title, content: form, className: 'sheet label-editor'});
+  if (isTask) renderScope();
+  renderRules();
+  if (isTask) loadBranches();
+  countMatches();
+  (record.id || Object.keys(draft.patterns).length ? submit : name).focus({preventScroll: true});
 }
 
 /** Point out a project which shares activity with others until it is decided which of them wins. */
