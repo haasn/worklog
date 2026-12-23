@@ -68,6 +68,29 @@ class WorkspaceTest(unittest.TestCase):
                 self.assertEqual(self.sessions(result['report']), expected)
                 self.assertEqual(self.sessions(self.undo(result)['report']), original)
 
+    def test_filtered_report_cannot_merge_past_another_session(self):
+        self.add('2026-03-02T12', 'other')
+        self.add('2026-03-02T14', 'work')
+        query = DATE | {'project': 'work'}
+        before = self.workspace.report(DATE)['sessions']
+        ids = [row['id'] for row in self.workspace.report(query)['sessions']]
+        self.assertEqual(len(ids), 2)
+        with self.assertRaisesRegex(ValueError, 'consecutive'):
+            self.workspace.change('session', {'op': 'merge', 'ids': ids}, query)
+        self.assertEqual(self.workspace.report(DATE)['sessions'], before)
+
+    def test_excluding_several_sessions_and_undoing_together(self):
+        self.add('2026-03-02T12', 'other')
+        before = self.workspace.report(DATE)['sessions']
+        ids = [row['id'] for row in before]
+        body = {'op': 'exclude', 'ids': ids, 'excluded': True}
+        with self.assertRaisesRegex(ValueError, 'only once'):
+            self.change('session', body | {'ids': ids + ids})
+        self.assertEqual(self.workspace.report(DATE)['sessions'], before)
+        excluded = self.change('session', body)
+        self.assertEqual([row['status'] for row in excluded['report']['sessions']], ['excluded', 'excluded'])
+        self.assertEqual(self.undo(excluded)['report']['sessions'], before)
+
     def test_excluding_by_a_rule_can_be_undone(self):
         self.add('2026-03-02T15', 'other')
         original = self.sessions()

@@ -233,6 +233,8 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
         if not isinstance(body['ids'], list) or not body['ids']:
             raise ValueError('choose a session')
         selected = [find_session(ledger, identity) for identity in body['ids']]
+        if len({session.id for session in selected}) != len(selected):
+            raise ValueError('choose each session only once')
         if operation == 'reset':
             return [_remove(session.record) for session in selected if session.record is not None]
         if operation == 'merge':
@@ -260,8 +262,11 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
 def _merge(ledger: Ledger, selected: list[sessions.Session]) -> list[Change]:
     if len(selected) < 2:
         raise ValueError('choose at least two sessions to merge')
-    first = min(selected, key=lambda session: session.start)
-    last = max(selected, key=lambda session: session.end)
+    wanted = {session.id for session in selected}
+    positions = [number for number, session in enumerate(ledger.sessions) if session.id in wanted]
+    if positions[-1] - positions[0] + 1 != len(positions):
+        raise ValueError('choose consecutive sessions to merge')
+    first, last = ledger.sessions[positions[0]], ledger.sessions[positions[-1]]
     if first.start == last.end:
         raise ValueError('these sessions have no duration')
     record = _edit(first, end=stamp(last.end), cover_end=_edit(last).get('cover_end', stamp(last.end)), excluded=False)
