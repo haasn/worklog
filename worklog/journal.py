@@ -11,12 +11,8 @@ from .files import sync_dir
 from .model import Event, normalize
 
 Index = dict[tuple[str, str], Event]
-_FORGE_DETAILS = ('repository', 'item_kind', 'item_number', 'item_title', 'text', 'url')
-# Metadata a replay may add to an observation that was recorded without it, besides the branch.
-_ENRICHABLE = {'github': _FORGE_DETAILS, 'gitlab': _FORGE_DETAILS, 'forgejo': _FORGE_DETAILS,
-               'activitywatch': ('app', 'title'), 'fish': ('program', 'args'),
-               'claude': ('text',), 'pi': ('text',), 'zed': ('command',),
-               'git': ('worktree', 'subject', 'component', 'files', 'sponsored-by', 'fixes', 'closes', 'see-also')}
+# Details which say what an observation is about. Any others can be renamed or edited later.
+_IDENTIFYING = ('repository_id', 'item_kind', 'item_number')
 
 
 def signature(path: Path) -> tuple[int, int] | None:
@@ -27,59 +23,35 @@ def signature(path: Path) -> tuple[int, int] | None:
     return info.st_size, info.st_mtime_ns
 
 
-def _split_details(event, fields):
-    body = dict(event)
-    data = dict(body.pop('data', {}))
-    details = {key: data.pop(key) for key in fields if key in data}
-    if data:
-        body['data'] = data
-    # A branch is not part of `data`, but its key cannot clash with these fields.
-    if 'branch' in body:
-        details['branch'] = body.pop('branch')
-    return body, details
-
-
-def _join_details(body, details):
-    details = dict(details)
-    event = dict(body)
-    if 'branch' in details:
-        event['branch'] = details.pop('branch')
-    if details:
-        event['data'] = body.get('data', {}) | details
-    return event
+def _conflicting(previous: Event, event: Event) -> bool:
+    fixed = (previous.keys() | event.keys()) - {'machine', 'branch', 'duration', 'data'}
+    old, new = previous.get('data', {}), event.get('data', {})
+    return (any(previous.get(key) != event.get(key) for key in fixed)
+            or ('duration' in previous) != ('duration' in event)
+            or any(key in old and key in new and old[key] != new[key] for key in _IDENTIFYING))
 
 
 def merge(index: Index, event: Event) -> str:
+    """Add an observation, or whatever a replay knows in addition to the details recorded before."""
     key = event['source'], event['id']
     previous = index.get(key)
     if previous is None:
         index[key] = event
         return 'new'
-    comparable = dict(previous, machine=event['machine'])
-    if 'duration' in previous and 'duration' in event:
-        comparable['duration'] = event['duration']
-    candidate = event
-    enriched = False
-    if fields := _ENRICHABLE.get(event['source']):
-        comparable, old = _split_details(comparable, fields)
-        candidate, new = _split_details(event, fields)
-        for field in ('item_kind', 'item_number'):
-            if field in old and field in new and old[field] != new[field]:
-                raise ValueError(f'conflicting observation {key!r}')
-        # Keep the first known value: a repository can be renamed.
-        details = new | old
-        # Add the repository to the branch of someone else's pull request.
-        if 'branch' in old and new.get('branch', '').endswith(f":{old['branch']}"):
-            details['branch'] = new['branch']
-        enriched = details != old
-        event = _join_details(candidate, details)
-        if 'duration' in previous and 'duration' in event:
-            event = dict(event, duration=max(previous['duration'], event['duration']))
-    if comparable != candidate:
+    if _conflicting(previous, event):
         raise ValueError(f'conflicting observation {key!r}')
-    if not enriched and ('duration' not in event or event['duration'] <= previous['duration']):
+    merged = dict(event)
+    # Keep the first known value: a repository can be renamed.
+    if data := event.get('data', {}) | previous.get('data', {}):
+        merged['data'] = data
+    # Add the repository to the branch of someone else's pull request.
+    if 'branch' in previous and not event.get('branch', '').endswith(f":{previous['branch']}"):
+        merged['branch'] = previous['branch']
+    if 'duration' in event:
+        merged['duration'] = max(previous['duration'], event['duration'])
+    if dict(merged, machine=previous['machine']) == previous:
         return 'duplicate'
-    index[key] = event
+    index[key] = merged
     return 'updated'
 
 
@@ -147,20 +119,6 @@ class Journal:
                 end = load(path, index) if path.exists() else 0
             lines = []
             for event in group:
-                if event['source'] == 'activitywatch' and event['type'] == 'window.focus':
-                    # Classification rules can change while a heartbeat is open.
-                    # Freeze its original metadata, but add an app ID or title if it has none.
-                    previous = index.get((event['source'], event['id']))
-                    if previous is not None:
-                        current = event.pop('data', {})
-                        app = current.get('app')
-                        data = dict(previous.get('data', {}))
-                        if 'title' in current:
-                            data.setdefault('title', current['title'])
-                        if app and data.get('category') != 'game':
-                            data.setdefault('app', app)
-                        if data:
-                            event['data'] = data
                 result = merge(index, event)
                 counts[result] += 1
                 if result != 'duplicate':
