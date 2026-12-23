@@ -1,3 +1,4 @@
+import {api} from './api.js';
 import {el} from './dom.js';
 import {closePopover, openPopover} from './picker.js';
 import {navigate, query, timezone} from './state.js';
@@ -80,6 +81,16 @@ function calendar() {
     }
   }
 
+  let pending = new Set();
+  function markPending() {
+    for (const button of body.querySelectorAll('[data-date]')) {
+      const {date} = button.dataset;
+      button.classList.toggle('pending', pending.has(date));
+      button.setAttribute('aria-label', formatDate(date, {dateStyle: 'full'}) + (pending.has(date) ? ', needs review' : ''));
+    }
+  }
+  api('/api/pending').then(({dates}) => { pending = new Set(dates); markPending(); }).catch(() => {});
+
   function show(next, focus) {
     month = next;
     focused = focus;
@@ -101,11 +112,11 @@ function calendar() {
           Array.from({length: 7}, (_, column) => {
             const date = addDays(lead, row * 7 + column);
             return el('button', {type: 'button', 'data-date': date, tabindex: date === tabbable ? 0 : -1,
-              class: date.startsWith(month) ? null : 'outside', 'aria-current': date === now && 'date',
-              'aria-label': formatDate(date, {dateStyle: 'full'})}, Number(date.slice(8)));
+              class: date.startsWith(month) ? null : 'outside', 'aria-current': date === now && 'date'}, Number(date.slice(8)));
           }),
         ]).flat(2)));
     mark();
+    markPending();
     if (focus) body.querySelector(`[data-date="${focus}"]`).focus();
   }
 

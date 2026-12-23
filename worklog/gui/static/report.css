@@ -124,6 +124,8 @@
 .calendar-grid :is(button:hover, button:focus-visible) { background: var(--bg); }
 .calendar-grid [aria-pressed=true] { background: var(--bg-3); color: var(--primary); }
 .calendar-grid [aria-current] { border-color: var(--primary); }
+.calendar-grid .pending { position: relative; }
+.calendar-grid .pending::after { content: ''; position: absolute; inset: auto 0 3px; width: 4px; height: 4px; margin-inline: auto; border-radius: 50%; background: var(--warn); }
 .calendar-grid .outside { opacity: .6; }
 .calendar-body .hint { margin: 5px 4px 0; text-align: center; }
 
