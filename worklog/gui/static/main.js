@@ -269,7 +269,7 @@ function navigation(current) {
   const report = pageItem('report', pages.report, count);
   if (current === 'report' && scoped) report.classList.add('nav-scoped');
   const manage = kind => {
-    const node = pageItem(kind, el('span', null, el('span', {class: 'nav-all'}, 'All '), pages[kind]));
+    const node = pageItem(kind, [el('span', {class: 'nav-wide'}, kind === 'projects' ? 'Project list' : 'Task list'), el('span', {class: 'nav-narrow'}, pages[kind])]);
     node.classList.add('nav-manage');
     return node;
   };
@@ -294,7 +294,7 @@ function shortcutGroups(manage) {
     const add = el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `nav-new-${key}`,
       'aria-haspopup': 'dialog', disabled: !state.report, onclick: () => editLabel(kind)}, `+ New ${key}`);
     return el('section', {class: 'nav-group'}, el('h2', null, pages[kind]), rows.map(row => item(row.id, row)),
-      rows.length > 0 && (times.none > 0 || active === 'none') && item('none'), manage?.(kind), add);
+      rows.length > 0 && (times.none > 0 || active === 'none') && item('none'), el('div', {class: 'nav-list-actions'}, add, manage?.(kind)));
   };
   return [section('projects', 'project', 'Outside your projects'), section('tasks', 'task', 'No task')];
 }
