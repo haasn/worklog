@@ -23,7 +23,7 @@ class AuthTest(unittest.TestCase):
 
     def test_auth_stores_secrets_separately_and_import_uses_them(self):
         unused_token = self.config.parent / 'unused-legacy-token'
-        settings = ('[importers.github]\nusername = "octocat" # keep\ninterval = "12h"\n'
+        settings = ('[source.github]\nusername = "octocat" # keep\ninterval = "12h"\n'
                     f'token_files = {{ "github.com" = "{unused_token}" }}\n')
         self.config.write_text(settings)
         output = io.StringIO()
@@ -41,7 +41,7 @@ class AuthTest(unittest.TestCase):
                                                       {'Authorization': 'Bearer fixture-secret'}))
 
     def test_copy_for_configured_instance_and_reject_open_permissions(self):
-        self.config.write_text('[importers.forgejo]\nusername = "alice"\n'
+        self.config.write_text('[source.forgejo]\nusername = "alice"\n'
                                'instances = ["forge.example.org"]\nenabled = false\n')
         token = Path(self.config.parent, 'existing-token')
         token.write_text('fixture\n')
@@ -56,7 +56,7 @@ class AuthTest(unittest.TestCase):
         self.assertIn('enabled = false', self.config.read_text())
 
     def test_saved_token_is_not_used_for_a_different_api_url(self):
-        settings = '[importers.forgejo]\nusername = "alice"\ninstance = "{}"\n'
+        settings = '[source.forgejo]\nusername = "alice"\ninstance = "{}"\n'
         self.config.write_text(settings.format('https://forge.example.org/one'))
         with patch('worklog.credentials.getpass', return_value='fixture'), redirect_stdout(io.StringIO()):
             self.assertEqual(main(['auth', 'forgejo']), 0)
@@ -70,7 +70,7 @@ class AuthTest(unittest.TestCase):
                                                 page=1, limit=50, **{'only-performed-by': 'true'})
 
     def test_auth_rejects_multiple_legacy_instances_before_prompting(self):
-        self.config.write_text('[importers.forgejo]\nusername = "alice"\n'
+        self.config.write_text('[source.forgejo]\nusername = "alice"\n'
                                'instances = ["one.example.org", "two.example.org"]\n')
         with redirect_stderr(io.StringIO()) as errors, patch('worklog.credentials.getpass') as prompt:
             self.assertEqual(main(['auth', 'forgejo']), 1)

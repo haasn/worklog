@@ -49,7 +49,7 @@ python3 -m worklog status
 python3 -m worklog events --date 2026-03-01 --source claude --json
 ```
 
-`worklog config SOURCE` shows the settings saved in `[source.SOURCE]` in `~/.config/worklog/config.toml`. Add `KEY=VALUE` arguments to edit them. Successful edits print nothing. A section called `[importers.SOURCE]` in an older config still works. New profiles start with `enabled = false` unless specified. Editing an existing profile keeps its selection. For compatibility, a section without `enabled` counts as automatic. Relative paths are saved as absolute paths.
+`worklog config SOURCE` shows the settings saved in `[source.SOURCE]` in `~/.config/worklog/config.toml`. Add `KEY=VALUE` arguments to edit them. Successful edits print nothing. New profiles start with `enabled = false` unless specified. Editing an existing profile keeps its selection. For compatibility, a section without `enabled` counts as automatic. Relative paths are saved as absolute paths.
 
 `worklog disable pi` and `worklog enable pi` only set `enabled = false` or `true` on an existing profile. They never add or remove a profile, poll a source, or reset its checkpoint. Manual and automatic imports share the same checkpoint.
 

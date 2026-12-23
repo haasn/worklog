@@ -21,7 +21,7 @@ class CliTest(unittest.TestCase):
         self.config = self.base / 'config/worklog/config.toml'
         self.config.parent.mkdir(parents=True)
         self.history = self.base / 'history.jsonl'
-        self.config.write_text(f'[importers.claude]\npath = "{self.history}"\n')
+        self.config.write_text(f'[source.claude]\npath = "{self.history}"\n')
         self.prompt = dict(timestamp=1769904000000, sessionId='demo', display='hello')
         self.history.write_text(json.dumps(self.prompt) + '\n')
 
@@ -199,7 +199,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(len(self.cli('events')), 2)
 
     def test_failure_isolation(self):
-        self.config.write_text(f'[importers.fish]\npath = "{self.base}/missing"\n' + self.config.read_text())
+        self.config.write_text(f'[source.fish]\npath = "{self.base}/missing"\n' + self.config.read_text())
         self.assertEqual({s['name'] for s in self.cli('sources') if s['enabled']},
                          {'fish', 'claude'})
         self.assertEqual(self.cli('import', status=1)[0]['new'], 1)

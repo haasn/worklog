@@ -6,7 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
-from ..config import SOURCES, Table, _read_config, check_source, config_path, edit_tables, source_table, sources
+from ..config import SOURCES, Table, _read_config, check_source, config_path, edit_tables, sources
 from ..credentials import AUTH_SOURCES, tokens_for
 from .patterns import parse_exclude, parse_projects
 
@@ -73,11 +73,11 @@ def load_policy() -> dict:
 
 
 def describe(config: dict) -> dict:
-    """Return the raw tables of the config, along with where to save them."""
+    """Return the raw tables of the config."""
     profiles = sources(config)
     rows = []
     for name in sorted(SOURCES):
-        row = {'name': name, 'table': source_table(config, name), 'value': profiles.get(name)}
+        row = {'name': name, 'value': profiles.get(name)}
         if name in AUTH_SOURCES:
             try:
                 row['token'] = bool(tokens_for(name)) or 'token_files' in profiles.get(name, {})
@@ -93,7 +93,7 @@ def check_table(config: dict, table: Table) -> None:
         policy = validate_policy(config.get('report', {}))
         duration(policy['inactivity_grace'])
         duration(policy['rounding'])
-    elif len(table) == 2 and table[0] in ('source', 'importers'):
+    elif len(table) == 2 and table[0] == 'source':
         if table[1] in (profiles := sources(config)):
             check_source(table[1], profiles[table[1]])
     elif len(table) == 2 and table[0] == 'project':

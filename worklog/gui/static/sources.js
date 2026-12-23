@@ -31,7 +31,7 @@ const summary = ({value, token}) => [value ? value.enabled === false ? 'Manual' 
   value?.username, value?.interval && `every ${value.interval}`, value && token && 'with token'].filter(Boolean).join(' · ');
 
 function editSource(source) {
-  const {name, table, value, token} = source;
+  const {name, value, token} = source;
   const old = {...value};
   if (name === 'activitywatch' && 'title_regex' in old) {
     // The former name of the same option.
@@ -57,7 +57,7 @@ function editSource(source) {
     }
     submit.disabled = true;
     try {
-      await edit(`Saved ${sourceName(name)}`, ['config', {changes: [{table, value: result, expected: value}]}]);
+      await edit(`Saved ${sourceName(name)}`, ['config', {changes: [{table: ['source', name], value: result, expected: value}]}]);
       dialog.close();
     } catch (error) {
       problem.textContent = error.message;

@@ -31,7 +31,6 @@ SOURCES = {
     'pi': Pi,
     'zed': Zed,
 }
-_SECTIONS = ('source', 'importers')
 # Options which affect what reports show, not what is imported.
 SHOWN_TITLES = ('window_title', 'window_id', 'title_regex')
 
@@ -53,23 +52,14 @@ def _interval_seconds(name: str, value: object) -> int:
 
 
 def sources(config: dict) -> dict[str, dict]:
-    """Return the options of each source from [source.NAME], or formerly [importers.NAME]."""
-    result: dict[str, dict] = {}
-    for section in _SECTIONS:
-        tables = config.get(section, {})
-        if not isinstance(tables, dict):
-            raise ValueError(f'expected [{section}.NAME] sections')
-        for name, options in tables.items():
-            if name not in SOURCES or not isinstance(options, dict):
-                raise ValueError(f'invalid source: {name}')
-            if name in result:
-                raise ValueError(f'{name} is in both [source.{name}] and [importers.{name}]')
-            result[name] = options
-    return result
-
-
-def source_table(config: dict, name: str) -> tuple[str, str]:
-    return next((section for section in _SECTIONS if name in config.get(section, {})), 'source'), name
+    """Return the options of each source from [source.NAME]."""
+    tables = config.get('source', {})
+    if not isinstance(tables, dict):
+        raise ValueError('expected [source.NAME] sections')
+    for name, options in tables.items():
+        if name not in SOURCES or not isinstance(options, dict):
+            raise ValueError(f'invalid source: {name}')
+    return dict(tables)
 
 
 def _check_regexes(name: str, value: object) -> None:
@@ -99,7 +89,7 @@ def check_source(name: str, options: dict) -> None:
 
 def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
     config = tomllib.loads(text)
-    table = source_table(config, name)
+    table = 'source', name
     options = sources(config).get(name)
     if options is None:
         if not create:
@@ -351,7 +341,7 @@ def _edit_config(update: Callable[[str], str]) -> None:
 
 def load_profiles() -> dict[str, dict]:
     config = tomllib.loads(_read_config(config_path()))
-    if config.keys() - {*_SECTIONS, 'project', 'report', 'exclude'}:
+    if config.keys() - {'source', 'project', 'report', 'exclude'}:
         raise ValueError('expected [source.NAME], [project.NAME], [report] or [exclude] sections')
     return sources(config)
 

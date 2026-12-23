@@ -20,7 +20,7 @@ class ConfigTest(unittest.TestCase):
         self.file.parent.mkdir()
 
     def test_edit_preserves_comments_and_other_importers(self):
-        self.file.write_text("[importers.pi]\npath = 'old#path' # keep\n[importers.claude]")
+        self.file.write_text("[source.pi]\npath = 'old#path' # keep\n[source.claude]")
         path = 'example #1 "sessions"'
         set_enabled('pi', False)
         config = Config.load()
@@ -69,12 +69,12 @@ class ConfigTest(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'github.interval'):
                 configure('github', [f'interval={value}'])
             self.assertEqual(self.file.read_bytes(), before)
-        self.file.write_text('[importers.github]\ninterval = 12\n')
+        self.file.write_text('[source.github]\ninterval = 12\n')
         with self.assertRaisesRegex(ValueError, 'github.interval'):
             Config.load()
 
     def test_configure_instance_replaces_legacy_list(self):
-        self.file.write_text('[importers.gitlab]\nusername = "alice"\n'
+        self.file.write_text('[source.gitlab]\nusername = "alice"\n'
                              'instances = ["old.example", "new.example"] # keep\n')
         configure('gitlab', ['instance=new.example'])
         self.assertEqual(Config.load().enabled['gitlab'], {'username': 'alice', 'instance': 'new.example'})
@@ -87,18 +87,15 @@ class ConfigTest(unittest.TestCase):
                 self.assertIn('only one instance', errors.getvalue())
                 self.assertFalse(self.file.exists())
 
-    def test_source_section_replaces_importers(self):
-        self.file.write_text('[importers.pi]\n[source.claude]\n')
-        for name in ('pi', 'claude', 'zed'):
+    def test_configure_adds_missing_sections(self):
+        self.file.write_text('[source.claude]\n')
+        for name in ('claude', 'zed'):
             configure(name, ['interval=2h'])
-        self.assertEqual(self.file.read_text(), '[importers.pi]\ninterval = "2h"\n[source.claude]\ninterval = "2h"\n'
+        self.assertEqual(self.file.read_text(), '[source.claude]\ninterval = "2h"\n'
                                                 '\n[source.zed]\nenabled = false\ninterval = "2h"\n')
-        self.file.write_text('[importers.pi]\n[source.pi]\n')
-        with self.assertRaisesRegex(ValueError, 'both'):
-            Config.load()
 
     def test_reject_unsupported_edits_without_overwriting(self):
-        for original in ('importers.pi.enabled = true', 'importers = { pi = {} }', '[invalid'):
+        for original in ('source.pi.enabled = true', 'source = { pi = {} }', '[invalid'):
             with self.subTest(original=original):
                 self.file.write_text(original)
                 with self.assertRaises(ValueError):
