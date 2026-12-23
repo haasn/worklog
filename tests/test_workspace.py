@@ -73,8 +73,10 @@ class WorkspaceTest(unittest.TestCase):
         self.add('2026-03-02T14', 'work')
         query = DATE | {'project': 'work'}
         before = self.workspace.report(DATE)['sessions']
-        ids = [row['id'] for row in self.workspace.report(query)['sessions']]
-        self.assertEqual(len(ids), 2)
+        visible = self.workspace.report(query)['sessions']
+        ids = [row['id'] for row in visible]
+        self.assertEqual([row['order'] for row in visible], [0, 2])
+        self.assertEqual(self.workspace.session(ids[-1])['order'], 2)
         with self.assertRaisesRegex(ValueError, 'consecutive'):
             self.workspace.change('session', {'op': 'merge', 'ids': ids}, query)
         self.assertEqual(self.workspace.report(DATE)['sessions'], before)

@@ -257,7 +257,7 @@ def report(ledger: Ledger, query: Query) -> dict:
     unit, dates = _columns(ledger, query)
     columns: dict[str, dict[str, float]] = {name: defaultdict(float) for name in dates}
     sessions = []
-    for session in ledger.sessions:
+    for order, session in enumerate(ledger.sessions):
         start, end = moment(session.start), moment(session.end)
         left = start if after is None else max(start, after)
         right = end if before is None else min(end, before)
@@ -286,7 +286,7 @@ def report(ledger: Ledger, query: Query) -> dict:
                  and (part.project != EXCLUDED or query.task is None)]
         if not parts:
             continue
-        sessions.append(_light(ledger, session, everything))
+        sessions.append(_light(ledger, session, everything) | {'order': order})
         if not length:
             continue
         if is_excluded(session) or session.unclaimed:
