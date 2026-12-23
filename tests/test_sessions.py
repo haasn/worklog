@@ -35,11 +35,12 @@ def edit(start, end, *, cover=None, **fields):
 class SessionsTest(unittest.TestCase):
     """Projects `a`, `b` and `c` match by name; the first two have a task each."""
 
-    def build(self, events, *edits, tasks=('a', 'b')):
+    def build(self, events, *edits, tasks=('a', 'b'), assigned=()):
         projects = [{'id': name, 'over': [], 'patterns': {'project': [f'^{name}$', '^ab$'] if name in 'ab' else [f'^{name}$']}} for name in 'abc']
         tasks = [{'id': name.upper(), 'projects': [name], 'patterns': {'project': [f'^{name}$']}}
                  for name in tasks]
-        records = {'projects': projects, 'tasks': tasks, 'entries': [], 'sessions': list(edits)}
+        records = {'projects': projects, 'tasks': tasks, 'sessions': list(edits),
+                   'entries': [{'ref': [entry['source'], entry['id']], 'project_id': name} for entry, name in assigned]}
         items = entries(events)
         return build(items, classify(items, records), records, 10 * MINUTE)
 
@@ -54,6 +55,25 @@ class SessionsTest(unittest.TestCase):
     def test_only_a_gap_over_the_grace_ends_a_session(self):
         events = [event(0, 'a'), event(10, 'c', machine='laptop'), event(20, 'a'), event(31, 'a')]
         self.assertEqual(self.spans(events), [(0, 20, 'A'), (31, 31, 'A')])
+
+    def test_focused_windows_only_extend_other_evidence(self):
+        def focus(start, end, project):
+            return event(start, project, until=end, kind='window.focus')
+        done = event(35, 'b')
+        for name, events, edits, expected in (
+                ('review', [focus(0, 30, 'b'), event(30, 'b')], (), [[('b', 'B', 30)]]),
+                ('another tab', [focus(0, 15, 'b'), focus(15, 20, 'a'), focus(20, 35, 'b'), done], (), [[('b', 'B', 35)]]),
+                ('interrupted', [focus(0, 20, 'b'), *points(20, 39, 'a'), focus(40, 60, 'b'), event(60, 'b')], (),
+                 [[('b', 'B', 20)], [('a', 'A', 20)], [('b', 'B', 20)]]),
+                ('stray tab', [*points(0, 60, 'a'), focus(31, 33, 'b')], (), [[('a', 'A', 60)]]),
+                ('only reading', [focus(0, 40, 'b')], (), [[(None, None, 40)]]),
+                ('labelled', [focus(0, 40, 'b')], [edit(0, 40, task_id='B')], [[('b', 'B', 40)]])):
+            with self.subTest(name):
+                self.assertEqual([[(part.project, next(iter(part.tasks), None), part.elapsed / MINUTE) for part in session.parts]
+                                  for session in self.build(events, *edits)], expected)
+        tab = focus(0, 40, 'b')
+        session, = self.build([tab], assigned=[(tab, 'a')])
+        self.assertEqual([part.project for part in session.parts], ['a'])
 
     def test_switching_tasks_splits_unless_brief(self):
         self.assertEqual(self.spans(points(0, 30, 'a') + points(35, 60, 'b')), [(0, 35, 'A'), (35, 60, 'B')])
