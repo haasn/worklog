@@ -49,9 +49,9 @@
 .session-select .session-prompt-count { color: var(--mint); margin-top: .15rem; }
 .session-row-duration { text-align: right; white-space: nowrap; }
 .session-browser .session-actions { flex-wrap: wrap; gap: .25rem .5rem; padding: .65rem 0; border-top: 1px solid var(--line); background: var(--panel); }
-.session-actions b { font-size: .9rem; }
-.session-actions b small { font-weight: 400; }
-.session-actions button, .session-actions a { min-height: 0; line-height: 21px; padding: 0 .3rem; border: 0; }
+.session-actions :is(b, button, a) { font-size: .9rem; line-height: 21px; }
+.session-actions b small { font-weight: 400; line-height: 1; }
+.session-actions button, .session-actions a { min-height: 0; padding: 0 .3rem; border: 0; }
 .session-empty { padding-block: 1rem; }
 .session-evidence-scroll > .session-empty { padding-inline: 1.4rem; }
 .session-evidence-slot:empty { min-height: 10rem; }
