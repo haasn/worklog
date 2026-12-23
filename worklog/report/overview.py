@@ -191,6 +191,7 @@ def _tags(events: Iterable[Event]) -> list[dict[str, str]]:
 
 def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
     owners = {item.index: item.owners for item in session.items}
+    entries = [ledger.entries[index] for index in owners]
     tasks = {_task(part) for part in session.parts if part.project != EXCLUDED}
     unmatched = Counter(attribute for index, owner in owners.items() if not owner.projects
                         for attribute in ledger.entries[index].attributes if attribute[0] in _HINTS)
@@ -206,8 +207,11 @@ def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
                   for part, time in parts],
         'ambiguous': sorted({tuple(sorted(owner.projects)) for owner in owners.values()
                              if len(owner.projects) > 1}),
-        'sources': Counter(ledger.entries[index].event['source'] for index in owners),
-        'tags': _tags(ledger.entries[index].event for index in owners),
+        'sources': Counter(entry.event['source'] for entry in entries),
+        'tags': _tags(entry.event for entry in entries),
+        'prompt_count': sum(entry.event['type'] == 'agent.prompt'
+                            and any(key == 'data.text' and value.strip() for key, value in entry.attributes)
+                            for entry in entries) if _in_project(session) else 0,
         'hints': [value for (_, value), _ in unmatched.most_common(3)],
         'needs_review': needs_review(ledger, session, parts),
         'edited': session.record is not None,

@@ -216,7 +216,9 @@ class WorkspaceTest(unittest.TestCase):
         self.journal.append([{'v': 1, 'source': 'pi', 'id': str(hour), 'machine': 'machine', 'type': 'agent.prompt',
                               'ts': f'2026-03-02T{hour}:20:00Z', 'data': {'text': text}}
                              for hour, text in ((10, 'SHOWN'), (15, 'HIDDEN'))])
-        claimed, unclaimed = (json.dumps(self.workspace.session(row['id'])) for row in self.workspace.report(DATE)['sessions'])
+        rows = self.workspace.report(DATE)['sessions']
+        self.assertEqual([row['prompt_count'] for row in rows], [1, 0])
+        claimed, unclaimed = (json.dumps(self.workspace.session(row['id'])) for row in rows)
         self.assertIn('SHOWN', claimed)
         self.assertNotIn('HIDDEN', unclaimed)
         self.assertEqual([row['value'] for row in self.workspace.values('data.text')['values']], ['SHOWN'])
