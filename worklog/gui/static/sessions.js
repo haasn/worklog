@@ -64,7 +64,7 @@ export function pickTask(anchor, {sessions, owner, onpick}) {
   const name = parts.length > 0 && partName(parts[0]);
   const none = !onpick && owner && {label: 'None', below: project(owner) ? `This was not work on ${name}` : 'This was not work on any of these projects',
     pick: () => change(project(owner) ? `Not counted as ${name}` : 'Not counted for these projects', ['session', {op: 'ignore', ids, project_id: owner}])};
-  const items = [...suggested.map(entry('Detected')), ...first.map(entry('Tasks')), none, ...rest.map(entry(first.length ? 'Other tasks' : 'Tasks'))].filter(Boolean);
+  const items = [none, ...suggested.map(entry('Detected')), ...first.map(entry('Tasks')), ...rest.map(entry(first.length ? 'Other tasks' : 'Tasks'))].filter(Boolean);
   if (!onpick && parts.some(part => part.task_id || part.candidates.length)) items.push({label: 'No task', below: owner ? `Still counts as ${name}` : null, heading: 'Change', pick: clear});
   if (!onpick && sessions.length === 1 && parts.some(part => part.labelled)) items.push({label: 'Back to automatic', heading: 'Change', pick: () => reset(sessions[0])});
   openPicker(anchor, {
