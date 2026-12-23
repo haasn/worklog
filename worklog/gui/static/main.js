@@ -34,7 +34,7 @@ function pending() {
   const ambiguous = sessions.filter(item => item.ambiguous.length).sort((a, b) => b.rounded_seconds - a.rounded_seconds);
   const unassigned = longestFirst(sessions.flatMap(item => item.parts.filter(part => part.rounded_seconds && !part.task_id && !part.candidates.length && !part.labelled)
     .map(part => ({item, part}))));
-  return {sessions, conflicts, ambiguous, unassigned, count: sessions.filter(item => item.needs_review).length};
+  return {conflicts, ambiguous, unassigned, count: sessions.filter(item => item.needs_review).length};
 }
 
 function filterBar() {
@@ -163,13 +163,13 @@ const toolbar = (title, ...actions) => el('header', {class: 'report-toolbar'},
   el('div', {class: 'report-toolbar-filters'}, filterBar(), actions.length > 0 && el('div', {class: 'actions'}, actions)));
 
 function reviewPage() {
-  const {sessions: siblings, conflicts, ambiguous, unassigned, count} = pending();
+  const {conflicts, ambiguous, unassigned, count} = pending();
   const pairs = Map.groupBy(ambiguous.flatMap(item => item.ambiguous.map(ids => ({key: ids.join(), ids, item}))), ({key}) => key);
   const owners = [...Map.groupBy(unassigned, ({part}) => part.project_id)].sort(([, a], [, b]) => total(b) - total(a));
   const group = (key, title, sessions, action, {owner, seconds = sessions.reduce((sum, item) => sum + item.rounded_seconds, 0)} = {}) => {
     const expanded = openGroups.has(key);
     // Rendering rows can fetch details for sessions that were open elsewhere.
-    const rows = () => sessionRows(sessions, siblings, owner, key);
+    const rows = () => sessionRows(sessions, owner, key);
     const body = el('div', {class: 'review-group-body'}, expanded && rows());
     return el('details', {class: 'card review-group', open: expanded, ontoggle: event => {
       if (!event.currentTarget.isConnected) return;
@@ -191,7 +191,7 @@ function reviewPage() {
   const section = (title, hint, ...content) => el('section', {class: 'review-section'}, sectionIntro(title, hint), content);
   return [toolbar('Review'),
     !count && !unassigned.length && el('p', {class: 'card empty'}, 'Nothing to review in this period.'),
-    conflicts.length > 0 && section('Which task?', 'Choose a task where more than one matches.', el('div', {class: 'card'}, sessionRows(conflicts, siblings, undefined, 'task-conflicts'))),
+    conflicts.length > 0 && section('Which task?', 'Choose a task where more than one matches.', el('div', {class: 'card'}, sessionRows(conflicts, undefined, 'task-conflicts'))),
     pairs.size > 0 && section('Which project?', 'Review shared matches or set which project always wins.', [...pairs].map(([key, rows]) => {
       const {ids} = rows[0];
       return group(key, ids.map(id => project(id)?.name ?? id).join(' or '), rows.map(({item}) => item), prefer(key, ids));

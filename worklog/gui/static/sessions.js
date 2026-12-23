@@ -658,7 +658,7 @@ onChange(() => {
 });
 
 /** Reuse the browser selection and actions within a Review group, in its display order. */
-export function sessionRows(sessions, _siblings, owner, key) {
+export function sessionRows(sessions, owner, key) {
   if (reviewQuery !== location.search) {
     reviewSelections.clear();
     reviewQuery = location.search;
