@@ -8,13 +8,9 @@ import warnings
 from getpass import GetPassWarning, getpass
 from pathlib import Path
 
-from .config import SOURCES, config_path, sources
-from .importers.forge import Forge, token_text
+from .config import FORGES, config_path, sources
+from .importers.forge import token_text
 from .private import read_private, write_private
-
-
-AUTH_SOURCES = {name: source for name, source in SOURCES.items()
-                if issubclass(source, Forge) and source.auth_scheme}
 
 
 def _secrets(path: Path) -> dict[str, dict[str, str]]:
@@ -30,7 +26,7 @@ def _secrets(path: Path) -> dict[str, dict[str, str]]:
         if data.keys() - {'tokens'} or not isinstance(tokens, dict):
             raise ValueError
         for name, instances in tokens.items():
-            if name not in AUTH_SOURCES or not isinstance(instances, dict):
+            if name not in FORGES or not isinstance(instances, dict):
                 raise ValueError
             for value in instances.values():
                 if not isinstance(value, str) or token_text(value.encode('ascii') + b'\n') != value:
@@ -71,9 +67,7 @@ def configure_token(name: str, token_file: str | None) -> str:
     options = dict(sources(tomllib.loads(original)).get(name, {}))
     options.pop('enabled', None)
     options.pop('interval', None)
-    if 'username' not in options:
-        raise ValueError(f'set username and any custom instance in [source.{name}] first')
-    forge = AUTH_SOURCES[name](**options)
+    forge = FORGES[name](**options)
     if not forge.api_url.startswith('https://'):
         raise ValueError('authentication requires an HTTPS instance')
 

@@ -70,10 +70,12 @@ class Forge:
     windowed = False
     ordered = False
     headers = {'Accept': 'application/json'}
-    auth_scheme = None
+    auth_scheme: str
     login_field = 'login'
 
-    def __init__(self, *, username: str, instance: str | None = None, backfill_days: int | None = None):
+    def __init__(self, *, username: str | None = None, instance: str | None = None, backfill_days: int | None = None):
+        if username is None:
+            raise ValueError(f'set username and any custom instance in [source.{self.source}] first')
         if not isinstance(username, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', username):
             raise ValueError(f'{self.source}.username must be a forge username')
         self.username = quote(username, safe='')

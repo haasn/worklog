@@ -1,6 +1,6 @@
 """Import GitHub user events, including GitHub Enterprise Server feeds."""
 
-from .forge import ForgeHTTPError, Forge, has_next, reference
+from .forge import Forge, ForgeHTTPError, has_next, reference
 
 
 _ACTIONS = {

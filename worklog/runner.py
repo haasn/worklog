@@ -8,9 +8,8 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .config import SOURCES, Config
+from .config import FORGES, SOURCES, Config
 from .credentials import tokens_for
-from .importers.forge import Forge
 from .journal import Journal, sync_dir
 
 
@@ -66,11 +65,8 @@ def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
             save_state(path, state)
     counts = Counter()
     try:
-        options = config.options.get(name, {})
-        if issubclass(SOURCES[name], Forge) and 'username' not in options:
-            raise ValueError(f'set username in [source.{name}] first')
-        importer = SOURCES[name](**options)
-        if isinstance(importer, Forge):
+        importer = SOURCES[name](**config.options.get(name, {}))
+        if name in FORGES:
             importer.use_tokens(tokens_for(name))
         revision = getattr(importer, 'revision', 1)
         # Replay everything once to add what an older version did not record.

@@ -6,8 +6,8 @@ from contextlib import nullcontext
 from datetime import UTC, date, datetime
 from fnmatch import fnmatchcase
 
-from .config import SOURCES, Config, configure, load_profiles, set_enabled
-from .credentials import AUTH_SOURCES, configure_token
+from .config import FORGES, SOURCES, Config, configure, load_profiles, set_enabled
+from .credentials import configure_token
 from .journal import Journal, events
 from .runner import locked, read_state, run
 
@@ -85,7 +85,7 @@ def parse_args(argv):
     disable = commands.add_parser('disable', help='only import this profile when named explicitly')
     disable.add_argument('source', choices=sorted(SOURCES))
     auth = commands.add_parser('auth', help='save an existing API token for a configured source')
-    auth.add_argument('source', choices=sorted(AUTH_SOURCES))
+    auth.add_argument('source', choices=sorted(FORGES))
     auth.add_argument('--token-file', metavar='PATH', help='read the token from an existing private file instead of prompting')
     report = commands.add_parser('report', help='summarize accounted journal activity')
     report.add_argument('--date', metavar='PERIOD', help='local YYYY, YYYY-MM, YYYY-MM-DD or all (default: current month)')

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import NamedTuple
 
+from ..config import FORGES
 from .matching import SECOND, Entry, Owners, microseconds
 from .patterns import EXCLUDED
 
@@ -14,7 +15,6 @@ from .patterns import EXCLUDED
 MIN_SWITCH = 15 * 60 * SECOND
 # Unmatched time below this belongs to the work both before and after it.
 MAX_GAP = 30 * 60 * SECOND
-_FORGES = {'github', 'gitlab', 'forgejo'}
 _PRESENCE = {'desktop.idle', 'desktop.active'}
 # Focus can be accidental, so it only extends work which something else proves.
 _SOFT = {'window.focus'}
@@ -125,7 +125,7 @@ def _activity(entries: list[Entry], owners: list[Owners]) -> list[Item]:
         machine = entry.event['machine']
         # A point is a deliberate action, even if the desktop seemed idle. The
         # poller's machine says nothing about where a forge action happened.
-        if entry.start == entry.end or machine not in idle or entry.event['source'] in _FORGES:
+        if entry.start == entry.end or machine not in idle or entry.event['source'] in FORGES:
             result.append(Item(entry.start, entry.end, index, owner))
         else:
             result.extend(Item(*window, index, owner)

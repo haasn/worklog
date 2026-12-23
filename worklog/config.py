@@ -31,6 +31,7 @@ SOURCES = {
     'pi': Pi,
     'zed': Zed,
 }
+FORGES = {name: source for name, source in SOURCES.items() if issubclass(source, Forge)}
 # Options which affect what reports show, not what is imported.
 SHOWN_TITLES = ('window_title', 'window_id')
 
@@ -98,12 +99,7 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
         options = {}
         changes = {'enabled': False, **changes}
     if create:
-        settings = options | changes
-        if issubclass(SOURCES[name], Forge):
-            if 'username' not in settings:
-                raise ValueError(f'{name} requires username=NAME')
-        check_source(name, settings)
-
+        check_source(name, options | changes)
     return _update_table(text, table, changes)
 
 

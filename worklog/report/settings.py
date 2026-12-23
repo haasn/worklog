@@ -6,8 +6,8 @@ from datetime import timedelta
 from pathlib import Path
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
-from ..config import SOURCES, Table, _read_config, check_source, config_path, edit_tables, sources
-from ..credentials import AUTH_SOURCES, tokens_for
+from ..config import FORGES, SOURCES, Table, _read_config, check_source, config_path, edit_tables, sources
+from ..credentials import tokens_for
 from .patterns import parse_exclude, parse_projects
 
 
@@ -78,7 +78,7 @@ def describe(config: dict) -> dict:
     rows = []
     for name in sorted(SOURCES):
         row = {'name': name, 'value': profiles.get(name)}
-        if name in AUTH_SOURCES:
+        if name in FORGES:
             try:
                 row['token'] = bool(tokens_for(name))
             except ValueError:
