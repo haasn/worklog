@@ -43,9 +43,9 @@ export function pickRule(anchor, {key, regex = '', field, projects = '', suggest
   const bar = heading('', null, el('button', {type: 'button', class: 'quiet', 'aria-label': 'Close', onclick: () => dialog.close()}, '×'));
   const title = bar.querySelector('h2');
   const back = el('button', {type: 'button', class: 'accent', onclick: () => { draft = search.value; show(null); }}, '← Attributes');
-  const list = el('div', {class: 'rule-options'});
-  const search = el('input', {type: 'search', autocomplete: 'off', spellcheck: 'false', oninput: () => render(true), onkeydown: event => {
-    if (event.key !== 'Enter' || event.isComposing || !attribute || !search.value.trim()) return;
+  const list = el('div', {class: 'rule-options', onkeydown: move});
+  const search = el('input', {type: 'text', inputmode: 'search', autocomplete: 'off', spellcheck: 'false', oninput: () => render(true), onkeydown: event => {
+    if (event.isComposing || move(event) || event.key !== 'Enter' || !attribute || !search.value.trim()) return;
     event.preventDefault();
     choose(attribute.key, search.value);
   }});
@@ -63,6 +63,23 @@ export function pickRule(anchor, {key, regex = '', field, projects = '', suggest
 
   function button(className, pick, ...children) {
     return el('button', {type: 'button', class: className, onclick: pick}, children);
+  }
+
+  function move(event) {
+    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (!step || event.isComposing) return false;
+    const buttons = [...list.querySelectorAll('button')];
+    if (!buttons.length) return false;
+    const index = event.target === search ? (step > 0 ? 0 : buttons.length - 1) : buttons.indexOf(event.target) + step;
+    (buttons[index] ?? search).focus();
+    event.preventDefault();
+    return true;
+  }
+
+  function replaceOptions(...options) {
+    const focused = list.contains(document.activeElement) && document.activeElement.textContent;
+    list.replaceChildren(...options.filter(Boolean));
+    if (focused) ([...list.querySelectorAll('button')].find(row => row.textContent === focused) ?? search).focus();
   }
 
   function show(next) {
@@ -88,13 +105,14 @@ export function pickRule(anchor, {key, regex = '', field, projects = '', suggest
     if (original && !attributes.some(item => item.key === original.key)) attributes.unshift(original);
     if (initial && !attributes.some(item => item.key === initial.key)) attributes.unshift(initial);
     const choices = attributes.filter(({label}) => matches(label));
-    list.replaceChildren(...[rows.length && group('Suggestions · Unassigned activity from the last 90 days'),
+    replaceOptions(rows.length && group('Suggestions · Unassigned activity from the last 90 days'),
       ...rows.slice(0, expanded ? rows.length : 3).map(({key, value, regex, count, label}) =>
         button('rule-suggestion', () => choose(key, regex, value), el('small', {class: 'muted'}, label), regexText(regex),
           el('small', {class: 'muted'}, plural(count, 'entry', 'entries')))),
-      !expanded && rows.length > 3 && button('accent', () => { expanded = true; browse(text); }, `Show ${rows.length - 3} more suggestions…`),
+      !expanded && rows.length > 3 && button('accent', () => { expanded = true; browse(text); list.querySelectorAll('.rule-suggestion')[3]?.focus(); },
+        `Show ${rows.length - 3} more suggestions…`),
       choices.length && group('Attributes'), ...choices.map(item => button('rule-attribute', () => show(item), item.label)),
-      !rows.length && !choices.length && hint('No matches')].filter(Boolean));
+      !rows.length && !choices.length && hint('No matches'));
   }
 
   function offer(typed, rows, message) {
@@ -102,8 +120,8 @@ export function pickRule(anchor, {key, regex = '', field, projects = '', suggest
     const items = rows.filter(({regex}) => !seen.has(regex) && seen.add(regex));
     const exact = items.findIndex(({regex}) => regex === typed);
     const needle = typed.trim().toLowerCase();
-    const shown = exact < 0 ? items.filter(({regex}) => regex.toLowerCase().includes(needle)).slice(0, 100) :
-      items.slice(Math.max(0, exact - 99), Math.max(100, exact + 1));
+    const matching = ({regex, value}) => regex.toLowerCase().includes(needle) || value.toLowerCase().includes(needle);
+    const shown = exact < 0 ? items.filter(matching).slice(0, 100) : items.slice(Math.max(0, exact - 99), Math.max(100, exact + 1));
     const enter = () => el('small', {class: 'muted'}, 'Enter ↵');
     const buttons = shown.map(({key, value, regex, count}) => {
       const current = typed === regex;
@@ -112,9 +130,8 @@ export function pickRule(anchor, {key, regex = '', field, projects = '', suggest
     });
     const custom = typed.trim() && exact < 0 && button('rule-offer add', () => choose(attribute.key, typed),
       el('span', null, 'Use ', regexText(typed)), enter());
-    list.replaceChildren(...[custom, ...buttons, message && hint(message),
-      !custom && !buttons.length && !message && hint('No matches')].filter(Boolean));
-    list.querySelector('.current-rule')?.scrollIntoView({block: 'nearest'});
+    replaceOptions(custom, ...buttons, message && hint(message), !custom && !buttons.length && !message && hint('No matches'));
+    if (document.activeElement === search) list.querySelector('.current-rule')?.scrollIntoView({block: 'nearest'});
   }
 
   function fetchValues(field, search = '') {
