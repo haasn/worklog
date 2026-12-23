@@ -10,6 +10,7 @@ from pathlib import Path
 from .files import replace_file, xdg
 from .importers.activitywatch import ActivityWatch
 from .importers.claude import Claude
+from .importers.firefox import Firefox
 from .importers.fish import Fish
 from .importers.forge import Forge
 from .importers.forgejo import Forgejo
@@ -23,6 +24,7 @@ from .tomledit import add_table, flatten, remove_table, update_table
 SOURCES = {
     'activitywatch': ActivityWatch,
     'claude': Claude,
+    'firefox': Firefox,
     'fish': Fish,
     'forgejo': Forgejo,
     'git': Git,
@@ -171,7 +173,7 @@ def configure(name: str, assignments: list[str]) -> None:
             value = [part.strip() for part in value.split(',')]
             if not all(value):
                 raise ValueError(f'expected {key}=VALUE[,VALUE...]')
-        elif key not in ('username', 'interval', *SHOWN_TITLES):
+        elif key not in ('username', 'interval', 'match', 'ignore', *SHOWN_TITLES):
             raise ValueError(f'unsupported setting for {name}; use worklog auth for API tokens')
         changes[key] = value
     _save(name, changes, create=True)
