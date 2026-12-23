@@ -14,6 +14,11 @@ const attributeText = ({field, value}) => [el('span', {class: 'muted'}, fieldNam
 const patternText = ({key, regex}) => [el('span', {class: 'muted'}, patternName(key)), ' ', el('code', null, regex)];
 // Most suggestions are detected projects, so only name other attributes.
 const suggestionText = item => item.field === 'project' ? item.value : attributeText(item);
+/** Show which patterns of both projects match the same entries, and what they found there. */
+const overlapReasons = (rules, own) => el('ul', {class: 'reasons'}, [...rules].sort((a, b) => !!a.project_id - !!b.project_id).map(rule =>
+  el('li', null, el('strong', null, rule.project_id ? project(rule.project_id)?.name : own), ' by ', patternText(rule),
+    el('ul', null, rule.values.map(item => el('li', null, item.value === null ? el('span', {class: 'muted'}, fieldName(item.field)) : attributeText(item), el('span', {class: 'muted'}, ` × ${item.count.toLocaleString()}`))),
+      rule.distinct > rule.values.length && el('li', {class: 'muted'}, `and ${rule.distinct - rule.values.length} more`)))));
 const chip = (content, label, remove) => el('span', {class: 'chip'}, content,
   el('button', {type: 'button', 'aria-label': `Remove ${label}`, onclick: remove}, '×'));
 
@@ -107,15 +112,16 @@ export function editLabel(kind, record = {}) {
       const result = await post('/api/match', {patterns: draft.patterns, ...(draft.id && {id: draft.id}), ...(kind === 'tasks' && {projects: draft.projects})});
       if (request !== generation) return;
       const latest = result.last && `, last on ${timeLabel(result.last, timezone(), true)}`;
-      const shared = kind === 'projects' ? result.shared : [];
+      const shared = kind === 'projects' ? result.shared.sort((a, b) => !!winner(a.project_id) - !!winner(b.project_id)) : [];
       matches.replaceChildren(el('p', null, describeMatches(result) + (latest ?? '')),
-        ...shared.map(({project_id: id, count: number}) => {
+        ...shared.map(({project_id: id, count: number, rules}) => {
           const other = project(id);
           const settled = winner(id);
           const option = (value, label) => el('label', null, el('input', {type: 'radio', name: `over-${id}`, checked: (winners.get(id) ?? settled) === value,
             onchange: () => { if (value === settled) winners.delete(id); else winners.set(id, value); }}), label);
           return el('fieldset', {class: `shared${settled ? '' : ' unsettled'}`}, el('legend', null, `${number.toLocaleString()} of them also match ${other.name}. Count them as:`),
-            option('this', name.value || 'This project'), option('other', other.name));
+            option('this', name.value || 'This project'), option('other', other.name),
+            el('details', {open: !settled}, el('summary', null, 'Why both match'), overlapReasons(rules, name.value || 'This project')));
         }));
     } catch (error) {
       if (request === generation) matches.replaceChildren(el('p', {class: 'problem'}, error.message));

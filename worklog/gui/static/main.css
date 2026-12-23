@@ -283,6 +283,11 @@ dialog::backdrop { background: rgb(15 21 42 / 35%); }
 .shared { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .5rem 0 0; padding: .4rem .75rem .6rem; border: 1px solid var(--border); border-radius: 8px; color: var(--text); }
 .shared.unsettled { border-color: color-mix(in srgb, var(--warn) 35%, transparent); background: var(--warn-bg); }
 .shared legend { float: left; width: 100%; }
+.shared details { width: 100%; }
+.shared summary { cursor: pointer; }
+.reasons { margin: .3rem 0 0; padding: 0; list-style: none; }
+.reasons li { overflow-wrap: anywhere; }
+.reasons ul { margin: 0 0 .3rem; padding-left: 1rem; list-style: none; }
 .shared label, .check { display: inline-flex; align-items: center; gap: .4rem; }
 
 .popover { position: fixed; inset: auto; margin: 0; padding: .6rem; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: inherit; box-shadow: var(--shadow); overflow: auto; max-width: calc(100vw - 16px); }
