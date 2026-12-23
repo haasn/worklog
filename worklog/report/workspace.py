@@ -522,10 +522,12 @@ def _make_room(ledger: Ledger, start: int, end: int, *keep: str) -> list[Change]
             continue
         if start <= session.start and session.end <= end:
             changes.append(_remove(record))
-        elif session.start < start:
+            continue
+        if session.start < start:
             changes.append(('sessions', _edit(session, end=stamp(start), cover_end=stamp(start))))
-        else:
-            changes.append(('sessions', _edit(session, start=stamp(end), cover_start=stamp(end))))
+        if session.end > end:
+            rest = _edit(session, start=stamp(end), cover_start=stamp(end))
+            changes.append(('sessions', _new(rest) if session.start < start else rest))
     return changes
 
 
