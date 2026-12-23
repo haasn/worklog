@@ -381,9 +381,9 @@ function sessionPanel(session, siblings, owner) {
     {op: 'move', id: session.id, start: read(start, session.start), end: read(end, session.end)}]),
   field('Start', start), field('End', end), save);
   times.addEventListener('input', () => { save.hidden = false; });
-  const merge = (other, label) => other && !(point && other.start === other.end) && el('button', {type: 'button', onclick: () =>
+  const merge = other => other && !(point && other.start === other.end) && el('button', {type: 'button', onclick: () =>
     change(ms(other.start) < ms(session.start) ? {...session, start: other.start} : session, 'Merged the sessions',
-      ['session', {op: 'merge', ids: [session.id, other.id]}])}, `${label} ${sessionTimes(other, timezone())}`);
+      ['session', {op: 'merge', ids: [session.id, other.id]}])}, `Merge with ${sessionTimes(other, timezone())}`);
   const excluded = session.status === 'excluded';
   const track = el('div');
   const scope = el('div', {hidden: true});
@@ -393,7 +393,7 @@ function sessionPanel(session, siblings, owner) {
   node.append(track, el('div', {class: 'session-tools'}, times,
     !point && el('button', {type: 'button', 'data-focus': 'split', onclick: event =>
       splitForm(event.currentTarget, session, Math.round((ms(session.start) + ms(session.end)) / 2 / SNAP) * SNAP)}, 'Split…'),
-    merge(siblings[index - 1], '↑ Merge with'), merge(siblings[index + 1], '↓ Merge with'),
+    merge(siblings[index - 1]), merge(siblings[index + 1]),
     isRuledOut(session) ? link({}, 'settings', 'Excluded by your rules') :
       !point && el('button', {type: 'button', 'data-focus': 'exclude', 'aria-haspopup': excluded ? null : 'dialog', onclick: event => excluded ?
         change(session, 'Included the session', ['session', {op: 'exclude', ids: [session.id], excluded: false}]) :
@@ -504,7 +504,8 @@ function pickEntryProject(anchor, session, entries) {
   });
 }
 
-export const sessionRows = (sessions, owner) => el('ul', {class: 'sessions'}, sessions.map(item => sessionRow(item, sessions, owner)));
+/** The sessions in the given order. The siblings are those they can be merged with, in order of time. */
+export const sessionRows = (sessions, siblings, owner) => el('ul', {class: 'sessions'}, sessions.map(item => sessionRow(item, siblings, owner)));
 
 /** All sessions of the report by day, the latest day first. */
 export function sessionDays() {
