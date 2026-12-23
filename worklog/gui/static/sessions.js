@@ -256,7 +256,7 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
         const shown = !scoped || showEverything ? entries : own;
         if (scope) [...scope.children].forEach((button, index) => button.setAttribute('aria-pressed', String(showEverything === !!index)));
         const groups = groupEntries(shown);
-        view.replaceChildren(...(inProject ? transcripts(shown) : []),
+        view.replaceChildren(...[inProject && transcript(shown)].filter(Boolean),
           el('div', {class: 'row session-activity-heading'}, el('h3', null, 'Activity'), scope),
           activityList(groups), recordedDetails(session, shown, groups, inProject));
       }
@@ -271,7 +271,7 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
 const get = (entry, field) => entry.attributes.find(([name]) => name === field)?.[1];
 const entrySource = entry => get(entry, 'source') ?? entry.type;
 
-function readPrompt(entry, text) {
+function readMessage(entry, text) {
   const title = `${entrySource(entry)} · ${timeLabel(entry.start, timezone(), true)}`;
   const url = get(entry, 'data.url');
   const number = get(entry, 'data.item_number');
@@ -303,30 +303,23 @@ function appendPages(container, items, render, first, batch = first) {
   return more;
 }
 
-function transcripts(entries) {
-  const prompts = [], messages = [];
-  for (const entry of entries) {
-    const text = get(entry, 'data.text')?.trim();
-    if (!text || (entry.type === 'agent.command' && !/\s/.test(text))) continue;
-    (entry.type === 'agent.prompt' ? prompts : messages).push({entry, text});
-  }
-  const transcript = (title, items) => {
-    if (!items.length) return null;
-    const row = ({entry, text}) => action([time(entry.start), el('span', null, text)], () => readPrompt(entry, text),
-      {class: 'session-preview', 'aria-haspopup': 'dialog', title: `Read ${entrySource(entry)} · ${timeLabel(entry.start, timezone(), true)}`});
-    const limit = 5;
-    const rest = el('div');
-    const more = items.length > limit && el('details', {class: 'session-transcript-more', ontoggle: event => {
-      if (!event.currentTarget.open || rest.hasChildNodes()) return;
-      const next = appendPages(rest, items.slice(limit), row, 50);
-      if (next) event.currentTarget.append(next);
-    }}, el('summary', {class: 'accent'}, el('span', {class: 'session-show-more'}, `Show ${items.length - limit} more…`),
-      el('span', {class: 'session-show-fewer'}, 'Show fewer')), rest);
-    const sources = [...new Set(items.map(({entry}) => entrySource(entry)))].join(', ');
-    return el('section', {class: 'session-transcript'}, el('h3', null, title, el('small', {class: 'count'}, `${sources} · ${items.length.toLocaleString()}`)),
-      items.slice(0, limit).map(row), more);
-  };
-  return [transcript('Your prompts', prompts), transcript('Recorded messages', messages)].filter(Boolean);
+function transcript(entries) {
+  const items = entries.map(entry => ({entry, text: get(entry, 'data.text')?.trim()}))
+    .filter(({entry, text}) => text && (entry.type !== 'agent.command' || /\s/.test(text)));
+  if (!items.length) return null;
+  const row = ({entry, text}) => action([time(entry.start), el('span', null, text)], () => readMessage(entry, text),
+    {class: 'session-preview', 'aria-haspopup': 'dialog', title: `Read ${entrySource(entry)} · ${timeLabel(entry.start, timezone(), true)}`});
+  const limit = 5;
+  const rest = el('div');
+  const more = items.length > limit && el('details', {class: 'session-transcript-more', ontoggle: event => {
+    if (!event.currentTarget.open || rest.hasChildNodes()) return;
+    const next = appendPages(rest, items.slice(limit), row, 50);
+    if (next) event.currentTarget.append(next);
+  }}, el('summary', {class: 'accent'}, el('span', {class: 'session-show-more'}, `Show ${items.length - limit} more…`),
+    el('span', {class: 'session-show-fewer'}, 'Show fewer')), rest);
+  const sources = [...new Set(items.map(({entry}) => entrySource(entry)))].join(', ');
+  return el('section', {class: 'session-transcript'}, el('h3', null, 'Messages', el('small', {class: 'count'}, `${sources} · ${items.length.toLocaleString()}`)),
+    items.slice(0, limit).map(row), more);
 }
 
 function groupEntries(entries) {
