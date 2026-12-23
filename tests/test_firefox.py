@@ -1,3 +1,4 @@
+import re
 import sqlite3
 import tempfile
 import unittest
@@ -35,10 +36,23 @@ class FirefoxTest(unittest.TestCase):
         self.visit('https://example.org/', 'About demo')
         self.visit('https://example.org/demo/frame', kind=8)
         self.visit('file:///home/me/demo')
+        self.visit('javascript://[demo')
         events, cursor = self.poll()
         self.assertEqual([event['data'] for event in events], [
             {'page': 'example.org/demo', 'page_title': 'Page'}, {'page': 'example.org', 'page_title': 'About demo'}])
         self.assertEqual(self.poll(cursor), ([], cursor))
+
+    def test_projects_select_pages_by_what_is_recorded(self):
+        for url, title in (('https://a.org/x', 'Other'), ('https://b.org/', 'About a.org'), ('https://b.org/x', 'Topic'),
+                           ('https://b.org/?q=topic', None), ('https://a.org/login', 'Topic')):
+            self.visit(url, title)
+        firefox = Firefox(str(self.path), ignore='login')
+        with self.assertRaisesRegex(ValueError, 'in a project'):
+            list(firefox.poll('desktop', None))
+        firefox.use_patterns([('data.page', re.compile(r'^a\.org')), (None, re.compile('^topic', re.IGNORECASE)),
+                              ('project', re.compile('b'))])
+        batch, = firefox.poll('desktop', None)
+        self.assertEqual([event['data']['page'] for event in batch.events], ['a.org/x', 'b.org/x'])
 
     def test_a_synced_copy_is_the_same_visit(self):
         self.visit('https://demo.org/')

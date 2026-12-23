@@ -1,10 +1,10 @@
-"""Import visits to web pages from the Firefox history, but only those matching a pattern."""
+"""Import visits to web pages from the Firefox history, but only those matching a pattern of a project or the source."""
 
 import os
 import re
 import shutil
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -72,20 +72,32 @@ class Firefox(FileSource):
 
     def __post_init__(self):
         super().__post_init__()
-        if self.match is None:
-            raise ValueError('choose which pages to record with worklog config firefox match=REGEX')
-        self._match = _pattern('match', self.match)
+        self._match = None if self.match is None else _pattern('match', self.match)
         self._ignore = None if self.ignore is None else _pattern('ignore', self.ignore)
+        self._projects: list[tuple[str | None, re.Pattern[str]]] = []
+
+    def use_patterns(self, patterns: Iterable[tuple[str | None, re.Pattern[str]]]) -> None:
+        self._projects = [(field, regex) for field, regex in patterns if field in (None, 'data.page', 'data.page_title')]
 
     @property
     def selection(self) -> object:
-        return {'match': self.match, 'ignore': self.ignore}
+        # Renaming or reordering projects selects the same pages.
+        return {'match': self.match, 'ignore': self.ignore,
+                'projects': sorted({(field or '', regex.pattern) for field, regex in self._projects})}
 
-    def _wanted(self, url: str, title: str) -> bool:
-        return (url.startswith(('https://', 'http://')) and any(map(self._match.search, (url, title)))
-                and not (self._ignore and any(map(self._ignore.search, (url, title)))))
+    def _ignored(self, url: str, title: str) -> bool:
+        return (not url.startswith(('https://', 'http://'))
+                or self._ignore is not None and any(map(self._ignore.search, (url, title))))
+
+    def _wanted(self, url: str, title: str, data: dict[str, str]) -> bool:
+        # Projects only see what is recorded, and so match the same visits in reports.
+        return (self._match is not None and any(map(self._match.search, (url, title)))
+                or any(regex.search(value) for field, regex in self._projects
+                       for key, value in data.items() if field in (None, f'data.{key}')))
 
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
+        if self._match is None and not self._projects:
+            raise ValueError('choose which pages to record with match, page or page_title in a project')
         positions = dict(cursor or {})
         for database in _databases(self.path):
             key = sha256(os.fsencode(database.resolve())).hexdigest()
@@ -96,14 +108,16 @@ class Firefox(FileSource):
                 continue
             events = []
             for _, microseconds, url, title in visits:
-                if not self._wanted(url, title):
+                if self._ignored(url, title):
                     continue
-                # Visits lose their microseconds when synced to another machine.
-                stamp = microseconds // 1000
                 parts = urlsplit(url)
                 data = {'page': redact(f'{parts.hostname}{parts.path}'.rstrip('/'))}
                 if title.strip():
                     data['page_title'] = redact(title.strip())
+                if not self._wanted(url, title, data):
+                    continue
+                # Visits lose their microseconds when synced to another machine.
+                stamp = microseconds // 1000
                 events.append(Event(v=1, machine=machine, source='firefox', type='web.visit',
                                     id=f'{sha256(url.encode()).hexdigest()[:32]}:{stamp}',
                                     ts=(EPOCH + timedelta(milliseconds=stamp)).isoformat(), data=data))
