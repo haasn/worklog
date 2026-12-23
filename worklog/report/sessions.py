@@ -324,17 +324,21 @@ def _extend(edited: Session, detected: Session) -> None:
 
 
 def _covers(records: Iterable[dict]) -> list[tuple[Window, dict]]:
+    """Divide the time between edits. The time of a session wins over what another only covers."""
     result: list[tuple[Window, dict]] = []
-    def bounds(record: dict) -> tuple[str, str]:
-        return (min(record.get('cover_start', record['start']), record['start']),
-                max(record.get('cover_end', record['end']), record['end']))
-
-    for record in sorted(records, key=lambda record: (bounds(record)[0], record['id'])):
-        start, end = map(microseconds, bounds(record))
+    for record in sorted(records, key=lambda record: (record['start'], record['id'])):
+        own_start, own_end = microseconds(record['start']), microseconds(record['end'])
+        start = min(microseconds(record.get('cover_start', record['start'])), own_start)
+        end = max(microseconds(record.get('cover_end', record['end'])), own_end)
         if result:
-            start = max(start, result[-1][0][1])  # Concurrent edits can overlap.
-        if start < min(end, microseconds(record['end'])):
-            result.append(((start, end), record))
+            (left, right), previous = result[-1]
+            # Concurrent edits can overlap.
+            right = min(right, max(microseconds(previous['end']), own_start))
+            if right >= own_end:
+                continue
+            result[-1] = (left, right), previous
+            start = max(start, right)
+        result.append(((start, end), record))
     return result
 
 
