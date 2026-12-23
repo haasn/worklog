@@ -109,7 +109,7 @@ function calendar() {
     if (focus) body.querySelector(`[data-date="${focus}"]`).focus();
   }
 
-  const dateAt = event => document.elementFromPoint(event.clientX, event.clientY)?.closest?.('[data-date]')?.dataset.date;
+  const dateAt = event => document.elementFromPoint(event.clientX, event.clientY)?.closest('.calendar-grid button[data-date]')?.dataset.date;
   body.addEventListener('pointerdown', event => {
     const date = event.target.closest('[data-date]')?.dataset.date;
     if (!date || event.button) return;
@@ -148,17 +148,18 @@ function calendar() {
   });
   show(month);
   return el('div', {class: 'calendar'},
-    el('div', {class: 'calendar-shortcuts'}, shortcuts.map(([label, changes]) => el('button', {type: 'button', class: 'quiet', onclick: () => go(changes())}, label))),
-    el('div', null, body, el('p', {class: 'hint'}, 'Drag over days to select a range.')));
+    el('div', {class: 'calendar-shortcuts', role: 'group', 'aria-label': 'Quick ranges'},
+      el('span', {class: 'calendar-caption'}, 'Quick ranges'), shortcuts.map(([label, changes]) => el('button', {type: 'button', class: 'quiet', onclick: () => go(changes())}, label))),
+    el('div', {class: 'calendar-body'}, body, el('p', {class: 'hint'}, 'Drag over days to select a range.')));
 }
 
 export function periodBar() {
   const period = selected();
   const fixed = period.kind === 'all' || !period.start || !period.end;
   return el('div', {class: 'period', role: 'group', 'aria-label': 'Period'},
-    el('button', {type: 'button', 'data-focus': 'previous', 'aria-label': 'Previous', disabled: fixed, onclick: () => navigate(shifted(-1))}, '‹'),
-    el('button', {type: 'button', class: 'period-title', 'data-focus': 'period', 'aria-haspopup': 'dialog', onclick: event => {
+    el('button', {type: 'button', class: 'period-step', 'data-focus': 'previous', 'aria-label': 'Previous period', disabled: fixed, onclick: () => navigate(shifted(-1))}, '‹'),
+    el('button', {type: 'button', class: 'period-title report-select', 'data-focus': 'period', 'aria-haspopup': 'dialog', onclick: event => {
       openPopover(event.currentTarget, calendar(), {label: 'Choose a period'}).querySelector('[data-date][tabindex="0"]').focus();
     }}, title(period)),
-    el('button', {type: 'button', 'data-focus': 'next', 'aria-label': 'Next', disabled: fixed, onclick: () => navigate(shifted(1))}, '›'));
+    el('button', {type: 'button', class: 'period-step', 'data-focus': 'next', 'aria-label': 'Next period', disabled: fixed, onclick: () => navigate(shifted(1))}, '›'));
 }

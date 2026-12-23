@@ -56,7 +56,7 @@ function filterBar() {
     owner && (owner === 'excluded' ? chip('project', 'Excluded', 'Excluded') : named('project', owner, 'Outside your projects')), label && named('task', label, 'No task'),
     [...params].filter(([key]) => !reserved.includes(key)).map(([key, value]) =>
       chip(key, [el('span', {class: 'muted'}, fieldName(key)), ` ${value}`], `${fieldName(key)} ${value}`)),
-    el('button', {type: 'button', class: 'label empty-label', 'data-focus': 'filter', 'aria-haspopup': 'listbox', onclick: event => {
+    el('button', {type: 'button', class: 'add', 'data-focus': 'filter', 'aria-haspopup': 'listbox', onclick: event => {
       const anchor = event.currentTarget;
       const projects = project(owner)?.id ?? '';
       const onpick = (field, value) => navigate({[field]: value});
@@ -82,8 +82,8 @@ function totals() {
     node.className = 'stat';
     return node;
   };
-  return el('div', {class: 'stats'},
-    el('div', {class: 'stat', title: 'Work on several projects or tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
+  return el('section', {class: 'stats', 'aria-label': 'Work totals'},
+    el('div', {class: 'stat stat-total', title: 'Work on several projects or tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total time', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
     !outside && sums.unclaimed_seconds > 0 && tileLink({project: 'none', task: null}, 'report', tile('Outside your projects', hours(sums.unclaimed_seconds), 'Not in the total')),
     count > 0 && tileLink({}, 'review', tile('To review', count, count === 1 ? 'session' : 'sessions')),
     sums.excluded_seconds > 0 && tileLink({project: 'excluded', task: null}, 'report', tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
@@ -92,7 +92,8 @@ function totals() {
 function breakdown() {
   const {summary} = state.report;
   const groups = summary.group_by;
-  const choose = (position, optional) => el('button', {type: 'button', 'data-focus': `group-${position}`, 'aria-haspopup': 'listbox', class: 'quiet group', onclick: event => {
+  const choose = position => el('button', {type: 'button', 'data-focus': `group-${position}`, 'aria-haspopup': 'listbox', class: 'report-select',
+    'aria-label': `${position ? 'Then by' : 'Group by'}${groups[position] ? `: ${groupings[groups[position]]}` : '…'}`, onclick: event => {
     const set = name => {
       const next = [...groups];
       if (name) next[position] = name;
@@ -102,8 +103,8 @@ function breakdown() {
     openPicker(event.currentTarget, {label: 'Group by', placeholder: 'Group by…', items: [
       ...Object.entries(groupings).filter(([key]) => key === groups[position] || !groups.includes(key))
         .map(([key, label]) => ({label, checked: key === groups[position], pick: () => set(key)})),
-      ...(optional && groups[position] ? [{label: 'Nothing else', heading: ' ', pick: () => set(null)}] : [])]});
-  }}, groupings[groups[position]] ?? 'then by…', ' ▾');
+      ...(position > 0 && groups[position] ? [{label: 'Nothing else', pick: () => set(null)}] : [])]});
+  }}, groupings[groups[position]] ?? 'Then by…');
   const cell = (row, key) => {
     const value = row.group[key];
     const record = {project, task}[key]?.(row[`${key}_id`]);
@@ -116,21 +117,27 @@ function breakdown() {
   };
   const calendar = groups.some(key => ['day', 'month', 'year'].includes(key));
   const rows = calendar ? summary.rows : [...summary.rows].sort((a, b) => b.rounded_seconds - a.rounded_seconds);
-  const longest = Math.max(...rows.map(row => row.rounded_seconds), 1);
+  const longest = rows.reduce((max, row) => Math.max(max, row.rounded_seconds), 1);
+  const colorBy = groups.findLast(key => key === 'project' || key === 'task');
   const bar = row => {
-    const node = el('span', {class: 'bar', 'aria-hidden': 'true'});
+    if (!row.rounded_seconds) return null;
+    const node = el('span', {class: 'bar'});
     node.style.width = `${100 * row.rounded_seconds / longest}%`;
-    const color = {project, task}[groups.findLast(key => key === 'project' || key === 'task')]?.(row[`${groups.findLast(key => key === 'project' || key === 'task')}_id`])?.color;
-    node.style.background = color ? shade(color) : 'var(--primary)';
+    const color = {project, task}[colorBy]?.(row[`${colorBy}_id`])?.color;
+    node.style.background = color ? shade(color) : 'var(--mint)';
     return node;
   };
-  return el('section', {class: 'card breakdown'}, el('table', null,
-    el('thead', null, el('tr', null, groups.map((_, position) => el('th', {scope: 'col'}, choose(position, position > 0), position === groups.length - 1 && groups.length < 2 && choose(1, true))),
-      el('th', {class: 'bar-cell'}, el('span', {class: 'visually-hidden'}, 'Share')), el('th', {scope: 'col', class: 'number'}, 'Rounded'), el('th', {scope: 'col', class: 'number'}, 'Actual'),
-      el('th', {scope: 'col', class: 'number'}, 'Sessions'))),
-    el('tbody', null, rows.map(row => el('tr', null, groups.map(key => el('td', null, cell(row, key))),
-      el('td', {class: 'bar-cell'}, bar(row)), el('td', {class: 'number'}, el('strong', null, hours(row.rounded_seconds))),
-      el('td', {class: 'number muted'}, hours(row.actual_seconds)), el('td', {class: 'number muted'}, row.session_count))))));
+  return el('section', {class: 'card breakdown', 'aria-labelledby': 'breakdown-title'},
+    el('header', {class: 'breakdown-header'}, el('h2', {id: 'breakdown-title'}, 'Time breakdown'),
+      el('div', {class: 'actions', role: 'group', 'aria-label': 'Group by'}, el('span', {class: 'muted'}, 'Group by'),
+        Array.from({length: Math.max(groups.length, 2)}, (_, position) => choose(position)))),
+    el('div', {class: 'breakdown-scroll'}, el('table', null,
+      el('thead', null, el('tr', null, groups.map(key => el('th', {scope: 'col'}, groupings[key])),
+        el('th', {class: 'bar-cell', 'aria-hidden': 'true'}), el('th', {scope: 'col', class: 'number'}, 'Rounded'), el('th', {scope: 'col', class: 'number'}, 'Actual'),
+        el('th', {scope: 'col', class: 'number'}, 'Sessions'))),
+      el('tbody', null, rows.map(row => el('tr', null, groups.map(key => el('td', null, cell(row, key))),
+        el('td', {class: 'bar-cell', 'aria-hidden': 'true'}, bar(row)), el('td', {class: 'number'}, el('strong', null, hours(row.rounded_seconds))),
+        el('td', {class: 'number muted'}, hours(row.actual_seconds)), el('td', {class: 'number muted'}, row.session_count)))))));
 }
 
 /** Edit the project and task on screen. */
@@ -143,15 +150,17 @@ function editButtons() {
 
 function reportPage() {
   const {projects, summary, sessions} = state.report;
-  if (!projects.length) return [toolbar(), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
+  if (!projects.length) return [toolbar('Report'), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
   const outside = query().get('project') === 'none';
   const visible = outside || sessions.some(item => item.status !== 'unclaimed');
-  return [toolbar(el('button', {type: 'button', class: 'quiet', onclick: () => downloadSummary(summary)}, 'Download JSON'), editButtons()), totals(),
+  return [toolbar('Report', el('button', {type: 'button', class: 'quiet', onclick: () => downloadSummary(summary)}, 'Download JSON'), editButtons()), totals(),
     outside && suggestionPanel(), visible && chart(), visible && summary.rows.length > 0 && breakdown(),
     visible ? sessionDays() : el('p', {class: 'card empty'}, 'Nothing here. Try another period or remove a filter.')];
 }
 
-const toolbar = (...extra) => el('div', {class: 'toolbar'}, periodBar(), filterBar(), extra.length > 0 && el('div', {class: 'actions'}, extra));
+const toolbar = (title, ...actions) => el('header', {class: 'report-toolbar'},
+  el('div', {class: 'report-toolbar-heading'}, el('h1', null, title), periodBar()),
+  el('div', {class: 'report-toolbar-filters'}, filterBar(), actions.length > 0 && el('div', {class: 'actions'}, actions)));
 
 function reviewPage() {
   const {sessions: siblings, conflicts, ambiguous, unassigned, count} = pending();
@@ -161,7 +170,7 @@ function reviewPage() {
     ontoggle: event => { if (event.target.open) openGroups.add(key); else openGroups.delete(key); }},
   el('summary', null, title, el('span', {class: 'muted'}, `${countSessions(sessions.length)}, ${hours(seconds)}`),
     el('span', {class: 'spacer'}), action), sessionRows(sessions, siblings, owner));
-  return [toolbar(),
+  return [toolbar('Review'),
     !count && !unassigned.length && el('p', {class: 'card empty'}, 'Nothing to review in this period.'),
     branchReview(unassigned),
     conflicts.length > 0 && el('section', null, el('h2', null, 'Which task?'), el('div', {class: 'card'}, sessionRows(conflicts, siblings))),

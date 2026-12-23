@@ -4,7 +4,7 @@ import {navigate, project, state} from './state.js';
 import {formatDate, hours} from './time.js';
 
 const HEIGHT = 240;
-const MARGIN = {top: 18, right: 8, bottom: 26, left: 40};
+const MARGIN = {top: 16, right: 16, bottom: 28, left: 42};
 const SERIES = 8;
 // Reused so that a new chart can be drawn, and focused, before it is measured.
 let width = 0;
@@ -77,15 +77,16 @@ function draw({unit, columns}, series, tip) {
       unit === 'day' && index && !date.endsWith('-01') && band * every < 60 ? Number(date.slice(8)) : formatDate(date, formats[unit].short)));
     const title = formatDate(date, formats[unit].long);
     const show = () => {
-      tip.replaceChildren(el('div', {class: 'muted'}, title),
+      tip.replaceChildren(el('div', {class: 'tip-date'}, title),
         ...parts.toReversed().map(part => {
           const key = el('span', {class: 'swatch'});
           key.style.background = part.color;
-          return el('div', null, key, el('strong', null, hours(part.seconds)), ` ${part.label}`);
-        }), parts.length === 1 ? '' : el('div', {class: 'tip-total'}, el('strong', null, hours(total)), ' Total'));
+          return el('div', {class: 'tip-row'}, key, el('span', null, part.label), el('strong', null, hours(part.seconds)));
+        }), parts.length !== 1 && el('div', {class: 'tip-total'}, 'Total', el('strong', null, hours(total))));
       tip.hidden = false;
-      const left = center + size / 2 + 8;
-      tip.style.left = `${left + tip.offsetWidth > width ? center - size / 2 - 8 - tip.offsetWidth : left}px`;
+      const right = center + size / 2 + 8;
+      const left = right + tip.offsetWidth <= width ? right : center - size / 2 - 8 - tip.offsetWidth;
+      tip.style.left = `${Math.max(0, left)}px`;
     };
     const open = () => navigate({date, after: null, before: null}, 'report');
     return svg('rect', {x: MARGIN.left + band * index, y: MARGIN.top, width: band, height: inner.height, class: 'hit', role: 'link', tabindex: index ? -1 : 0,
@@ -122,8 +123,8 @@ export function chart() {
   });
   observer.observe(plot);
   return el('figure', {class: 'card chart', onpointerleave: () => { tip.hidden = true; }},
-    el('figcaption', null, el('h2', null, `Hours per ${data.unit}`),
-      series.length > 1 && el('div', {class: 'legend'}, series.map(({label, color}) => {
+    el('figcaption', null, el('div', null, el('h2', null, `Hours per ${data.unit}`), el('p', {class: 'muted'}, 'Rounded time by project')),
+      el('div', {class: 'legend'}, series.map(({label, color}) => {
         const key = el('span', {class: 'swatch'});
         key.style.background = color;
         return el('span', null, key, label);
