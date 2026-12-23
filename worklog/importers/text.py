@@ -23,3 +23,13 @@ def redact(text: str) -> str:
     for pattern in _SECRETS:
         text = pattern.sub(r'\1***', text)
     return text[:_LIMIT]
+
+
+def pattern(name: str, value: object) -> re.Pattern[str]:
+    values = value if isinstance(value, list) else [value]
+    if not values or not all(isinstance(item, str) and item for item in values):
+        raise ValueError(f'{name} must be a regular expression, or a list of them')
+    try:
+        return re.compile('|'.join(f'(?:{item})' for item in values), re.IGNORECASE)
+    except (re.error, OverflowError) as exc:
+        raise ValueError(f'{name}: {exc}') from None

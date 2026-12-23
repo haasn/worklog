@@ -17,7 +17,11 @@ window_title = 'GitHub|GitLab|Forgejo'  # these parts of any title
 window_id = 'zed'                       # full titles of these apps
 ```
 
-The **entire match** is shown, so a broad pattern like `.*` shows the whole title. Changes also apply to titles already recorded. Focus changes and `desktop.active` / `desktop.idle` intervals reveal usage patterns, but do not establish working time.
+The **entire match** is shown, so a broad pattern like `.*` shows the whole title. Changes also apply to titles already recorded.
+
+The journal still has the full titles. To never record some windows, such as private ones, use `worklog config activitywatch ignore='Private Browsing'`, for any part of the title. Changing it replays the available history, but windows already recorded stay.
+
+Focus changes and `desktop.active` / `desktop.idle` intervals reveal usage patterns, but do not establish working time.
 
 ## Git reflogs
 

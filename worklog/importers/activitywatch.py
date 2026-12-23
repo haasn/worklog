@@ -11,6 +11,7 @@ from urllib.parse import quote, urlencode
 
 from ..model import Event
 from . import Batch, Cursor
+from .text import pattern
 
 PAGE_SIZE = 512
 
@@ -63,10 +64,19 @@ class ActivityWatch:
     revision = 2
 
     port: int = 5600
+    ignore: str | list[str] | None = None
 
     def __post_init__(self):
         if type(self.port) is not int or not 1 <= self.port <= 65535:
             raise ValueError('port must be between 1 and 65535')
+        self._ignore = None if self.ignore is None else pattern('activitywatch ignore', self.ignore)
+
+    @property
+    def selection(self) -> object:
+        return None if self.ignore is None else {'ignore': self.ignore}
+
+    def _ignored(self, event: Event) -> bool:
+        return self._ignore is not None and self._ignore.search(event.get('data', {}).get('title', '')) is not None
 
     def _get(self, path: str, **params):
         # Connect directly: no environment proxies, redirects or response logging.
@@ -134,7 +144,7 @@ class ActivityWatch:
                         latest = page[0]['ts']
                     # Pages arrive newest first. Only advance once the entire gap
                     # is durable. Revisit the latest timestamp on the next poll.
-                    yield Batch(page, positions.copy())
+                    yield Batch([event for event in page if not self._ignored(event)], positions.copy())
                 if latest is not None and latest != positions.get(key):
                     positions[key] = latest
                     yield Batch([], positions.copy())

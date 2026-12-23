@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from ..journal import signature
 from ..model import Event
 from . import Batch, Cursor, FileSource
-from .text import redact
+from .text import pattern, redact
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 QUERY = """
@@ -25,16 +25,6 @@ QUERY = """
     WHERE visit.id > ? AND visit.visit_type NOT IN (4, 8)  -- Embedded or in a frame.
     ORDER BY visit.id
 """
-
-
-def _pattern(name: str, value: object) -> re.Pattern[str]:
-    values = value if isinstance(value, list) else [value]
-    if not values or not all(isinstance(item, str) and item for item in values):
-        raise ValueError(f'firefox {name} must be a regular expression, or a list of them')
-    try:
-        return re.compile('|'.join(f'(?:{item})' for item in values), re.IGNORECASE)
-    except (re.error, OverflowError) as exc:
-        raise ValueError(f'firefox {name}: {exc}') from None
 
 
 def _databases(path: str | None) -> list[Path]:
@@ -72,8 +62,8 @@ class Firefox(FileSource):
 
     def __post_init__(self):
         super().__post_init__()
-        self._match = None if self.match is None else _pattern('match', self.match)
-        self._ignore = None if self.ignore is None else _pattern('ignore', self.ignore)
+        self._match = None if self.match is None else pattern('firefox match', self.match)
+        self._ignore = None if self.ignore is None else pattern('firefox ignore', self.ignore)
         self._projects: list[tuple[str | None, re.Pattern[str]]] = []
 
     def use_patterns(self, patterns: Iterable[tuple[str | None, re.Pattern[str]]]) -> None:
