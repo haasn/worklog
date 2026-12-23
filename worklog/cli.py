@@ -144,102 +144,116 @@ def _report(args):
     return 0
 
 
-def execute(args):
-    if args.command == 'report':
-        return _report(args)
-    if args.command == 'mcp':
-        try:
-            from .mcp import serve
-        except ModuleNotFoundError as exc:
-            if exc.name != 'mcp':
-                raise
-            raise ValueError('this needs the MCP Python SDK; see docs/mcp.md') from None
-        serve(read_only=args.read_only)
-        return 0
-    if args.command == 'gui':
-        from .gui.server import launch
+def _output(args, record, text):
+    print(json.dumps(record, default=str) if args.json else text)
 
-        launch(args.port, open_browser=not args.no_browser)
-        return 0
 
-    def output(record, text):
-        print(json.dumps(record, default=str) if args.json else text)
+def _show_source(args, name, enabled):
+    _output(args, {'name': name, 'enabled': enabled}, f'{name}: {"automatic" if enabled else "manual"}')
 
-    def show_source(name, enabled):
-        output({'name': name, 'enabled': enabled}, f'{name}: {"automatic" if enabled else "manual"}')
 
-    if args.command == 'config':
-        if args.assignments:
-            configure(args.source, args.assignments)
-        else:
-            options = load_profiles().get(args.source)
-            if options is None:
-                raise ValueError(f'no profile for {args.source}')
-            lines = [f'[source.{args.source}]']
-            lines.extend(f'{key} = {json.dumps(value, ensure_ascii=False, default=str)}'
-                         for key, value in options.items())
-            output({'name': args.source, 'settings': options}, '\n'.join(lines))
-        return 0
+def _mcp(args):
+    try:
+        from .mcp import serve
+    except ModuleNotFoundError as exc:
+        if exc.name != 'mcp':
+            raise
+        raise ValueError('this needs the MCP Python SDK; see docs/mcp.md') from None
+    serve(read_only=args.read_only)
+    return 0
 
+
+def _gui(args):
+    from .gui.server import launch
+
+    launch(args.port, open_browser=not args.no_browser)
+    return 0
+
+
+def _config(args):
+    if args.assignments:
+        configure(args.source, args.assignments)
+    else:
+        options = load_profiles().get(args.source)
+        if options is None:
+            raise ValueError(f'no profile for {args.source}')
+        lines = [f'[source.{args.source}]']
+        lines.extend(f'{key} = {json.dumps(value, ensure_ascii=False, default=str)}'
+                     for key, value in options.items())
+        _output(args, {'name': args.source, 'settings': options}, '\n'.join(lines))
+    return 0
+
+
+def _events(args):
+    filters = {}
+    for field, pattern in args.selectors or []:
+        filters.setdefault(field, []).append(pattern)
+    for event in events(Config.load().root / 'activity', args.date, after=args.after, before=args.before):
+        if not matches(event, filters):
+            continue
+        label = ' '.join(event[k] for k in ('ts', 'machine', 'source', 'type', 'project', 'branch') if k in event)
+        data = event.get('data', {})
+        if 'project' not in event and 'cwd' in data:
+            label += f" {data['cwd']}"
+        repository = data.get('repository')
+        number = data.get('item_number')
+        if repository or number:
+            if not repository and 'repository_id' in data:
+                repository = f"repo:{data['repository_id']}"
+            label += f" {repository or ''}"
+            if number:
+                merge_request = event['source'] == 'gitlab' and data.get('item_kind') == 'pull_request'
+                label += f"{'!' if merge_request else '#'}{number}"
+        if 'duration' in event:
+            label += f" {event['duration']}s"
+        _output(args, event, label)
+    return 0
+
+
+def _enable(args):
+    active = args.command == 'enable'
+    set_enabled(args.source, active)
+    _show_source(args, args.source, active)
+    return 0
+
+
+def _auth(args):
+    instance = configure_token(args.source, args.token_file)
+    _output(args, {'name': args.source, 'instance': instance, 'token_saved': True},
+            f'{args.source}: token saved for {instance}; use import --dry-run to verify it')
+    return 0
+
+
+def _sources(args):
     config = Config.load()
-    root = config.root / 'activity'
-    if args.command == 'events':
-        filters = {}
-        for field, pattern in args.selectors or []:
-            filters.setdefault(field, []).append(pattern)
-        for event in events(root, args.date, after=args.after, before=args.before):
-            if not matches(event, filters):
-                continue
-            label = ' '.join(event[k] for k in ('ts', 'machine', 'source', 'type', 'project', 'branch') if k in event)
-            data = event.get('data', {})
-            if 'project' not in event and 'cwd' in data:
-                label += f" {data['cwd']}"
-            repository = data.get('repository')
-            number = data.get('item_number')
-            if repository or number:
-                if not repository and 'repository_id' in data:
-                    repository = f"repo:{data['repository_id']}"
-                label += f" {repository or ''}"
-                if number:
-                    merge_request = event['source'] == 'gitlab' and data.get('item_kind') == 'pull_request'
-                    label += f"{'!' if merge_request else '#'}{number}"
-            if 'duration' in event:
-                label += f" {event['duration']}s"
-            output(event, label)
-        return 0
-    if args.command in ('enable', 'disable'):
-        active = args.command == 'enable'
-        set_enabled(args.source, active)
-        show_source(args.source, active)
-        return 0
-    if args.command == 'auth':
-        instance = configure_token(args.source, args.token_file)
-        output({'name': args.source, 'instance': instance, 'token_saved': True},
-               f'{args.source}: token saved for {instance}; use import --dry-run to verify it')
-        return 0
-    if args.command == 'sources':
-        for name in sorted(SOURCES):
-            show_source(name, name in config.enabled)
-        return 0
-    if args.command == 'status':
-        for name in dict.fromkeys((*config.options, *SOURCES)):
-            path = config.root / 'state' / f'{name}.json'
-            if name not in config.options and not path.exists():
-                continue
-            state = read_state(path)
-            state.pop('cursor', None)
-            if 'checkpoint' in state:
-                age = datetime.now(UTC) - datetime.fromisoformat(state['checkpoint'])
-                state['age_seconds'] = int(age.total_seconds())
-            summary = ' '.join(f'{key}={value}' for key, value in state.items())
-            output({'name': name, **state}, f'{name}: {summary or "never polled"}')
-        return 0
+    for name in sorted(SOURCES):
+        _show_source(args, name, name in config.enabled)
+    return 0
 
+
+def _status(args):
+    config = Config.load()
+    for name in dict.fromkeys((*config.options, *SOURCES)):
+        path = config.root / 'state' / f'{name}.json'
+        if name not in config.options and not path.exists():
+            continue
+        state = read_state(path)
+        state.pop('cursor', None)
+        if 'checkpoint' in state:
+            age = datetime.now(UTC) - datetime.fromisoformat(state['checkpoint'])
+            state['age_seconds'] = int(age.total_seconds())
+        summary = ' '.join(f'{key}={value}' for key, value in state.items())
+        _output(args, {'name': name, **state}, f'{name}: {summary or "never polled"}')
+    return 0
+
+
+def _import(args):
+    config = Config.load()
     selected = [args.source] if args.source else list(config.enabled)
     if not selected:
         return 0
     failed = False
-    journal = Journal(root, config.machine, args.dry_run)
+    journal = Journal(config.root / 'activity', config.machine, args.dry_run)
     with nullcontext() if args.dry_run else locked(config.root):
         for name in selected:
             try:
@@ -250,19 +264,23 @@ def execute(args):
                 continue
             prefix = 'preview ' if args.dry_run else ''
             if counts is None:
-                output({'name': name, 'dry_run': args.dry_run, 'skipped': 'interval'},
-                       f'{prefix}{name}: skipped (interval not elapsed)')
+                _output(args, {'name': name, 'dry_run': args.dry_run, 'skipped': 'interval'},
+                        f'{prefix}{name}: skipped (interval not elapsed)')
                 continue
             stats = {key: counts[key] for key in ('new', 'updated', 'duplicate')}
             summary = ', '.join(f'{value} {key}' for key, value in stats.items())
-            output({'name': name, 'dry_run': args.dry_run, **stats}, f'{prefix}{name}: {summary}')
+            _output(args, {'name': name, 'dry_run': args.dry_run, **stats}, f'{prefix}{name}: {summary}')
     return int(failed)
+
+
+COMMANDS = {'auth': _auth, 'config': _config, 'disable': _enable, 'enable': _enable, 'events': _events, 'gui': _gui,
+            'import': _import, 'mcp': _mcp, 'report': _report, 'sources': _sources, 'status': _status}
 
 
 def main(argv=None):
     args = parse_args(argv)
     try:
-        return execute(args)
+        return COMMANDS[args.command](args)
     except (OSError, ValueError, OverflowError) as exc:
         print(f'worklog: {exc}', file=sys.stderr)
         return 1
