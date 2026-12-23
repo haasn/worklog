@@ -253,33 +253,44 @@ function navigation(current) {
   const count = state.report?.review_count ?? 0;
   const owner = selectedShortcut('project', project);
   const scoped = (owner && owner !== 'excluded') || selectedShortcut('task', task);
-  return Object.entries(pages).map(([key, title]) => {
-    const active = key === current;
-    const exact = active && !(key === 'report' && scoped);
-    const node = navLink(key, exact, {}, key, title, key === 'review' && count > 0 && el('span', {class: 'nav-count'}, count));
-    if (active) node.classList.add('nav-active');
+  const pageItem = (key, title = pages[key], ...extra) => navLink(key, key === current && !(key === 'report' && scoped), {}, key, title, extra);
+  const report = pageItem('report');
+  if (current === 'report' && scoped) report.classList.add('nav-scoped');
+  const manage = kind => {
+    const node = pageItem(kind, el('span', null, el('span', {class: 'nav-all'}, 'All '), pages[kind]));
+    node.classList.add('nav-manage');
     return node;
-  });
+  };
+  return [el('div', {class: 'nav-pages'}, report, pageItem('review', pages.review, count > 0 && el('span', {class: 'nav-count'}, count))),
+    el('div', {class: 'sidebar-shortcuts'}, shortcutGroups(manage)),
+    el('div', {class: 'nav-settings'}, pageItem('settings'))];
 }
 
-function shortcuts(event) {
-  const anchor = event.currentTarget;
-  if (anchor.getAttribute('aria-expanded') === 'true') return closePopover();
+function shortcutGroups(manage) {
   const section = (kind, key, none) => {
     const active = selectedShortcut(key, {project, task}[key]);
-    const times = state.report[`${key}_seconds`];
-    const rows = state.report[kind].filter(row => row.id === active || !row.archived).sort(byName);
+    const times = state.report?.[`${key}_seconds`] ?? {};
+    const rows = (state.report?.[kind] ?? []).filter(row => row.id === active || !row.archived).sort(byName);
     const item = (id, row) => {
-      const node = navLink(`quick-${key}-${id}`, id === active, {[key]: id}, 'report', row && dot(row.color),
+      const node = navLink(`${key}-${id}`, id === active, {[key]: id}, 'report', row && dot(row.color),
         el('span', {class: 'nav-name'}, row?.name ?? none), times[id] > 0 && el('span', {class: 'sum'}, hours(times[id])));
       const warning = key === 'project' && row && ambiguityButton(row);
-      return warning ? el('div', {class: 'nav-ambiguous'}, node, warning) : node;
+      if (!warning) return node;
+      if (manage) warning.dataset.focus = `nav-${warning.dataset.focus}`;
+      return el('div', {class: 'nav-ambiguous'}, node, warning);
     };
-    const add = el('button', {type: 'button', class: 'nav-item nav-add', onclick: () => editLabel(kind)}, `+ New ${key}`);
+    const add = el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `nav-new-${key}`,
+      'aria-haspopup': 'dialog', disabled: !state.report, onclick: () => editLabel(kind)}, `+ New ${key}`);
     return el('section', {class: 'nav-group'}, el('h2', null, pages[kind]), rows.map(row => item(row.id, row)),
-      rows.length > 0 && (times.none > 0 || active === 'none') && item('none'), add);
+      rows.length > 0 && (times.none > 0 || active === 'none') && item('none'), manage?.(kind), add);
   };
-  const content = el('div', {class: 'quick-links'}, section('projects', 'project', 'Outside your projects'), section('tasks', 'task', 'No task'));
+  return [section('projects', 'project', 'Outside your projects'), section('tasks', 'task', 'No task')];
+}
+
+function openShortcuts(event) {
+  const anchor = event.currentTarget;
+  if (anchor.getAttribute('aria-expanded') === 'true') return closePopover();
+  const content = el('div', {class: 'quick-links'}, shortcutGroups());
   content.addEventListener('click', event => {
     if (!event.target.closest('button, a') || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     closePopover();
@@ -290,7 +301,7 @@ function shortcuts(event) {
   (content.querySelector('[aria-current]') ?? content.querySelector('.nav-item')).focus();
 }
 
-const quickNavigation = el('button', {type: 'button', class: 'report-select', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: shortcuts}, 'Jump to…');
+const quickNavigation = el('button', {type: 'button', class: 'report-select', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: openShortcuts}, 'Jump to…');
 byId('quick-navigation').append(quickNavigation);
 
 function show() {
@@ -298,7 +309,10 @@ function show() {
   const name = Object.hasOwn(pages, page()) ? page() : 'report';
   const focus = document.activeElement?.closest?.('#content, #navigation') && document.activeElement.dataset.focus;
   document.title = `${pages[name]} · Worklog`;
-  byId('navigation').replaceChildren(...navigation(name));
+  const nav = byId('navigation');
+  const scroll = nav.querySelector('.sidebar-shortcuts')?.scrollTop ?? 0;
+  nav.replaceChildren(...navigation(name));
+  if (scroll) nav.querySelector('.sidebar-shortcuts').scrollTop = scroll;
   quickNavigation.disabled = !state.report;
   byId('content').setAttribute('aria-busy', String(state.busy));
   byId('error').replaceChildren(...(state.error ? [el('p', null, state.error), el('button', {type: 'button', onclick: load}, 'Retry'),
