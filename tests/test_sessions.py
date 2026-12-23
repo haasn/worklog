@@ -35,8 +35,8 @@ def edit(start, end, *, cover=None, **fields):
 class SessionsTest(unittest.TestCase):
     """Projects `a`, `b` and `c` match by name; the first two have a task each. `x` is excluded."""
 
-    def build(self, events, *edits, tasks=('a', 'b'), assigned=(), lead=0, cache=None):
-        projects = [{'id': name, 'over': [], 'patterns': {'project': [f'^{name}$', '^ab$'] if name in 'ab' else [f'^{name}$']}} for name in 'abc']
+    def build(self, events, *edits, tasks=('a', 'b'), assigned=(), lead=0, cache=None, over={}):
+        projects = [{'id': name, 'over': over.get(name, []), 'patterns': {'project': [f'^{name}$', '^ab$'] if name in 'ab' else [f'^{name}$']}} for name in 'abc']
         tasks = [{'id': name.upper(), 'projects': [name], 'patterns': {'project': [f'^{name}$']}}
                  for name in tasks]
         records = {'projects': projects, 'tasks': tasks, 'sessions': list(edits),
@@ -56,6 +56,15 @@ class SessionsTest(unittest.TestCase):
     def test_only_a_gap_over_the_grace_ends_a_session(self):
         events = [event(0, 'a'), event(10, 'c', machine='laptop'), event(20, 'a'), event(31, 'a')]
         self.assertEqual(self.spans(events), [(0, 20, 'A'), (31, 31, 'A')])
+
+    def test_a_preferred_project_gets_the_time_it_shares(self):
+        events = [*points(0, 60, 'a'), *points(20, 25, 'b')]
+        cache = Cache()
+        for over, expected in (({}, {'a': 60, 'b': 10}), ({'b': ['a']}, {'a': 50, 'b': 10}),
+                               ({'a': ['b'], 'b': ['a']}, {'a': 60, 'b': 10})):
+            with self.subTest(over=over):
+                session, = self.build(events, cache=cache, over=over)
+                self.assertEqual({part.project: part.elapsed / MINUTE for part in session.parts}, expected)
 
     def test_cached_sessions_follow_changes_elsewhere(self):
         late = [event(1000, 'a'), event(1005, 'a')]

@@ -117,7 +117,7 @@ match = 'website|example\.org'  # any attribute of any source
 branch = '^web-'                # this attribute of any source
 git.component = '^frontend'     # this attribute of one source
 fish.command = '^npm run'       # the program and its arguments
-over = ["server"]               # wins if both match
+over = ["server"]               # wins if both match, or share time
 ```
 
 Patterns are Python regular expressions which match anywhere in a value and ignore case. Use a list for several. An attribute is the name shown by `worklog events --json`, without `data.`; directories in the home directory start with `~`. Changes apply to everything already recorded. See [Projects and tasks](docs/reporting.md#projects-and-tasks) for how matches are settled.
