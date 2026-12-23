@@ -729,6 +729,8 @@ export function sessionRows(sessions, owner, key) {
   });
   const byId = new Map(slots.map(slot => [slot.session.id, slot]));
   const selectedIds = retainedSelection(selection.selected, byId, () => [...slots].sort((a, b) => a.index - b.index));
+  // Also after a decision, which takes the selected session out of the group.
+  if (!selectedIds.size && slots.length) selectedIds.add(slots[0].session.id);
   const {node: layout, observer} = sessionSelection(byId, slots, selection, selectedIds, owner,
     {review: true, focusPrefix: `review-${key ?? ''}-`});
   const node = el('div', {class: 'session-browser session-review-browser'}, layout);
