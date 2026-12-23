@@ -93,6 +93,9 @@ def parse(params: Mapping[str, str], records: dict[str, list[dict]], policy: dic
                  _find(records['tasks'], 'task', task) if task is not None else None, tuple(filters))
 
 
+Rounded = list[tuple[Part, int]]  # The parts of a session with their rounded time.
+
+
 def part_status(part: Part) -> str:
     if part.project == EXCLUDED:
         return 'excluded'
@@ -104,13 +107,13 @@ def is_excluded(session: Session) -> bool:
     return session.excluded or all(part.project == EXCLUDED for part in session.parts)
 
 
-def status(session: Session, increment: int) -> str:
+def status(session: Session, parts: Rounded) -> str:
     """Summarize the parts of a session, except those which round to zero next to others."""
     if is_excluded(session):
         return 'excluded'
     if session.unclaimed:
         return 'unclaimed'
-    found = {part_status(part) for part, time in rounded(session, increment) if time}
+    found = {part_status(part) for part, time in parts if time}
     found = found or set(map(part_status, session.parts))
     return next(name for name in ('conflict', 'unassigned', 'assigned') if name in found)
 
@@ -119,20 +122,20 @@ def _task(part: Part) -> str | None:
     return next(iter(part.tasks)) if len(part.tasks) == 1 else None
 
 
-def needs_review(ledger: Ledger, session: Session, increment: int) -> bool:
+def needs_review(ledger: Ledger, session: Session, parts: Rounded) -> bool:
     """Whether a session needs a decision. Without any tasks, there is nothing to choose from."""
-    parts = [part for part, time in rounded(session, increment) if time]
-    if session.unclaimed or not parts:
+    counted = [part for part, time in parts if time]
+    if session.unclaimed or not counted:
         return False
-    return (any(len(part.tasks) > 1 for part in parts) or any(len(item.owners.projects) > 1 for item in session.items)
-            or bool(ledger.records['tasks']) and any(not part.tasks and not part.chosen for part in parts))
+    return (any(len(part.tasks) > 1 for part in counted) or any(len(item.owners.projects) > 1 for item in session.items)
+            or bool(ledger.records['tasks']) and any(not part.tasks and not part.chosen for part in counted))
 
 
 def _round(value: int, increment: int) -> int:
     return (value + increment // 2) // increment * increment if increment else value
 
 
-def rounded(session: Session, increment: int) -> list[tuple[Part, int]]:
+def rounded(session: Session, increment: int) -> Rounded:
     """Round each part of a session. The longest gets everything if none of them would count."""
     if is_excluded(session):
         return [(part, 0) for part in session.parts]
@@ -186,9 +189,8 @@ def _tags(events: Iterable[Event]) -> list[dict[str, str]]:
             for (kind, *values), tag in tags.items()]
 
 
-def _light(ledger: Ledger, session: Session, increment: int) -> dict:
+def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
     owners = {item.index: item.owners for item in session.items}
-    parts = rounded(session, increment)
     tasks = {_task(part) for part in session.parts if part.project != EXCLUDED}
     unmatched = Counter(attribute for index, owner in owners.items() if not owner.projects
                         for attribute in ledger.entries[index].attributes if attribute[0] in _HINTS)
@@ -197,7 +199,7 @@ def _light(ledger: Ledger, session: Session, increment: int) -> dict:
         'actual_seconds': _seconds(session.end - session.start),
         'rounded_seconds': _seconds(sum(time for _, time in parts)),
         'measured_seconds': _seconds(session.measured),
-        'status': status(session, increment), 'task_id': tasks.pop() if len(tasks) == 1 else None,
+        'status': status(session, parts), 'task_id': tasks.pop() if len(tasks) == 1 else None,
         'parts': [{'project_id': part.project, 'task_id': _task(part),
                    'candidates': sorted(part.tasks) if len(part.tasks) > 1 else [], 'labelled': part.chosen,
                    'actual_seconds': _seconds(part.elapsed), 'rounded_seconds': _seconds(time)}
@@ -207,7 +209,7 @@ def _light(ledger: Ledger, session: Session, increment: int) -> dict:
         'sources': Counter(ledger.entries[index].event['source'] for index in owners),
         'tags': _tags(ledger.entries[index].event for index in owners),
         'hints': [value for (_, value), _ in unmatched.most_common(3)],
-        'needs_review': needs_review(ledger, session, increment),
+        'needs_review': needs_review(ledger, session, parts),
         'edited': session.record is not None,
     }
 
@@ -259,11 +261,12 @@ def report(ledger: Ledger, query: Query) -> dict:
             continue
         length = session.end - session.start
         overlap = (right - left) / (end - start) if length else 0
-        review_count += needs_review(ledger, session, increment)
+        everything = rounded(session, increment)
+        review_count += needs_review(ledger, session, everything)
         if session.unclaimed:
             by_project[NONE] += length * overlap
         else:
-            for part, time in rounded(session, increment):
+            for part, time in everything:
                 if part.project != EXCLUDED:
                     by_task[_task(part) or NONE] += time * overlap
                 if part.project not in (None, EXCLUDED):
@@ -273,17 +276,17 @@ def report(ledger: Ledger, query: Query) -> dict:
             continue
         if query.project == '' and not session.unclaimed:
             continue
-        everything = query.project in (None, '') or query.project == EXCLUDED and session.excluded
-        parts = [(part, time) for part, time in rounded(session, increment)
-                 if (everything or query.project == part.project) and query.task in (None, _task(part) or '')
+        whole = query.project in (None, '') or query.project == EXCLUDED and session.excluded
+        parts = [(part, time) for part, time in everything
+                 if (whole or query.project == part.project) and query.task in (None, _task(part) or '')
                  and (part.project != EXCLUDED or query.task is None)]
         if not parts:
             continue
-        sessions.append(_light(ledger, session, increment))
+        sessions.append(_light(ledger, session, everything))
         if not length:
             continue
         if is_excluded(session) or session.unclaimed:
-            totals[status(session, increment)] += length * overlap
+            totals[status(session, everything)] += length * overlap
             if is_excluded(session) or query.project is None:
                 continue
         totals['excluded'] += sum(part.elapsed for part, _ in parts if part.project == EXCLUDED) * overlap
