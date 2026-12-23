@@ -27,10 +27,10 @@
 .session-browser-day .session-list-scroll > ul { padding-block: .25rem; }
 .session-browser-day :is(.session-evidence-header, .session-evidence-body) { padding: .55rem .85rem; }
 .session-browser-day .session-evidence-slot:empty { min-height: 6rem; }
-.session-rail { position: relative; height: 18px; border-radius: 4px; background: var(--bg-3); touch-action: none; cursor: crosshair; }
+.session-rail { position: relative; height: 18px; border-radius: 4px; background: var(--bg-2); touch-action: none; cursor: crosshair; }
 .session-rail .session-segment { position: absolute; min-height: 0; min-width: 2px; height: 100%; padding: 0; border: 1px solid var(--bg); border-radius: 4px; }
 .session-rail .session-segment.excluded { background: repeating-linear-gradient(45deg, var(--stripe) 0 3px, var(--bg-2) 3px 6px); }
-.session-rail .session-segment[aria-pressed=true] { background: var(--primary) !important; z-index: 1; }
+.session-rail .session-segment[aria-pressed=true] { outline: 2px solid var(--text-2); outline-offset: 0; z-index: 1; }
 .session-axis { position: relative; justify-content: space-between; margin: .2rem 0 .4rem; }
 .session-tick { position: absolute; transform: translateX(-50%); }
 @container session-day (max-width: 29rem) {
@@ -54,7 +54,7 @@
   touch-action: pan-y;
 }
 .session-browser .session-select:hover { background: var(--hover); }
-.session-browser .session-select[aria-pressed=true] { background: var(--bg-3); box-shadow: inset 3px 0 var(--primary); }
+.session-browser .session-select[aria-pressed=true] { background: var(--bg-3); }
 .session-browser .session-select:focus-visible { outline-offset: -2px; }
 .session-select .session-clock { white-space: nowrap; font-size: .86rem; }
 .session-select small { display: block; font-size: .78rem; font-weight: 400; }
