@@ -32,7 +32,11 @@
 .session-rail .session-segment { position: absolute; min-height: 0; min-width: 2px; height: 100%; padding: 0; border: 1px solid var(--panel); border-radius: 4px; }
 .session-rail .session-segment.excluded { background: repeating-linear-gradient(45deg, var(--stripe) 0 3px, var(--well) 3px 6px); }
 .session-rail .session-segment[aria-pressed=true] { background: var(--mint) !important; z-index: 1; }
-.session-axis { justify-content: space-between; margin: .2rem 0 .4rem; }
+.session-axis { position: relative; justify-content: space-between; margin: .2rem 0 .4rem; }
+.session-tick { position: absolute; transform: translateX(-50%); }
+@container session-day (max-width: 29rem) {
+  .session-tick:nth-child(even) { display: none; }
+}
 .session-axis small { font-size: .7rem; }
 .session-browser-row { padding-block: 1px; }
 .session-browser .session-select {

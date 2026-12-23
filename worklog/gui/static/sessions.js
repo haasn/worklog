@@ -439,8 +439,17 @@ function dayTimeline({slots, start, end, zone}, register, focusPrefix) {
     register(session.id, button);
     rail.append(button);
   }
-  const node = el('div', {class: 'session-timeline'}, rail,
-    el('div', {class: 'row session-axis'}, el('small', null, timeLabel(min, zone)), el('small', null, timeLabel(max, zone))));
+  const axis = el('div', {class: 'row session-axis'}, el('small', null, timeLabel(min, zone)));
+  if (max - min >= 4 * HOUR) {
+    for (const fraction of [.25, .5, .75]) {
+      const offset = Math.round((max - min) * fraction / HOUR) * HOUR;
+      const tick = el('small', {class: 'session-tick'}, timeLabel(min + offset, zone));
+      tick.style.left = pct(offset);
+      axis.append(tick);
+    }
+  }
+  axis.append(el('small', null, timeLabel(max, zone)));
+  const node = el('div', {class: 'session-timeline'}, rail, axis);
   return {node, min, max, slots};
 }
 
