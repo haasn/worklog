@@ -41,7 +41,7 @@ class GuiServerTest(unittest.TestCase):
         self.assertEqual(self.server.server_address[0], '127.0.0.1')
         status, headers, body = self.request('GET', '/')
         self.assertEqual((status, body), (200, b'<h1>Worklog</h1>'))
-        self.assertIn("style-src 'self' 'unsafe-inline'", headers['Content-Security-Policy'])
+        self.assertIn("default-src 'self'", headers['Content-Security-Policy'])
         status, headers, body = self.request('GET', '/app.js?version=1')
         self.assertEqual((status, headers['Content-Type'], body),
                          (200, 'text/javascript; charset=utf-8', b'export {};'))
