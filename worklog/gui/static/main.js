@@ -212,7 +212,7 @@ function reviewPage() {
         el('button', {type: 'button', class: 'add', 'data-focus': `label-${id}`, 'aria-haspopup': 'listbox', onclick: event => {
           event.preventDefault();
           pickTask(event.currentTarget, {sessions, owner: id});
-        }}, 'Label all…'), {owner: id, seconds: total(rows)});
+        }}, 'Assign all…'), {owner: id, seconds: total(rows)});
     })),
     branchReview(unassigned),
   ];
