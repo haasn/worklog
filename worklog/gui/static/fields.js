@@ -15,20 +15,26 @@ const names = {
 };
 // The same as `repository`, and its ID.
 export const hidden = ['data.repository', 'data.repository_id'];
-const order = Object.keys(names);
-export const rank = field => order.includes(field) ? order.indexOf(field) : order.length;
+export const knownFields = Object.keys(names);
+export const rank = field => knownFields.includes(field) ? knownFields.indexOf(field) : knownFields.length;
 
 export const fieldName = field => names[field] ?? (field === 'data.repository' ? names.repository : field);
 
 const sources = {activitywatch: 'ActivityWatch', claude: 'Claude', firefox: 'Firefox', fish: 'Fish', forgejo: 'Forgejo', git: 'Git', github: 'GitHub', gitlab: 'GitLab', pi: 'Pi', zed: 'Zed'};
 export const sourceName = name => sources[name] ?? name;
 
+const aliases = {window_title: 'data.title_matches', window_id: 'data.app', title: 'data.title_matches'};
+
+/** Find recorded values of a pattern's attribute, without its optional source qualifier. */
+export function patternField(key) {
+  const attribute = key.split('.').at(-1);
+  return Object.hasOwn(aliases, attribute) ? aliases[attribute] : knownFields.includes(attribute) ? attribute : `data.${attribute}`;
+}
+
 /** Name the attribute of a pattern, which can be limited to a source and leaves out `data.`. */
 export function patternName(key) {
   const [attribute, source] = key.split(/\.(.*)/s, 2).reverse();
-  const aliases = {window_title: 'data.title_matches', window_id: 'data.app', title: 'data.title_matches'};
-  const field = aliases[attribute] ?? attribute;
-  const name = names[field] ?? names[`data.${field}`] ?? attribute;
+  const name = names[patternField(key)] ?? attribute;
   return source ? `${sourceName(source)} ${name.toLowerCase()}` : name;
 }
 

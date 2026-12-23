@@ -5,12 +5,13 @@ const quote = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** The key of patterns for an attribute. */
 export const patternKey = field => field === 'data.title_matches' ? 'window_title' : field.replace(/^data\./, '');
 
-/** Add a pattern which matches exactly one value of an attribute, or everything below a directory. */
-export function addValue(patterns, field, value) {
-  if (field === 'data.title_matches') return addRegex(patterns, patternKey(field), quote(value));
-  const regex = directories.includes(field) ? `^${quote(value.replace(/\/$/, ''))}(/|$)` : `^${quote(value)}$`;
-  return addRegex(patterns, patternKey(field), regex);
+/** Match exactly one value, everything below a directory, or part of a window title. */
+export function valueRegex(field, value) {
+  if (field === 'data.title_matches') return quote(value);
+  return directories.includes(field) ? `^${quote(value.replace(/\/$/, ''))}(/|$)` : `^${quote(value)}$`;
 }
+
+export const addValue = (patterns, field, value) => addRegex(patterns, patternKey(field), valueRegex(field, value));
 
 export function addRegex(patterns, key, regex) {
   const known = patterns[key] ?? [];
