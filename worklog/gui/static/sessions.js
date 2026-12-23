@@ -528,8 +528,7 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {revie
   }
   for (const slot of slots) addRow(slot);
   const track = timeline && dayTimeline(timeline, register, focusPrefix);
-  const layout = el('div', {class: 'session-browser-layout'}, el('div', {class: 'session-browser-list'}, scroll, bar), evidence);
-  const node = track ? el('div', null, track.node, layout) : layout;
+  const node = el('div', {class: 'session-browser-layout'}, el('div', {class: 'session-browser-list'}, track?.node, scroll, bar), evidence);
   let painted = new Set();
   let ordered = [];
   let positions = new Map();
