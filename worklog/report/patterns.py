@@ -17,7 +17,7 @@ _EXPLICIT = {'source', 'type', 'machine', 'data.repository', 'data.repository_id
              'data.item_kind', 'data.item_number', 'data.url'}
 # Says too little about an entry, or is different for each, to suggest as a pattern.
 UNSPECIFIC = _EXPLICIT | FREE_TEXT - {'data.title_matches'}
-_NAMES = {'title': TITLE, 'window_title': TITLE, 'window_id': 'data.app', 'title_regex': TITLE}
+_NAMES = {'title': TITLE, 'window_title': TITLE, 'window_id': 'data.app'}
 _PROJECT = {'name': str, 'color': str, 'archived': bool, 'over': list}
 _SLUG = re.compile(r'[A-Za-z0-9_-]+')
 # Stands in for the project of excluded activity.
@@ -117,8 +117,8 @@ class Titles:
     def __init__(self, config: dict, records: Iterable[dict]):
         options = sources(config).get('activitywatch', {})
         try:
-            shown = validate_patterns({key: options[key] for key in ('window_title', 'title_regex') if key in options})
-            apps = validate_patterns({key: options[key] for key in ('window_id',) if key in options})
+            shown, apps = (validate_patterns({key: options[key]} if key in options else {})
+                           for key in ('window_title', 'window_id'))
             self._apps = [pattern.regex for pattern in compile_patterns(apps)]
         except ValueError as exc:
             raise ValueError(f'[source.activitywatch]: {exc}') from None

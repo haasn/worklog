@@ -32,7 +32,7 @@ SOURCES = {
     'zed': Zed,
 }
 # Options which affect what reports show, not what is imported.
-SHOWN_TITLES = ('window_title', 'window_id', 'title_regex')
+SHOWN_TITLES = ('window_title', 'window_id')
 
 
 def xdg(name: str, default: str) -> Path:

@@ -33,11 +33,6 @@ const summary = ({value, token}) => [value ? value.enabled === false ? 'Manual' 
 function editSource(source) {
   const {name, value, token} = source;
   const old = {...value};
-  if (name === 'activitywatch' && 'title_regex' in old) {
-    // The former name of the same option.
-    old.window_title = [...list(old.window_title), old.title_regex];
-    delete old.title_regex;
-  }
   const enabled = el('input', {type: 'checkbox', checked: value ? value.enabled !== false : true});
   const fields = [...options[name], interval].map(option => {
     const text = list(old[option.key]).join('\n');

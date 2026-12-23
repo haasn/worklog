@@ -141,7 +141,7 @@ window_title = 'GitHub|GitLab|Forgejo'  # these parts of any title
 window_id = 'zed'                       # full titles of these apps
 ```
 
-The **entire match** is shown, so a broad pattern like `.*` shows the whole title. `title_regex` is the former name of `window_title`. Focus changes and `desktop.active` / `desktop.idle` intervals reveal usage patterns, but do not establish working time.
+The **entire match** is shown, so a broad pattern like `.*` shows the whole title. Focus changes and `desktop.active` / `desktop.idle` intervals reveal usage patterns, but do not establish working time.
 
 ## Forge profiles and API tokens
 

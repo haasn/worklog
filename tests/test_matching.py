@@ -65,7 +65,7 @@ class MatchingTest(unittest.TestCase):
     def test_only_matching_parts_of_a_title_are_shown(self):
         items = entries([event('e', source='activitywatch', data={'app': 'firefox', 'title': 'Private: Demo on GitHub'})])
         for options, expected in (({}, ['Demo']), ({'window_title': 'git(hub|lab)'}, ['Demo', 'GitHub']),
-                                  ({'title_regex': 'GitHub'}, ['Demo', 'GitHub']), ({'window_id': 'zed'}, ['Demo']),
+                                  ({'window_id': 'zed'}, ['Demo']),
                                   ({'window_id': 'fire'}, ['Private: Demo on GitHub'])):
             with self.subTest(options=options):
                 titles = Titles({'source': {'activitywatch': options}}, [{'id': 'p', 'patterns': {'match': ['demo']}}])
