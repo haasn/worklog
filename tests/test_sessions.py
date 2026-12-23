@@ -133,6 +133,9 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(self.parts(alternating), [('a', 'A', 30), ('b', 'B', 30)])
         overlapping = [event(0, 'a', until=60), event(0, 'b', until=60, machine='laptop')]
         self.assertEqual(self.parts(overlapping), [('a', 'A', 60), ('b', 'B', 60)])
+        session, = self.build([event(0, 'a', until=60), event(20, 'b', until=30, machine='laptop')])
+        self.assertEqual([((share.start - ORIGIN) / MINUTE, (share.end - ORIGIN) / MINUTE, sorted(project for project, _ in share.works))
+                          for share in session.shares], [(0, 20, ['a']), (20, 30, ['a', 'b']), (30, 60, ['a'])])
 
     def test_work_without_a_task_joins_a_task_of_the_same_project(self):
         plain = event(0, 'a', kind='plain')

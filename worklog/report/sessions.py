@@ -55,6 +55,13 @@ class Part(NamedTuple):
     chosen: bool = False  # The task was chosen or removed by hand.
 
 
+class Share(NamedTuple):
+    """A time in which the same projects and tasks were worked on, all at once."""
+    start: int
+    end: int
+    works: frozenset[tuple[str | None, frozenset[str]]]
+
+
 @dataclass
 class Run:
     start: int
@@ -76,6 +83,8 @@ class Session:
     # Outside every project and task, so not part of any total.
     unclaimed: bool = False
     parts: list[Part] = field(default_factory=list)
+    # When its parts matched, if anything did. The time between belongs to all of them in proportion.
+    shares: list[Share] = field(default_factory=list)
     measured: int = 0
     items: list[Item] = field(default_factory=list)
     spans: list[Span] = field(default_factory=list)
@@ -457,7 +466,7 @@ def _manual_merge_parts(session: Session, record: dict, links: dict[str, set[str
             for project, time in sorted(elapsed.items(), key=lambda item: (-item[1], item[0] or ''))]
 
 
-def _parts(session: Session, links: dict[str, set[str]], block: int, over: dict[str, set[str]]) -> list[Part]:
+def _divide(session: Session, links: dict[str, set[str]], block: int, over: dict[str, set[str]]) -> tuple[list[Part], list[Share]]:
     """Divide a session between everything worked on, which can add up to more than its length.
 
     Whatever matches during a block gets all of it, except projects which another one wins over. Blocks without a match are
@@ -466,7 +475,7 @@ def _parts(session: Session, links: dict[str, set[str]], block: int, over: dict[
     length = session.end - session.start
     record = session.record or {}
     if session.unclaimed:
-        return [Part(None, frozenset(), length)]
+        return [Part(None, frozenset(), length)], []
     items = sorted(item for item in session.items if item.claimed and item.start <= session.end and (
         item.end > session.start or item.start == session.start))
     if not items:
@@ -476,12 +485,12 @@ def _parts(session: Session, links: dict[str, set[str]], block: int, over: dict[
                    key=lambda span: span.end - span.start, default=None)
         if span is None:
             if record.get('tasks') and (parts := _manual_merge_parts(session, record, links)):
-                return parts
+                return parts, []
             span = Span(0, 0, frozenset(), frozenset())
         projects = span.projects or (links[chosen] if chosen is not None else frozenset())
         project = next(iter(projects), None) if len(projects) < 2 else SEVERAL if span.projects else None
         tasks = _choice(record, {project}, links).get(project)
-        return [Part(project, tasks if tasks is not None else span.key, length, tasks is not None)]
+        return [Part(project, tasks if tasks is not None else span.key, length, tasks is not None)], []
     projects = [SEVERAL if len(item.owners.projects) > 1 else next(iter(item.owners.projects), None) for item in items]
     choice = _choice(record, set(projects) - {EXCLUDED}, links)
     # Work without a task belongs to the last task of its project, or else to the next.
@@ -501,15 +510,21 @@ def _parts(session: Session, links: dict[str, set[str]], block: int, over: dict[
             blocks[number].add((project, choice.get(project, found)))
     elapsed: dict[tuple[str | None, frozenset[str]], int] = defaultdict(int)
     matched = 0
+    shares: list[Share] = []
     for number, works in enumerate(blocks):
         if works:
             size = min(block, length - number * block)
             matched += size
-            for work in _clear(works, over):
+            clear = frozenset(_clear(works, over))
+            for work in clear:
                 elapsed[work] += size
+            start = session.start + number * block
+            if shares and shares[-1].end == start and shares[-1].works == clear:
+                start = shares.pop().start
+            shares.append(Share(start, session.start + number * block + size, clear))
     parts = [Part(project, found, length * time // matched if matched else 0, project in choice)
              for (project, found), time in elapsed.items()]
-    return sorted(parts, key=lambda part: (-part.elapsed, part.project or '', sorted(part.tasks)))
+    return sorted(parts, key=lambda part: (-part.elapsed, part.project or '', sorted(part.tasks))), shares
 
 
 def _sessions(entries: list[Entry], owners: list[Owners], records: list[dict],
@@ -565,7 +580,7 @@ def _sessions(entries: list[Entry], owners: list[Owners], records: list[dict],
         result.append(session)
     for session in result:
         session.unclaimed = _unclaimed(session)
-        session.parts = _parts(session, links, block, over)
+        session.parts, session.shares = _divide(session, links, block, over)
         if not session.id:
             first = min(session.items)
             session.id = sha256('\0'.join((*entries[first.index].ref, str(session.start))).encode()).hexdigest()[:32]
@@ -588,7 +603,7 @@ def _lead_in(sessions: list[Session], entries: list[Entry], links: dict[str, set
             if start < session.start:
                 session.start = start
                 session.spans[0] = session.spans[0]._replace(start=start)
-                session.parts = _parts(session, links, block, over)
+                session.parts, session.shares = _divide(session, links, block, over)
         previous = max(previous, session.end)
 
 
