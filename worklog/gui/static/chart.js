@@ -1,5 +1,5 @@
 import {shade} from './colors.js';
-import {el} from './dom.js';
+import {el, svg} from './dom.js';
 import {navigate, project, state} from './state.js';
 import {formatDate, hours} from './time.js';
 
@@ -8,17 +8,6 @@ const MARGIN = {top: 18, right: 8, bottom: 26, left: 40};
 const SERIES = 8;
 // Reused so that a new chart can be drawn, and focused, before it is measured.
 let width = 0;
-
-function svg(tag, attrs, ...children) {
-  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [key, value] of Object.entries(attrs)) {
-    if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else if (key === 'fill') node.style.fill = value;
-    else node.setAttribute(key, value);
-  }
-  node.append(...children);
-  return node;
-}
 
 const formats = {day: {long: {weekday: 'long', day: 'numeric', month: 'long'}, short: {day: 'numeric', month: 'short'}},
   month: {long: {month: 'long', year: 'numeric'}, short: {month: 'short'}}, year: {long: {year: 'numeric'}, short: {year: 'numeric'}}};

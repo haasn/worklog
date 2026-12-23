@@ -19,3 +19,14 @@ export function restoreFocus(anchor) {
   const target = anchor?.isConnected ? anchor : key ? document.querySelector(`[data-focus="${CSS.escape(key)}"]`) : null;
   target?.focus({preventScroll: true});
 }
+
+export function svg(tag, attrs, ...children) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (key === 'fill') node.style.fill = value;
+    else node.setAttribute(key, value);
+  }
+  node.append(...children);
+  return node;
+}
