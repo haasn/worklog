@@ -10,11 +10,11 @@ from typing import NamedTuple
 
 from ..model import Event
 from .patterns import EXCLUDED, TITLE, Patterns, Titles
-from .projects import SELECTORS, _data_values, git_projects, resolve_project, scalar_values, selector_path, selector_value
+from .projects import SELECTORS, data_values, git_projects, resolve_project, scalar_values, selector_path, selector_value
 
 Attribute = tuple[str, str]
 _PATHS = {key: selector_path(key) for key in SELECTORS if key != 'project'}
-_DIRECTORIES = ('data.cwd', 'data.directory')
+DIRECTORIES = ('data.cwd', 'data.directory')
 _HOME = re.compile(r'/(?:(?:home|Users)/[^/]+|root)(?=/|$)')
 _ZED = re.compile(r'(.+) — (.+)')
 _KONSOLE = re.compile(r'(.+) : (\S+) — Konsole')
@@ -77,8 +77,8 @@ def _attributes(event: Event, project: str | None) -> Iterator[Attribute]:
     for key, path in _PATHS.items():
         for value in scalar_values(selector_value(event, path, project)):
             yield key, value
-    for key, value in _data_values(event.get('data', {})):
-        yield key, home_relative(value) if key in _DIRECTORIES else value
+    for key, value in data_values(event.get('data', {})):
+        yield key, home_relative(value) if key in DIRECTORIES else value
 
 
 def entries(events: Iterable[Event], known: set[str] | None = None) -> list[Entry]:
@@ -117,14 +117,14 @@ class Matcher:
                     pattern = translate(re.sub(r'([\[?])', r'[\1]', value))
                     self._patterns[field].append((re.compile(pattern), record['id']))
                 else:
-                    if field in _DIRECTORIES:
+                    if field in DIRECTORIES:
                         value = home_relative(value.rstrip('/') or '/')
                     self._exact[field, value].add(record['id'])
 
     def _lookup(self, attribute: Attribute) -> frozenset[str]:
         field, value = attribute
         found = set(self._exact.get(attribute, ()))
-        if field in _DIRECTORIES:
+        if field in DIRECTORIES:
             for parent in PurePosixPath(value).parents:
                 found |= self._exact.get((field, str(parent)), set())
         found.update(owner for pattern, owner in self._patterns.get(field, ()) if pattern.match(value))

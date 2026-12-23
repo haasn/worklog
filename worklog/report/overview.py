@@ -12,13 +12,13 @@ from ..config import seconds
 from ..model import Event
 from .matching import SECOND, Entry, Matcher, Owners
 from .patterns import EXCLUDED
-from .periods import _CALENDAR, _calendar_slices, _midnight, _next_date, _parse_date
+from .periods import CALENDAR, calendar_slices, midnight, next_date, parse_date
 from .projects import SELECTORS, selector_path, selector_value
 from .sessions import NONE, SEVERAL, Part, Session
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _RAW = ('source', 'machine', 'repository', 'branch')
-GROUPS = (*_CALENDAR, 'project', 'task', *_RAW)
+GROUPS = (*CALENDAR, 'project', 'task', *_RAW)
 _HINTS = ('project', 'data.repository', 'data.title_matches', 'data.app')
 
 
@@ -67,14 +67,14 @@ def _find(records: list[dict], kind: str, value: str) -> str:
 def parse(params: Mapping[str, str], records: dict[str, list[dict]], policy: dict) -> Query:
     params = dict(params)
     zone = ZoneInfo(policy['timezone'])
-    start = _parse_date(params.pop('after')) if 'after' in params else None
-    end = _parse_date(params.pop('before')) if 'before' in params else None
+    start = parse_date(params.pop('after')) if 'after' in params else None
+    end = parse_date(params.pop('before')) if 'before' in params else None
     period = params.pop('date', None)
     if period is None and start is None and end is None:
         period = datetime.now(zone).date().isoformat()[:7]
     if period is not None and period != 'all':
-        day = _parse_date(period, prefix=True)
-        following = _next_date(day, ('year', 'month', 'day')[period.count('-')])
+        day = parse_date(period, prefix=True)
+        following = next_date(day, ('year', 'month', 'day')[period.count('-')])
         start = day if start is None else max(start, day)
         end = following if end is None else min(end, following)
     if start is not None and end is not None and start >= end:
@@ -221,10 +221,10 @@ def _columns(ledger: Ledger, query: Query) -> tuple[str, list[str]]:
     days = (end - first).days
     unit = 'day' if days <= 62 else 'month' if days <= 3 * 366 else 'year'
     result = []
-    day = date.fromisoformat(first.isoformat()[:_CALENDAR[unit]] + '-01' * (2 - ('year', 'month', 'day').index(unit)))
+    day = date.fromisoformat(first.isoformat()[:CALENDAR[unit]] + '-01' * (2 - ('year', 'month', 'day').index(unit)))
     while day < end:
-        result.append(day.isoformat()[:_CALENDAR[unit]])
-        day = _next_date(day, unit)
+        result.append(day.isoformat()[:CALENDAR[unit]])
+        day = next_date(day, unit)
     return unit, result
 
 
@@ -236,9 +236,9 @@ def report(ledger: Ledger, query: Query) -> dict:
     task select whole sessions with a matching entry; those two select only
     matching parts. Unclaimed sessions only count when selected by project.
     """
-    after = _midnight(query.start, query.zone) if query.start is not None else None
-    before = _midnight(query.end, query.zone) if query.end is not None else None
-    calendar = max((name for name in query.groups if name in _CALENDAR), key=_CALENDAR.__getitem__, default=None)
+    after = midnight(query.start, query.zone) if query.start is not None else None
+    before = midnight(query.end, query.zone) if query.end is not None else None
+    calendar = max((name for name in query.groups if name in CALENDAR), key=CALENDAR.__getitem__, default=None)
     names = {row['id']: row['name'] for kind in ('projects', 'tasks') for row in ledger.records[kind]}
     names[SEVERAL] = 'Several projects'
     increment = _increment(ledger.policy)
@@ -297,10 +297,10 @@ def report(ledger: Ledger, query: Query) -> dict:
                 totals[state] += actual
             totals['actual'] += actual
             totals['rounded'] += billed
-            for day, elapsed in _calendar_slices(left, right, query.zone, unit):
-                columns[day[:_CALENDAR[unit]]][part.project or NONE] += billed * (elapsed / (right - left))
-            for day, elapsed in _calendar_slices(left, right, query.zone, calendar):
-                key = tuple(day[:_CALENDAR[name]] if name in _CALENDAR else part.project if name == 'project'
+            for day, elapsed in calendar_slices(left, right, query.zone, unit):
+                columns[day[:CALENDAR[unit]]][part.project or NONE] += billed * (elapsed / (right - left))
+            for day, elapsed in calendar_slices(left, right, query.zone, calendar):
+                key = tuple(day[:CALENDAR[name]] if name in CALENDAR else part.project if name == 'project'
                             else _task(part) if name == 'task' else labels[name] for name in query.groups)
                 share = elapsed / (right - left)
                 row = rows.setdefault(key, _Row())

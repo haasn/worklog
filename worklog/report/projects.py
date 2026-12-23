@@ -61,13 +61,13 @@ def scalar_values(value: object) -> Iterator[str]:
             yield str(entry)
 
 
-def _data_values(data: dict[str, object], prefix: str = 'data') -> Iterator[tuple[str, str]]:
+def data_values(data: dict[str, object], prefix: str = 'data') -> Iterator[tuple[str, str]]:
     for key, value in data.items():
         if '.' in key or not key.strip():
             continue  # These keys cannot be addressed by a dotted selector.
         selector = f'{prefix}.{key}'
         if isinstance(value, dict):
-            yield from _data_values(value, selector)
+            yield from data_values(value, selector)
         else:
             for entry in scalar_values(value):
                 yield selector, entry

@@ -172,7 +172,7 @@ class Workspace:
                                 if scope & owner.projects).get(field, Counter())
             else:
                 counts = self._attributes(ledger).get(field, Counter())
-        if field in matching._DIRECTORIES:
+        if field in matching.DIRECTORIES:
             nested: Counter[str] = Counter()
             for value, count in counts.items():
                 for path in (PurePosixPath(value), *PurePosixPath(value).parents):
