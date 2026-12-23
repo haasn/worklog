@@ -8,7 +8,7 @@ from hashlib import sha256
 from typing import NamedTuple
 
 from ..config import FORGES
-from .matching import SECOND, Entry, Owners, microseconds
+from .matching import SECOND, Entry, Owners, microseconds, prefer
 from .patterns import EXCLUDED
 
 # Shorter runs of another task do not end a session.
@@ -373,8 +373,12 @@ def _choice(record: dict, projects: set[str | None], links: dict[str, set[str]])
                      for project, task in record.get('tasks', {}).items() if task is None or task in links}
 
 
-def _clear(works: set[tuple[str | None, frozenset[str]]]) -> set[tuple[str | None, frozenset[str]]]:
-    """Drop ambiguous work if something else explains the same time."""
+def _clear(works: set[tuple[str | None, frozenset[str]]],
+           over: dict[str, set[str]]) -> set[tuple[str | None, frozenset[str]]]:
+    """Drop work which loses to another project, or is ambiguous if something else explains the same time."""
+    found = frozenset(project for project, _ in works if project in over)
+    lost = found - prefer(found, over)
+    works = {work for work in works if work[0] not in lost}
     for unclear in (EXCLUDED, SEVERAL):
         works = {work for work in works if work[0] != unclear} or works
     return {(project, tasks) for project, tasks in works if not (
@@ -382,10 +386,10 @@ def _clear(works: set[tuple[str | None, frozenset[str]]]) -> set[tuple[str | Non
         or project is None and any(other is not None and others == tasks for other, others in works))}
 
 
-def _parts(session: Session, links: dict[str, set[str]], block: int) -> list[Part]:
+def _parts(session: Session, links: dict[str, set[str]], block: int, over: dict[str, set[str]]) -> list[Part]:
     """Divide a session between everything worked on, which can add up to more than its length.
 
-    Whatever matches during a block gets all of it. Blocks without a match are
+    Whatever matches during a block gets all of it, except projects which another one wins over. Blocks without a match are
     divided in proportion to the others.
     """
     length = session.end - session.start
@@ -426,7 +430,7 @@ def _parts(session: Session, links: dict[str, set[str]], block: int) -> list[Par
         if works:
             size = min(block, length - number * block)
             matched += size
-            for work in _clear(works):
+            for work in _clear(works, over):
                 elapsed[work] += size
     parts = [Part(project, found, length * time // matched if matched else 0, project in choice)
              for (project, found), time in elapsed.items()]
@@ -434,7 +438,7 @@ def _parts(session: Session, links: dict[str, set[str]], block: int) -> list[Par
 
 
 def _sessions(entries: list[Entry], owners: list[Owners], records: list[dict],
-              links: dict[str, set[str]], grace: int, block: int) -> list[Session]:
+              links: dict[str, set[str]], grace: int, block: int, over: dict[str, set[str]]) -> list[Session]:
     covers = _covers(record for record in records
                      if record.get('task_id') is None or record['task_id'] in links)
     windows = [window for window, _ in covers]
@@ -485,14 +489,15 @@ def _sessions(entries: list[Entry], owners: list[Owners], records: list[dict],
         result.append(session)
     for session in result:
         session.unclaimed = _unclaimed(session)
-        session.parts = _parts(session, links, block)
+        session.parts = _parts(session, links, block, over)
         if not session.id:
             first = min(session.items)
             session.id = sha256('\0'.join((*entries[first.index].ref, str(session.start))).encode()).hexdigest()[:32]
     return result
 
 
-def _lead_in(sessions: list[Session], entries: list[Entry], links: dict[str, set[str]], lead: int, block: int) -> None:
+def _lead_in(sessions: list[Session], entries: list[Entry], links: dict[str, set[str]], lead: int, block: int,
+             over: dict[str, set[str]]) -> None:
     """Add the time before the first activity, unless something else is known about it."""
     idle = _idle(entries)
     previous = 0
@@ -507,7 +512,7 @@ def _lead_in(sessions: list[Session], entries: list[Entry], links: dict[str, set
             if start < session.start:
                 session.start = start
                 session.spans[0] = session.spans[0]._replace(start=start)
-                session.parts = _parts(session, links, block)
+                session.parts = _parts(session, links, block, over)
         previous = max(previous, session.end)
 
 
@@ -560,7 +565,7 @@ class Cache:
     """The latest sessions by the start of their segment, to only build them again if it changes."""
 
     def __init__(self) -> None:
-        self.policy: tuple[int, ...] = ()
+        self.policy: tuple = ()
         self.segments: dict[int, tuple[_Segment, list[Session]]] = {}
 
 
@@ -620,7 +625,7 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
     links = {task['id']: set(task['projects']) for task in records['tasks']}
     refs = {tuple(entry['ref']) for entry in records['entries']}
     overridden = [index for index, entry in enumerate(entries) if entry.ref in refs] if refs else []
-    policy = grace, block, lead
+    policy = grace, block, lead, {project['id']: set(project['over']) for project in records['projects']}
     previous = cache.segments if cache is not None and cache.policy == policy else {}
     latest = {}
     result: list[Session] = []
@@ -643,15 +648,15 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
     return result
 
 
-def _build(segment: _Segment, grace: int, block: int, lead: int) -> list[Session]:
+def _build(segment: _Segment, grace: int, block: int, lead: int, over: dict[str, set[str]]) -> list[Session]:
     _, entries, owners, edits, links, overridden = segment
     soft = {index for index, entry in enumerate(entries) if entry.event['type'] in _SOFT}.difference(overridden)
     while True:
-        sessions = _sessions(entries, owners, edits, links, grace, block)
+        sessions = _sessions(entries, owners, edits, links, grace, block, over)
         confirmed = _confirm(sessions, owners, soft, links, grace)
         if confirmed == owners:
             # Only now, as it does not shorten the gaps between sessions.
-            _lead_in(sessions, entries, links, lead, block)
+            _lead_in(sessions, entries, links, lead, block, over)
             return sessions
         # Without some of the matches, sessions can end elsewhere.
         owners = confirmed
