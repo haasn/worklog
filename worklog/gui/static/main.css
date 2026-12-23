@@ -96,6 +96,7 @@ input[type=color] { width: 2.6rem; padding: .2rem; }
 #sidebar { position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh; padding: 18px 12px; background: var(--bg-2); border-right: 1px solid var(--border); overflow-y: auto; }
 .brand { display: flex; align-items: center; gap: 6px; padding: 0 8px 18px; color: var(--primary); font-size: 19px; letter-spacing: .25em; }
 .brand img { width: 34px; height: 34px; }
+.brand .accent { color: var(--text-2); }
 #navigation { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .nav-item { display: flex; align-items: center; gap: 8px; min-height: 0; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text); text-align: left; }
 .nav-item:hover { background: var(--bg-3); text-decoration: none; }
