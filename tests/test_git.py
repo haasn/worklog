@@ -36,7 +36,7 @@ class GitTest(unittest.TestCase):
         self.run_git('commit', '-q', '-m', 'fixup! lib/a, tests: fix: it', '-m', 'Body: text',
                      '-m', 'Sponsored-by: One\nSigned-off-by: Private\nsponsored-by: Two')
         self.run_git('commit', '-q', '--allow-empty', '-m', 'Plain subject')
-        batch, = self.source.poll('desktop', None)
+        batch, = Git(str(self.root), trailers=['Sponsored-by']).poll('desktop', None)
         first, second = batch.events
         self.assertEqual(first['branch'], 'main')
         self.assertEqual(first['data'], {

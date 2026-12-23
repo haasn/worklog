@@ -4,12 +4,10 @@ import json
 import re
 from datetime import UTC, date, datetime, timedelta
 from http.client import HTTPException
-from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from ..private import read_private
 from . import Batch
 
 
@@ -63,7 +61,7 @@ def timestamp(row, field):
     raise RuntimeError('invalid forge event timestamp')
 
 
-class PublicForge:
+class Forge:
     revision = 4
     source: str
     domain: str
@@ -72,21 +70,16 @@ class PublicForge:
     windowed = False
     ordered = False
     headers = {'Accept': 'application/json'}
-    auth_scheme = None
+    auth_scheme: str
     login_field = 'login'
 
-    def __init__(self, *, username: str, instance: str | None = None, instances: list[str] | None = None,
-                 backfill_days: int | None = None, token_files: dict[str, str] | None = None):
+    def __init__(self, *, username: str | None = None, instance: str | None = None, backfill_days: int | None = None):
+        if username is None:
+            raise ValueError(f'set username and any custom instance in [source.{self.source}] first')
         if not isinstance(username, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', username):
             raise ValueError(f'{self.source}.username must be a forge username')
         self.username = quote(username, safe='')
-        if instances is not None:
-            if not isinstance(instances, list) or len(instances) != 1:
-                raise ValueError(f'{self.source}.instances must contain exactly one URL or domain; use instance instead')
-            if instance is not None:
-                raise ValueError(f'{self.source}: use instance or legacy instances, not both')
-            instance = instances[0]
-        elif instance is None:
+        if instance is None:
             instance = self.domain
         self.origin, self.api_url = self.parse_instance(instance)
         self.web_url = f'{urlsplit(self.api_url).scheme}://{self.origin}'
@@ -97,21 +90,7 @@ class PublicForge:
                 raise ValueError(f'{self.source}.backfill_days must be between 1 and 36500')
         self.backfill_days = 30 if backfill_days is None else backfill_days
         self.token: str | None = None
-        self.token_file: Path | None = None
         self._found: dict[str, dict] = {}
-        if token_files is not None:
-            if not isinstance(token_files, dict) or self.auth_scheme is None:
-                raise ValueError(f'{self.source} does not accept this token_files configuration')
-            for endpoint, path in token_files.items():
-                _, url = self.parse_instance(endpoint)
-                if url != self.api_url or not url.startswith('https://'):
-                    raise ValueError(f'{self.source} token files require the configured HTTPS instance')
-                if not isinstance(path, str) or not path or '\x00' in path:
-                    raise ValueError(f'invalid {self.source} token file path')
-                path = Path(path).expanduser()
-                if not path.is_absolute() or self.token_file is not None:
-                    raise ValueError(f'{self.source} requires one absolute token file path')
-                self.token_file = path
 
     def parse_instance(self, value):
         error = ValueError(f'invalid {self.source} instance URL')
@@ -145,19 +124,7 @@ class PublicForge:
             self.token = token
 
     def auth(self):
-        token = self.token
-        if token is None:
-            if self.token_file is None:
-                return None
-            token = self.read_token(self.token_file)
-        return {'Authorization': f'{self.auth_scheme} {token}'}
-
-    def read_token(self, path: Path) -> str:
-        problem = RuntimeError(f'{self.source} token file must be private, owned by you and contain one token')
-        try:
-            return token_text(read_private(path, 4096))
-        except (OSError, ValueError):
-            raise problem from None
+        return {'Authorization': f'{self.auth_scheme} {self.token}'} if self.token is not None else None
 
     def request(self, url, resource, auth, **query):
         suffix = '?' + urlencode(query) if query else ''

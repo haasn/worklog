@@ -1,6 +1,6 @@
 """Import GitHub user events, including GitHub Enterprise Server feeds."""
 
-from .forge import ForgeHTTPError, PublicForge, has_next, reference
+from .forge import Forge, ForgeHTTPError, has_next, reference
 
 
 _ACTIONS = {
@@ -15,7 +15,7 @@ _ACTIONS = {
 }
 
 
-class GitHub(PublicForge):
+class GitHub(Forge):
     source = 'github'
     domain = 'github.com'
     api_path = '/api/v3'
@@ -84,6 +84,8 @@ class GitHub(PublicForge):
         if event_type in ('PullRequestEvent', 'PullRequestReviewEvent', 'PullRequestReviewCommentEvent'):
             pull = payload.get('pull_request') or {}
             number = pull.get('number') or payload.get('number')
+            if not number:
+                return reference(repository) | {'url': written.get('html_url'), 'text': written.get('body')}
             # The feed only has an excerpt.
             pull = pull | self.lookup(url, f'repos/{repository}/pulls/{number}', auth)
             data = reference(repository, 'pull_request', number, pull.get('title'))

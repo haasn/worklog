@@ -3,7 +3,7 @@
 import json
 from itertools import count
 
-from .forge import PublicForge, reference
+from .forge import Forge, reference
 
 
 _ACTIONS = {
@@ -26,7 +26,7 @@ _ACTIONS = {
 _TITLED = ('create_issue', 'create_pull_request', 'merge_pull_request')
 
 
-class Forgejo(PublicForge):
+class Forgejo(Forge):
     source = 'forgejo'
     domain = 'codeberg.org'
     api_path = '/api/v1'

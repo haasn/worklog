@@ -1,4 +1,5 @@
 import json
+import traceback
 import webbrowser
 from collections.abc import Callable
 from contextlib import suppress
@@ -45,7 +46,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Content-Security-Policy',
-                         "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                         "default-src 'self'; "
                          "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
         # The dashboard cancels requests which are no longer needed.
         with suppress(ConnectionError):
@@ -91,6 +92,9 @@ class _Handler(BaseHTTPRequestHandler):
                 record = self.server.dispatch(self.command, path, dict(parse_qsl(query, keep_blank_values=True)), body)
             except ValueError as exc:
                 self._json(400, {'error': str(exc)})
+            except Exception:
+                traceback.print_exc()
+                self._json(500, {'error': 'internal error; see the output of the server'})
             else:
                 self._json(200, record)
             return

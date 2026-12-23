@@ -93,6 +93,15 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(self.sessions(reset['report']), [('10:00', '10:55', 'unassigned', None, False)])
         self.assertEqual(self.sessions(self.undo(reset)['report']), self.sessions(merged['report']))
 
+    def test_adding_time_within_an_edited_session_keeps_both_ends(self):
+        session, = self.workspace.report(DATE)['sessions']
+        excluded = self.change('session', {'op': 'exclude', 'ids': [session['id']], 'excluded': True})
+        added = self.change('session', {'op': 'add', 'start': '2026-03-02T11:20', 'end': '2026-03-02T11:30',
+                                        'task_id': self.task['id']})
+        self.assertEqual([row[:3] for row in self.sessions(added['report'])], [
+            ('10:00', '10:20', 'excluded'), ('10:20', '10:30', 'assigned'), ('10:30', '10:55', 'excluded')])
+        self.assertEqual(self.sessions(self.undo(added)['report']), self.sessions(excluded['report']))
+
     def test_labelling_one_project_of_a_session(self):
         self.configure('other', {'name': 'Other', 'project': 'other'})
         self.add('2026-03-02T10', 'other', step=7)
@@ -119,6 +128,13 @@ class WorkspaceTest(unittest.TestCase):
         for project, values in ((None, {'work', 'other'}), ('work', {'work'})):
             found = self.workspace.evidence(evidence | ({'project_id': project} if project else {}))['attributes']
             self.assertEqual({row['value'] for row in found if row['field'] == 'project'}, values)
+
+    def test_malformed_edits_are_rejected(self):
+        ids = [self.workspace.report(DATE)['sessions'][0]['id']]
+        for action, body in (('session', {'op': ['x']}), ('prefer', {'project_id': 'work', 'over': [['x']]}),
+                             ('session', {'op': 'label', 'ids': ids, 'task_id': None, 'project_id': ['x']})):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                self.change(action, body)
 
     def test_ambiguous_entries_are_settled_once_per_pair_or_individually(self):
         self.configure('agent', {'name': 'Pi', 'source': 'pi'})

@@ -3,7 +3,7 @@
 from datetime import timedelta
 from itertools import count
 
-from .forge import PublicForge, has_next, reference
+from .forge import Forge, has_next, reference
 
 
 _NOTES = ('Note', 'DiffNote', 'DiscussionNote')
@@ -17,7 +17,7 @@ _ACTIONS = {
 }
 
 
-class GitLab(PublicForge):
+class GitLab(Forge):
     source = 'gitlab'
     domain = 'gitlab.com'
     api_path = '/api/v4'

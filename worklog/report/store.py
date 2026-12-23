@@ -4,12 +4,11 @@ import fcntl
 import json
 import os
 import re
-import tempfile
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from ..journal import sync_dir
+from ..files import replace_file, sync_dir
 from .patterns import validate_patterns
 
 _FIELDS = {
@@ -178,17 +177,9 @@ def save_record(root: Path, kind: str, record: dict, *, new_id: str | None = Non
                 if new_id is not None:
                     raise ValueError('new reporting record ID is already in use')
         record['revision'] = uuid4().hex
-        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as tmp:
-            try:
-                tmp.write(json.dumps(record, allow_nan=False).encode() + b'\n')
-                tmp.flush()
-                os.fsync(tmp.fileno())
-                os.replace(tmp.name, path)
-                os.fsync(lock)
-                sync_dir(reporting)
-                sync_dir(reporting.parent)
-            finally:
-                Path(tmp.name).unlink(missing_ok=True)
+        replace_file(path, json.dumps(record, allow_nan=False).encode() + b'\n')
+        sync_dir(reporting)
+        sync_dir(reporting.parent)
     finally:
         os.close(lock)
     return record

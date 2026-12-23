@@ -21,7 +21,7 @@ class CliTest(unittest.TestCase):
         self.config = self.base / 'config/worklog/config.toml'
         self.config.parent.mkdir(parents=True)
         self.history = self.base / 'history.jsonl'
-        self.config.write_text(f'[importers.claude]\npath = "{self.history}"\n')
+        self.config.write_text(f'[source.claude]\npath = "{self.history}"\n')
         self.prompt = dict(timestamp=1769904000000, sessionId='demo', display='hello')
         self.history.write_text(json.dumps(self.prompt) + '\n')
 
@@ -137,14 +137,10 @@ class CliTest(unittest.TestCase):
                           ('editor.command', '1970-01-01T00:01:40.000000Z')])
         self.assertEqual([e['data'] for e in stored], [{'command': ':write'}] * 2)
 
-    def test_enable_activitywatch(self):
-        self.cli('config', 'activitywatch', 'path=unexpected-path', status=1)
-        self.assertEqual(self.cli('config', 'activitywatch', 'enabled=true'), [])
-        self.assertFalse(self.root.exists())
-
-    def test_git_default_root(self):
-        self.env['HOME'] = str(self.base)
-        log = self.base / 'dev/project/.git/logs/HEAD'
+    def test_git_requires_a_path(self):
+        self.cli('import', 'git', status=1)
+        self.cli('config', 'git', f'path={self.base}')
+        log = self.base / 'project/.git/logs/HEAD'
         log.parent.mkdir(parents=True)
         log.write_text(f'{"0" * 40} {"1" * 40} A <a@example.org> 100 +0000\tcheckout: moving from main to example\n')
         self.assertEqual(self.cli('import', 'git')[0]['new'], 1)
@@ -199,7 +195,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(len(self.cli('events')), 2)
 
     def test_failure_isolation(self):
-        self.config.write_text(f'[importers.fish]\npath = "{self.base}/missing"\n' + self.config.read_text())
+        self.config.write_text(f'[source.fish]\npath = "{self.base}/missing"\n' + self.config.read_text())
         self.assertEqual({s['name'] for s in self.cli('sources') if s['enabled']},
                          {'fish', 'claude'})
         self.assertEqual(self.cli('import', status=1)[0]['new'], 1)

@@ -1,4 +1,4 @@
-import {api} from './api.js';
+import {api, post} from './api.js';
 import {el} from './dom.js';
 
 /** The report on screen. The query lives in the URL, so that it survives a reload. */
@@ -19,8 +19,9 @@ export const timezone = () => state.report?.policy.timezone ?? Intl.DateTimeForm
 export const currentToast = () => toast;
 
 /** Find a project or task by ID, or by name as accepted in links. */
-export const project = id => state.report.projects.find(row => row.id === id || row.name === id);
-export const task = id => state.report.tasks.find(row => row.id === id || row.name === id);
+const find = (rows, id) => rows.find(row => row.id === id) ?? rows.find(row => row.name === id);
+export const project = id => find(state.report.projects, id);
+export const task = id => find(state.report.tasks, id);
 
 function reportQuery() {
   const params = query();
@@ -82,8 +83,8 @@ export function refresh() {
 /** Filter by the ID of a record which is about to change, or no longer if it is about to be deleted. */
 export function keepFilter(kind, id, deleted) {
   const params = query();
-  const find = {project, task}[kind];
-  if (!params.has(kind) || find(params.get(kind))?.id !== id) return;
+  const lookup = {project, task}[kind];
+  if (!params.has(kind) || lookup(params.get(kind))?.id !== id) return;
   history.replaceState(null, '', href({[kind]: deleted ? null : id}));
 }
 
@@ -104,9 +105,7 @@ export function edit(message, ...steps) {
     const search = location.search;
     try {
       for (const [action, body] of steps) {
-        results.push(await api(`/api/edit/${action}?${reportQuery()}`, {
-          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
-        }));
+        results.push(await post(`/api/edit/${action}?${reportQuery()}`, body));
       }
     } catch (error) {
       failure = error;

@@ -16,6 +16,16 @@ class Batch:
     cursor: Cursor  # Safe to resume here only after all events are durable.
 
 
+@dataclass
+class FileSource:
+    """Settings of an importer which reads local files, by default those in their usual place."""
+    path: str | None = None
+
+    def __post_init__(self):
+        if self.path is not None and (not isinstance(self.path, str) or not self.path):
+            raise ValueError('path must be the name of a file or directory')
+
+
 class Importer(Protocol):
     # Increase this when recording more, to replay the retained history once.
     revision: int = 1

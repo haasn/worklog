@@ -1,8 +1,7 @@
-"""Read and atomically replace locally stored credentials."""
+"""Read locally stored credentials."""
 
 import os
 import stat
-import tempfile
 from pathlib import Path
 
 
@@ -16,19 +15,3 @@ def read_private(path: Path, limit: int) -> bytes:
     if len(result) > limit:
         raise ValueError('credential file exceeds size limit')
     return result
-
-
-def write_private(path: Path, content: bytes) -> None:
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        try:
-            tmp.write(content)
-            tmp.flush()
-            os.fsync(tmp.fileno())
-            os.replace(tmp.name, path)
-            directory = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
-        finally:
-            Path(tmp.name).unlink(missing_ok=True)

@@ -1,17 +1,16 @@
 """Read modern fish history without executing it."""
 
-import os
 import re
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 
+from ..files import xdg
 from ..model import Event
-from . import Batch, Cursor
+from . import Batch, Cursor, FileSource
 from .text import redact
 
 # Only these words are part of an ID, as when nothing else was recorded.
@@ -32,10 +31,7 @@ BULK = 20
 
 
 def history_path() -> Path:
-    base = Path(os.environ.get('XDG_DATA_HOME', ''))
-    if not base.is_absolute():
-        base = Path.home() / '.local/share'
-    return base / 'fish/fish_history'
+    return xdg('XDG_DATA_HOME', '.local/share') / 'fish/fish_history'
 
 
 def entries(stream: BytesIO) -> Iterator[tuple[int, str]]:
@@ -62,11 +58,8 @@ def unescape(command: str) -> str:
     return re.sub(r'\\([\\n])', lambda match: '\n' if match[1] == 'n' else '\\', command)
 
 
-@dataclass
-class Fish:
+class Fish(FileSource):
     revision = 2
-
-    path: str | None = None
 
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
         path = Path(self.path).expanduser() if self.path else history_path()

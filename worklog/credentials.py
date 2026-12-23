@@ -8,13 +8,10 @@ import warnings
 from getpass import GetPassWarning, getpass
 from pathlib import Path
 
-from .config import SOURCES, config_path, sources
-from .importers.forge import PublicForge, token_text
-from .private import read_private, write_private
-
-
-AUTH_SOURCES = {name: source for name, source in SOURCES.items()
-                if issubclass(source, PublicForge) and source.auth_scheme}
+from .config import FORGES, config_path, read_config, sources, split_options
+from .files import replace_file
+from .importers.forge import token_text
+from .private import read_private
 
 
 def _secrets(path: Path) -> dict[str, dict[str, str]]:
@@ -30,7 +27,7 @@ def _secrets(path: Path) -> dict[str, dict[str, str]]:
         if data.keys() - {'tokens'} or not isinstance(tokens, dict):
             raise ValueError
         for name, instances in tokens.items():
-            if name not in AUTH_SOURCES or not isinstance(instances, dict):
+            if name not in FORGES or not isinstance(instances, dict):
                 raise ValueError
             for value in instances.values():
                 if not isinstance(value, str) or token_text(value.encode('ascii') + b'\n') != value:
@@ -58,22 +55,11 @@ def _prompt(name: str, instance: str) -> str:
     return token_text(value.encode('ascii') + b'\n')
 
 
-def _config_text(path: Path) -> str:
-    try:
-        return path.read_text(encoding='utf-8')
-    except FileNotFoundError:
-        return ''
-
-
 def configure_token(name: str, token_file: str | None) -> str:
     config = config_path()
-    original = _config_text(config)
-    options = dict(sources(tomllib.loads(original)).get(name, {}))
-    options.pop('enabled', None)
-    options.pop('interval', None)
-    if 'username' not in options:
-        raise ValueError(f'set username and any custom instance in [source.{name}] first')
-    forge = AUTH_SOURCES[name](**options)
+    original = read_config(config)
+    _, _, options = split_options(name, sources(tomllib.loads(original)).get(name, {}))
+    forge = FORGES[name](**options)
     if not forge.api_url.startswith('https://'):
         raise ValueError('authentication requires an HTTPS instance')
 
@@ -81,15 +67,15 @@ def configure_token(name: str, token_file: str | None) -> str:
         token = _prompt(name, forge.origin)
     else:
         try:
-            token = forge.read_token(Path(token_file).expanduser())
-        except RuntimeError as err:
-            raise ValueError(str(err)) from None
+            token = token_text(read_private(Path(token_file).expanduser(), 4096))
+        except (OSError, ValueError):
+            raise ValueError('token file must be private, owned by you and contain one token') from None
 
     secret_file = config.with_name('secrets.toml')
     directory = os.open(config.parent, os.O_DIRECTORY | os.O_RDONLY)
     try:
         fcntl.flock(directory, fcntl.LOCK_EX)
-        if _config_text(config) != original:
+        if read_config(config) != original:
             raise ValueError('configuration changed; run auth again')
         tokens = _secrets(secret_file)
         entries = tokens.setdefault(name, {})
@@ -100,7 +86,7 @@ def configure_token(name: str, token_file: str | None) -> str:
         sections = [f'[tokens.{source}]\n' + ''.join(
             f'{json.dumps(key)} = {json.dumps(value)}\n' for key, value in sorted(values.items()))
             for source, values in sorted(tokens.items())]
-        write_private(secret_file, '\n'.join(sections).encode('ascii'))
+        replace_file(secret_file, '\n'.join(sections).encode('ascii'))
     finally:
         os.close(directory)
     return forge.origin

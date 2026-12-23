@@ -7,7 +7,7 @@ from worklog.config import SOURCES
 
 class GitLabTests(unittest.TestCase):
     def test_failed_page_leaves_the_instance_checkpoint_unchanged(self):
-        importer = SOURCES['gitlab'](username='alice', instances=['gitlab.example.org'])
+        importer = SOURCES['gitlab'](username='alice', instance='gitlab.example.org')
         now = datetime.now(UTC)
         key = 'gitlab.example.org/alice'
         previous = (now.date() - timedelta(days=4)).isoformat()
@@ -50,13 +50,12 @@ class GitLabTests(unittest.TestCase):
 
     def test_authenticated_feed_has_its_own_backfill(self):
         api = 'https://gitlab.example.org/api/v4'
-        importer = SOURCES['gitlab'](username='alice', instance=api, backfill_days=7,
-                                     token_files={api: '/unused/test-token'})
+        importer = SOURCES['gitlab'](username='alice', instance=api, backfill_days=7)
+        importer.use_tokens({api: 'fixture'})
         today = datetime.now(UTC).date()
         cursor = {'checked': {'gitlab.example.org/alice': today.isoformat()}}
         auth = {'Authorization': 'Bearer fixture'}
-        with (patch.object(importer, 'read_token', return_value='fixture'),
-              patch.object(importer, 'request', side_effect=[({'username': 'alice'}, {}), ([], {})]) as request):
+        with patch.object(importer, 'request', side_effect=[({'username': 'alice'}, {}), ([], {})]) as request:
             checkpoint, = importer.poll('desk', cursor)
         request.assert_called_with(api, 'events', auth, after=(today - timedelta(days=9)).isoformat(),
                                    sort='desc', per_page=100, page=1)

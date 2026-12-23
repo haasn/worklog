@@ -33,33 +33,27 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(events(self.root, '2026', after=result[0]['ts'], before=result[1]['ts']),
                          result[:1])
 
-    def test_forge_reference_enrichment(self):
-        event = dict(self.event, source='gitlab', data={'repository_id': 9})
-        self.writer.append([event])
-        named = dict(event, data=dict(event['data'], repository='org/repo', item_kind='pull_request', item_number=11))
-        self.assertEqual(self.writer.append([named]), {'updated': 1})
-        renamed = dict(named, data=dict(named['data'], repository='org/renamed'))
-        self.assertEqual(self.writer.append([renamed, event]), {'duplicate': 2})
-        self.assertEqual(events(self.root)[0]['data'], named['data'])
+    def test_replay_only_adds_details(self):
+        for old, new, expected in (
+                ({'data': {'repository_id': 9}}, {'data': {'repository_id': 9, 'repository': 'org/repo'}}, None),
+                ({'data': {'title_matches': ['a'], 'category': 'x'}}, {'data': {'title': 'a b', 'category': 'y'}},
+                 {'data': {'title_matches': ['a'], 'category': 'x', 'title': 'a b'}}),
+                ({}, {'branch': 'topic', 'data': {'subject': 'a: b'}}, None),
+                ({'branch': 'topic'}, {'branch': 'bob/repo:topic'}, None),
+                ({'branch': 'topic', 'data': {'subject': 'a'}}, {'branch': 'renamed'}, 'duplicate')):
+            with self.subTest(old=old, new=new):
+                event = dict(self.event, id=str(old))
+                self.writer.append([dict(event, **old)])
+                known = expected == 'duplicate'
+                self.assertEqual(self.writer.append([dict(event, **new)]), {'duplicate' if known else 'updated': 1})
+                self.assertEqual(self.writer.append([dict(event, **old)]), {'duplicate': 1})
+                result, = (row for row in events(self.root) if row['id'] == event['id'])
+                expected = old if known else expected or new
+                self.assertEqual({key: result.get(key) for key in ('branch', 'data')},
+                                 {key: expected.get(key) for key in ('branch', 'data')})
+        self.writer.append([dict(self.event, id='item', data={'item_number': 1})])
         with self.assertRaisesRegex(ValueError, 'conflicting'):
-            self.writer.append([dict(named, data=dict(named['data'], item_number=12))])
-
-    def test_replay_adds_missing_details_only(self):
-        event = dict(self.event, source='git')
-        self.writer.append([event])
-        detailed = dict(event, branch='topic', data={'subject': 'a: b'})
-        self.assertEqual(self.writer.append([detailed]), {'updated': 1})
-        self.assertEqual(self.writer.append([event, dict(event, branch='renamed')]), {'duplicate': 2})
-        result, = events(self.root)
-        self.assertEqual((result['branch'], result['data']), ('topic', {'subject': 'a: b'}))
-
-    def test_replay_adds_the_repository_of_a_branch(self):
-        event = dict(self.event, source='github', branch='topic')
-        qualified = dict(event, branch='bob/repo:topic')
-        self.writer.append([event])
-        self.assertEqual(self.writer.append([qualified]), {'updated': 1})
-        self.assertEqual(self.writer.append([event]), {'duplicate': 1})
-        self.assertEqual(events(self.root)[0]['branch'], 'bob/repo:topic')
+            self.writer.append([dict(self.event, id='item', data={'item_number': 2})])
 
     def test_partial_tail_and_corruption(self):
         self.writer.append([self.event])

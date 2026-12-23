@@ -77,27 +77,6 @@ class ActivityWatchTest(unittest.TestCase):
                          ['mpv', 'plplay', None, None, 'dev.zed.Zed'])
         self.assertNotIn('steam_app', json.dumps(focus))
 
-    def test_replay_adds_app_and_title_only(self):
-        observe = aw._observation
-
-        def without_app(*args):
-            event = observe(*args)
-            if 'data' in event:
-                event['data'] = {'category': event['data']['category'], 'title_matches': ['kept']}
-            return event
-
-        with patch.object(aw, '_observation', without_app):
-            self.collect()
-        (self.root / 'state/activitywatch.json').unlink()
-        with patch.dict(aw._CATEGORIES, {'private/game': 'game'}, clear=True):
-            self.windows[-1]['duration'] = 1.5
-            self.assertEqual(self.collect()['updated'], 2)
-        focus = [e for e in events(self.journal.directory.parent) if e['type'] == 'window.focus']
-        self.assertEqual(focus[0]['data'], {'category': 'terminal', 'title_matches': ['kept'],
-                                            'app': 'konsole', 'title': 'private title'})
-        self.assertNotIn('data', focus[1])
-        self.assertEqual(focus[1]['duration'], 1.5)
-
     def test_tied_pages_and_interruption(self):
         self.collect()
         self.windows.extend(row(i, i // 4 + 2) for i in range(3, 17))

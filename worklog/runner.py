@@ -1,17 +1,15 @@
 import fcntl
 import json
-import os
-import tempfile
 from collections import Counter
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .config import SOURCES, Config
+from .config import FORGES, SOURCES, Config
 from .credentials import tokens_for
-from .importers.forge import PublicForge
-from .journal import Journal, sync_dir
+from .files import replace_file
+from .journal import Journal
 
 
 def now() -> str:
@@ -38,15 +36,7 @@ def read_state(path: Path) -> dict:
 
 def save_state(path: Path, state: dict) -> None:
     path.parent.mkdir(mode=0o700, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        try:
-            tmp.write(json.dumps(state, allow_nan=False).encode() + b'\n')
-            tmp.flush()
-            os.fsync(tmp.fileno())
-            os.replace(tmp.name, path)
-            sync_dir(path.parent)
-        finally:
-            Path(tmp.name).unlink(missing_ok=True)
+    replace_file(path, json.dumps(state, allow_nan=False).encode() + b'\n')
 
 
 def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
@@ -66,11 +56,8 @@ def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
             save_state(path, state)
     counts = Counter()
     try:
-        options = config.options.get(name, {})
-        if issubclass(SOURCES[name], PublicForge) and 'username' not in options:
-            raise ValueError(f'set username in [source.{name}] first')
-        importer = SOURCES[name](**options)
-        if isinstance(importer, PublicForge):
+        importer = SOURCES[name](**config.options.get(name, {}))
+        if name in FORGES:
             importer.use_tokens(tokens_for(name))
         revision = getattr(importer, 'revision', 1)
         # Replay everything once to add what an older version did not record.

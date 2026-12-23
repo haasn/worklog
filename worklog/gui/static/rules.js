@@ -3,6 +3,7 @@ import {el} from './dom.js';
 import {fieldName, rank} from './fields.js';
 import {addRegex, addValue, listPatterns} from './patterns.js';
 import {closePopover, openPopover} from './picker.js';
+import {describeMatches} from './text.js';
 
 /** Branches say the most about a task. */
 const order = field => field === 'branch' ? -1 : rank(field);
@@ -36,7 +37,7 @@ export async function askRules(anchor, {title, action, describe = () => '', patt
       let text;
       try {
         const result = await post('/api/match', {patterns: added(), projects});
-        text = `${count === 1 ? 'Matches' : 'Together, they match'} ${result.count.toLocaleString()} ${result.count === 1 ? 'entry' : 'entries'}${describe(result)}`;
+        text = describeMatches(result, count > 1) + describe(result);
       } catch (error) {
         text = error.message;
       }

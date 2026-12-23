@@ -12,7 +12,8 @@ const options = {
     {key: 'window_id', label: 'Show full titles of these apps', lines: true, regex: true, hint: 'Regular expressions, one per line.'},
   ],
   claude: [path], fish: [path], pi: [path], zed: [path],
-  git: [{...path, placeholder: '~/dev'}, {key: 'identities', label: 'Only updates by', lines: true, hint: 'Your email addresses, one per line. Leave empty for everyone.'}],
+  git: [{...path, placeholder: 'The directory of your repositories'}, {key: 'identities', label: 'Only updates by', lines: true, hint: 'Your email addresses, one per line. Leave empty for everyone.'},
+    {key: 'trailers', label: 'Trailers of commit messages to record', lines: true, hint: 'One per line, by default fixes, closes and see-also.'}],
   github: account, gitlab: [...account, backfill], forgejo: [...account, backfill],
 };
 const interval = {key: 'interval', label: 'At most every', placeholder: 'Every import, or for example 12h'};
@@ -31,13 +32,8 @@ const summary = ({value, token}) => [value ? value.enabled === false ? 'Manual' 
   value?.username, value?.interval && `every ${value.interval}`, value && token && 'with token'].filter(Boolean).join(' · ');
 
 function editSource(source) {
-  const {name, table, value, token} = source;
+  const {name, value, token} = source;
   const old = {...value};
-  if (name === 'activitywatch' && 'title_regex' in old) {
-    // The former name of the same option.
-    old.window_title = [...list(old.window_title), old.title_regex];
-    delete old.title_regex;
-  }
   const enabled = el('input', {type: 'checkbox', checked: value ? value.enabled !== false : true});
   const fields = [...options[name], interval].map(option => {
     const text = list(old[option.key]).join('\n');
@@ -57,7 +53,7 @@ function editSource(source) {
     }
     submit.disabled = true;
     try {
-      await edit(`Saved ${sourceName(name)}`, ['config', {changes: [{table, value: result, expected: value}]}]);
+      await edit(`Saved ${sourceName(name)}`, ['config', {changes: [{table: ['source', name], value: result, expected: value}]}]);
       dialog.close();
     } catch (error) {
       problem.textContent = error.message;

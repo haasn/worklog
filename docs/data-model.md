@@ -50,9 +50,9 @@ The issue, comment, review or commit which an entry is about can have a web page
 
 For records without IDs, derive a stable fingerprint from immutable source fields and scope it to the originating history. Distinguish repeated identical records at the same timestamp with an occurrence number where possible. File offsets alone are not identities after compaction. Document sources where exact distinction is impossible.
 
-The writer suppresses repeats in its own daily file. Readers also deduplicate across machines. Ignore differences in `machine` for otherwise identical copies. For a growing heartbeat with the same start and payload, take the largest observed duration, never the sum. Append an extension only if it increases the known duration. Flag other conflicting payloads for inspection rather than silently choosing a winner. Source edits and deletions are not automatically mirrored.
+The writer suppresses repeats in its own daily file. Readers also deduplicate across machines. Ignore differences in `machine` for otherwise identical copies. For a growing heartbeat with the same start and payload, take the largest observed duration, never the sum. Append an extension only if it increases the known duration. Report an error if two copies differ in what happened, when, or to which repository, issue or pull request, rather than silently choosing a winner. Source edits and deletions are not automatically mirrored.
 
-A replay can add details which were not recorded before, as listed in `_ENRICHABLE` in `journal.py`, and a branch. Keep the first known value, since a repository, branch or issue can be renamed; differing item references still conflict. IDs must not change when recording more.
+A replay can add a branch and any `data` which was not recorded before. The first known value of each is kept, since a repository, branch or issue can be renamed. IDs must not change when recording more.
 
 A shell command, an editor save and a commit are distinct observations even if simultaneous. Preventing overlapping work time from being counted twice is a reporting concern, not deduplication.
 

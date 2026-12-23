@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from worklog.cli import main
-from worklog.config import Config, config_path, configure, edit_tables, set_enabled
+from worklog.config import Config, check_source, config_path, configure, edit_tables, set_enabled
 
 
 class ConfigTest(unittest.TestCase):
@@ -20,7 +20,7 @@ class ConfigTest(unittest.TestCase):
         self.file.parent.mkdir()
 
     def test_edit_preserves_comments_and_other_importers(self):
-        self.file.write_text("[importers.pi]\npath = 'old#path' # keep\n[importers.claude]")
+        self.file.write_text("[source.pi]\npath = 'old#path' # keep\n[source.claude]")
         path = 'example #1 "sessions"'
         set_enabled('pi', False)
         config = Config.load()
@@ -34,7 +34,7 @@ class ConfigTest(unittest.TestCase):
         self.assertNotIn('claude', Config.load().enabled)
 
     def test_configure_manual_profile_and_validate_before_saving(self):
-        configure('gitlab', ['username=alice', 'instances=one.example'])
+        configure('gitlab', ['username=alice', 'instance=one.example'])
         self.assertNotIn('gitlab', Config.load().enabled)
         self.assertEqual(Config.load().options['gitlab']['instance'], 'one.example')
         configure('gitlab', ['instance=three.example', 'backfill_days=60'])
@@ -45,6 +45,12 @@ class ConfigTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 configure('gitlab', ['username=bob', invalid])
             self.assertEqual(self.file.read_bytes(), before)
+
+    def test_source_settings_are_checked(self):
+        for name, options in (('fish', {'path': 5}), ('git', {'path': ''}), ('git', {'path': '/', 'trailers': ['subject']}), ('activitywatch', {'port': '5600'}),
+                              ('activitywatch', {'port': 0}), ('pi', {'port': 5600})):
+            with self.subTest(name=name, options=options), self.assertRaises(ValueError):
+                check_source(name, options)
 
     def test_shown_titles_are_not_passed_to_the_importer(self):
         configure('activitywatch', [r'window_title=\bGit'])
@@ -63,36 +69,25 @@ class ConfigTest(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'github.interval'):
                 configure('github', [f'interval={value}'])
             self.assertEqual(self.file.read_bytes(), before)
-        self.file.write_text('[importers.github]\ninterval = 12\n')
+        self.file.write_text('[source.github]\ninterval = 12\n')
         with self.assertRaisesRegex(ValueError, 'github.interval'):
             Config.load()
 
-    def test_configure_instance_replaces_legacy_list(self):
-        self.file.write_text('[importers.gitlab]\nusername = "alice"\n'
-                             'instances = ["old.example", "new.example"] # keep\n')
-        configure('gitlab', ['instance=new.example'])
-        self.assertEqual(Config.load().enabled['gitlab'], {'username': 'alice', 'instance': 'new.example'})
-        self.assertIn('# keep', self.file.read_text())
-
     def test_cli_rejects_multiple_instances_without_saving(self):
-        for key in ('instance', 'instances'):
-            with self.subTest(key=key), redirect_stderr(io.StringIO()) as errors:
-                self.assertEqual(main(['config', 'gitlab', 'username=alice', f'{key}=one.example,two.example']), 1)
-                self.assertIn('only one instance', errors.getvalue())
-                self.assertFalse(self.file.exists())
+        with redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(main(['config', 'gitlab', 'username=alice', 'instance=one.example,two.example']), 1)
+        self.assertIn('only one instance', errors.getvalue())
+        self.assertFalse(self.file.exists())
 
-    def test_source_section_replaces_importers(self):
-        self.file.write_text('[importers.pi]\n[source.claude]\n')
-        for name in ('pi', 'claude', 'zed'):
+    def test_configure_adds_missing_sections(self):
+        self.file.write_text('[source.claude]\n')
+        for name in ('claude', 'zed'):
             configure(name, ['interval=2h'])
-        self.assertEqual(self.file.read_text(), '[importers.pi]\ninterval = "2h"\n[source.claude]\ninterval = "2h"\n'
+        self.assertEqual(self.file.read_text(), '[source.claude]\ninterval = "2h"\n'
                                                 '\n[source.zed]\nenabled = false\ninterval = "2h"\n')
-        self.file.write_text('[importers.pi]\n[source.pi]\n')
-        with self.assertRaisesRegex(ValueError, 'both'):
-            Config.load()
 
     def test_reject_unsupported_edits_without_overwriting(self):
-        for original in ('importers.pi.enabled = true', 'importers = { pi = {} }', '[invalid'):
+        for original in ('source.pi.enabled = true', 'source = { pi = {} }', '[invalid'):
             with self.subTest(original=original):
                 self.file.write_text(original)
                 with self.assertRaises(ValueError):

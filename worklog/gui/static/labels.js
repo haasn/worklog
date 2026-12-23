@@ -5,6 +5,7 @@ import {fieldName, nextColor, patternName, pickAttribute, pickValue} from './fie
 import {addRegex, addValue, listPatterns, patternKey, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
 import {edit, keepFilter, link, project, state, timezone} from './state.js';
+import {byName, countSessions, describeMatches, plural} from './text.js';
 import {hours, timeLabel} from './time.js';
 
 const projectIds = () => state.report.projects.map(row => row.id);
@@ -103,7 +104,7 @@ export function editLabel(kind, record = {}) {
       // Projects which already have an order need no question.
       const shared = kind === 'projects' ? result.shared.filter(({project_id: id}) =>
         !record.over?.includes(id) && !project(id)?.over.includes(draft.id)) : [];
-      matches.replaceChildren(el('p', null, `Matches ${result.count.toLocaleString()} ${result.count === 1 ? 'entry' : 'entries'}${latest ?? ''}`),
+      matches.replaceChildren(el('p', null, describeMatches(result) + (latest ?? '')),
         ...shared.map(({project_id: id, count: number}) => {
           const other = project(id);
           const option = (value, label) => el('label', null, el('input', {type: 'radio', name: `over-${id}`, checked: winners.get(id) === value,
@@ -232,7 +233,7 @@ export function editLabel(kind, record = {}) {
 }
 
 export function labelPage(kind) {
-  const rows = [...state.report[kind]].sort((a, b) => a.archived - b.archived || a.name.localeCompare(b.name));
+  const rows = [...state.report[kind]].sort((a, b) => a.archived - b.archived || byName(a, b));
   const noun = kind === 'projects' ? 'project' : 'task';
   return [
     el('header', {class: 'page-header'}, el('h1', null, kind === 'projects' ? 'Projects' : 'Tasks'),
@@ -257,7 +258,7 @@ function pickBranchTask(anchor, row) {
     label: 'Task', placeholder: 'Add to task…',
     items: [
       {label: 'New task…', pick: () => editLabel('tasks', {name: row.branch, patterns: addValue({}, 'branch', row.branch), projects: row.projects.length === 1 ? row.projects : []})},
-      ...tasks.sort((a, b) => a.name.localeCompare(b.name)).map(task => ({label: task.name, color: task.color, heading: 'Add to',
+      ...tasks.sort(byName).map(task => ({label: task.name, color: task.color, heading: 'Add to',
         pick: () => edit(`Added to ${task.name}`, saveTask({...task, patterns: addValue(task.patterns, 'branch', row.branch)})).catch(() => {})})),
     ],
   });
@@ -309,7 +310,7 @@ export function branchReview(unassigned) {
     }).sort((a, b) => b.seconds - a.seconds || b.last.localeCompare(a.last));
     list.replaceChildren(...rows.slice(0, allBranches ? rows.length : 10).map(row => el('li', null,
       el('span', {class: 'branch-name'}, row.projects.map(id => dot(project(id)?.color)), link({branch: row.branch}, 'report', row.branch)),
-      el('span', {class: 'muted'}, row.seconds ? `${row.sessions} ${row.sessions === 1 ? 'session' : 'sessions'}, ${hours(row.seconds)} without a task` : row.projects.map(id => project(id)?.name).join(', ')),
+      el('span', {class: 'muted'}, row.seconds ? `${countSessions(row.sessions)}, ${hours(row.seconds)} without a task` : row.projects.map(id => project(id)?.name).join(', ')),
       el('button', {type: 'button', 'data-focus': `branch-${row.branch}`, 'aria-haspopup': 'listbox', 'aria-label': `Task for ${row.branch}`,
         onclick: event => pickBranchTask(event.currentTarget, row)}, 'Task…'))));
     more.hidden = allBranches || rows.length <= 10;
@@ -350,7 +351,7 @@ export function firstRun(recorded) {
       const box = el('input', {type: 'checkbox', onchange: () => { button.disabled = !rows.some(row => row.box.checked); }});
       const name = el('input', {value: item.value.split('/').at(-1), 'aria-label': `Name for ${item.value}`, oninput: () => { box.checked = true; button.disabled = false; }});
       return {item, box, name, node: el('li', null, el('label', null, box, el('span', null, suggestionText(item))), name,
-        el('small', null, `${item.count.toLocaleString()} entries`))};
+        el('small', null, plural(item.count, 'entry', 'entries')))};
     });
     list.replaceChildren(...(rows.length ? rows.map(row => row.node) : [el('li', null, 'No recent activity to suggest projects from.')]));
     button.addEventListener('click', () => {
@@ -372,7 +373,7 @@ export function firstRun(recorded) {
         ids.push(id);
         return {id, draft: {...item, color}};
       });
-      edit(created.length === 1 ? 'Created 1 project' : `Created ${created.length} projects`, saveProjects(...created)).catch(() => {});
+      edit(`Created ${plural(created.length, 'project', 'projects')}`, saveProjects(...created)).catch(() => {});
     });
   }).catch(error => list.replaceChildren(el('li', {class: 'problem'}, error.message)));
   return el('section', {class: 'card padded first-run'}, el('h2', null, 'Choose your projects'),

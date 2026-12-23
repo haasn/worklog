@@ -5,6 +5,7 @@ import {pickAttribute, patternName} from './fields.js';
 import {addRegex, addValue, listPatterns, patternKey, patternTable, removeRegex} from './patterns.js';
 import {closePopover, openPopover} from './picker.js';
 import {edit, project, state} from './state.js';
+import {describeMatches} from './text.js';
 
 /** Save all rules as a single edit. */
 export const saveExclusions = patterns => ['config', {changes: [
@@ -38,7 +39,7 @@ function ruleForm(anchor, {key = '', regex = '', old}) {
     matches.textContent = '';
     if (expression.value) timer = setTimeout(async () => {
       const text = await post('/api/match', {patterns: add({})}).then(
-        result => `Matches ${result.count.toLocaleString()} ${result.count === 1 ? 'entry' : 'entries'}${describeLoss(result)}`, error => error.message);
+        result => describeMatches(result) + describeLoss(result), error => error.message);
       if (request === generation) matches.textContent = text;
     }, 150);
   }

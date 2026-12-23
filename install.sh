@@ -81,12 +81,12 @@ if [[ ! -e $config/worklog/config.toml && ! -L $config/worklog/config.toml ]]; t
     if [[ -f $data/zed/db/0-stable/db.sqlite ]]; then
         offer zed 'Zed command palette history'
     fi
-    for git in "$HOME/dev/.git" "$HOME/dev"/*/.git; do
-        if [[ -e $git ]]; then
-            offer git 'repositories under ~/dev'
-            break
+    if command -v git >/dev/null && [[ -t 0 ]]; then
+        read -r -p 'Import Git history of the repositories in this directory (leave empty for none): ' repositories || repositories=
+        if [[ $repositories ]]; then
+            "$launcher" config git "path=$repositories" enabled=true
         fi
-    done
+    fi
     if command -v aw-server-rust >/dev/null || command -v aw-server >/dev/null; then
         offer activitywatch 'server executable; requires a running server and watchers'
     fi

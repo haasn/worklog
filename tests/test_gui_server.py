@@ -1,6 +1,8 @@
 import json
 import unittest
+from contextlib import redirect_stderr
 from http.client import HTTPConnection
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -39,7 +41,7 @@ class GuiServerTest(unittest.TestCase):
         self.assertEqual(self.server.server_address[0], '127.0.0.1')
         status, headers, body = self.request('GET', '/')
         self.assertEqual((status, body), (200, b'<h1>Worklog</h1>'))
-        self.assertIn("style-src 'self' 'unsafe-inline'", headers['Content-Security-Policy'])
+        self.assertIn("default-src 'self'", headers['Content-Security-Policy'])
         status, headers, body = self.request('GET', '/app.js?version=1')
         self.assertEqual((status, headers['Content-Type'], body),
                          (200, 'text/javascript; charset=utf-8', b'export {};'))
@@ -61,6 +63,11 @@ class GuiServerTest(unittest.TestCase):
         self.dispatch.side_effect = ValueError('unknown task')
         status, _, body = self.request('GET', '/api/report')
         self.assertEqual((status, json.loads(body)), (400, {'error': 'unknown task'}))
+        self.dispatch.side_effect = TypeError('private')
+        with redirect_stderr(StringIO()):
+            status, _, body = self.request('GET', '/api/report')
+        self.assertEqual(status, 500)
+        self.assertNotIn(b'private', body)
 
     def test_rejects_foreign_requests_and_non_object_mutations(self):
         good = {'Origin': self.server.url, 'Content-Type': 'application/json'}

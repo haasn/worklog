@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import NamedTuple
 
+from ..config import FORGES
 from .matching import SECOND, Entry, Owners, microseconds
 from .patterns import EXCLUDED
 
@@ -14,7 +15,6 @@ from .patterns import EXCLUDED
 MIN_SWITCH = 15 * 60 * SECOND
 # Unmatched time below this belongs to the work both before and after it.
 MAX_GAP = 30 * 60 * SECOND
-_FORGES = {'github', 'gitlab', 'forgejo'}
 _PRESENCE = {'desktop.idle', 'desktop.active'}
 # Focus can be accidental, so it only extends work which something else proves.
 _SOFT = {'window.focus'}
@@ -125,7 +125,7 @@ def _activity(entries: list[Entry], owners: list[Owners]) -> list[Item]:
         machine = entry.event['machine']
         # A point is a deliberate action, even if the desktop seemed idle. The
         # poller's machine says nothing about where a forge action happened.
-        if entry.start == entry.end or machine not in idle or entry.event['source'] in _FORGES:
+        if entry.start == entry.end or machine not in idle or entry.event['source'] in FORGES:
             result.append(Item(entry.start, entry.end, index, owner))
         else:
             result.extend(Item(*window, index, owner)
@@ -324,17 +324,21 @@ def _extend(edited: Session, detected: Session) -> None:
 
 
 def _covers(records: Iterable[dict]) -> list[tuple[Window, dict]]:
+    """Divide the time between edits. The time of a session wins over what another only covers."""
     result: list[tuple[Window, dict]] = []
-    def bounds(record: dict) -> tuple[str, str]:
-        return (min(record.get('cover_start', record['start']), record['start']),
-                max(record.get('cover_end', record['end']), record['end']))
-
-    for record in sorted(records, key=lambda record: (bounds(record)[0], record['id'])):
-        start, end = map(microseconds, bounds(record))
+    for record in sorted(records, key=lambda record: (record['start'], record['id'])):
+        own_start, own_end = microseconds(record['start']), microseconds(record['end'])
+        start = min(microseconds(record.get('cover_start', record['start'])), own_start)
+        end = max(microseconds(record.get('cover_end', record['end'])), own_end)
         if result:
-            start = max(start, result[-1][0][1])  # Concurrent edits can overlap.
-        if start < min(end, microseconds(record['end'])):
-            result.append(((start, end), record))
+            (left, right), previous = result[-1]
+            # Concurrent edits can overlap.
+            right = min(right, max(microseconds(previous['end']), own_start))
+            if right >= own_end:
+                continue
+            result[-1] = (left, right), previous
+            start = max(start, right)
+        result.append(((start, end), record))
     return result
 
 

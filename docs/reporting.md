@@ -27,7 +27,7 @@ The detected project (`project`) is the one recorded with the observation. Other
 - Overlapping activity counts once, across sources and machines. Recorded desktop idle time ends measured activity on that machine; forge events and other single points are unaffected.
 - An edited session replaces detection in the time it covers. It keeps growing with matching activity, except at an edge you moved. It is never split automatically. **Back to automatic** drops the edit.
 - Work without a task belongs to the previous task of its project in the session, or else to the next one. Only entries which match several tasks conflict until you choose one.
-- Choosing a task for a part applies to all work on that project in the session. If the session has a single project, or for edits made by older versions, it applies to the whole session as far as the task is linked to its projects.
+- Choosing a task for a part applies to all work on that project in the session. If the session has a single project, or the edit does not name one, it applies to the whole session as far as the task is linked to its projects.
 - A session outside all projects without a task is **unclaimed** as a whole. Otherwise, all of its time counts towards its parts.
 
 ## Accounting

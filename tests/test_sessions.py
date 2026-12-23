@@ -214,6 +214,9 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(self.spans([], edit(0, 30, task_id='A')), [(0, 30, 'A')])
         self.assertEqual(self.spans(events + points(65, 85, 'b'), edit(0, 65, task_id=None)),
                          [(0, 65, None), (65, 85, 'B')])
+        # Time which was cut from one session can be part of another.
+        self.assertEqual(self.spans(events, edit(30, 60, cover=(0, 60)), edit(10, 20)), [(0, 20, 'A'), (30, 60, 'A')])
+        self.assertEqual(self.spans(events, edit(0, 30, cover=(0, 60)), edit(40, 60)), [(0, 30, 'A'), (40, 60, 'A')])
         # A deleted task falls back to detection.
         self.assertEqual(self.spans(events, edit(0, 60, task_id='gone')), [(0, 60, 'A')])
 
