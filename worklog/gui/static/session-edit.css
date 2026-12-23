@@ -4,7 +4,7 @@
 .session-edit .dialog-body { min-width: 0; }
 .session-edit-summary { margin: 16px 0; text-align: center; font-size: 21px; font-weight: 650; }
 .session-edit-summary small { margin-inline: 5px; font-size: 15px; font-weight: 500; }
-.session-edit-scrub { position: relative; margin-inline: 10px; height: 34px; background: var(--well); border-radius: 6px; }
+.session-edit-scrub { position: relative; margin-inline: 10px; height: 34px; background: var(--bg-2); border-radius: 6px; }
 .session-edit-band { position: absolute; inset-block: 0; background: #477f80; border-radius: inherit; }
 .session-edit-band.split { background: linear-gradient(to right, #8878cc var(--split-left), transparent 0 var(--split-right), #429e92 0); }
 .session-edit-scrub input {
@@ -26,7 +26,7 @@
   cursor: ew-resize;
   width: 16px;
   height: 40px;
-  border: 1px solid var(--well);
+  border: 1px solid var(--bg-2);
   border-radius: 6px;
   background: linear-gradient(to right, #dbfaf3 44%, #396962 44% 56%, #dbfaf3 56%);
 }
@@ -36,7 +36,7 @@
   cursor: ew-resize;
   width: 18px;
   height: 42px;
-  border: 1px solid var(--well);
+  border: 1px solid var(--bg-2);
   border-radius: 6px;
   background: linear-gradient(to right, #dbfaf3 44%, #396962 44% 56%, #dbfaf3 56%);
 }
@@ -47,11 +47,11 @@
 .session-edit-fields input { min-width: 0; width: 100%; }
 .session-edit-joins { flex-wrap: wrap; margin-top: 12px; }
 .session-edit-joins button { padding: 3px 8px; min-height: 28px; }
-.session-edit-joins [aria-pressed=true] { color: var(--mint); background: #203b3b; border-color: #315452; }
+.session-edit-joins [aria-pressed=true] { color: var(--primary); background: #203b3b; border-color: #315452; }
 .session-edit-hint { display: block; margin-top: 8px; }
 .session-edit-hint:empty { display: none; }
 .session-edit-list { margin: 0 0 12px; padding: 0; list-style: none; }
 .session-edit-item { padding: 8px 0; }
-.session-edit-item + .session-edit-item { border-top: 1px solid var(--line); }
+.session-edit-item + .session-edit-item { border-top: 1px solid var(--border); }
 .session-edit-item small, .session-edit-preview small { display: block; }
-.session-edit-preview { padding: 8px 14px; background: var(--well); border: 1px solid var(--line); border-radius: 11px; }
+.session-edit-preview { padding: 8px 14px; background: var(--bg-2); border: 1px solid var(--border); border-radius: 11px; }

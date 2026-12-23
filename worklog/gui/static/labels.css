@@ -15,7 +15,7 @@ dialog.label-editor {
 .label-editor .label-editor-header .spacer { min-width: min(14rem, 70%); }
 .label-editor-header h2 {
   margin-left: .3rem;
-  color: var(--muted);
+  color: var(--text-2);
   font-size: .7rem;
   letter-spacing: .13em;
   text-transform: uppercase;
@@ -44,7 +44,7 @@ dialog.label-editor {
 .label-metric small { display: block; }
 .label-editor .label-editor-body { min-height: 0; padding-block: 0; overflow-y: auto; }
 .label-editor-body > section { padding-block: 1rem; }
-.label-editor-body > section + section { border-top: 1px solid var(--line); }
+.label-editor-body > section + section { border-top: 1px solid var(--border); }
 .label-editor-body > .problem { margin-block: 0 1rem; }
 .label-editor-body .section-heading { margin-bottom: .5rem; }
 .label-editor .label-scope,
@@ -52,14 +52,14 @@ dialog.label-editor {
 .label-scope .row { gap: .35rem; max-width: 100%; overflow-wrap: anywhere; }
 .label-editor .label-remove { padding: 0 .35rem; min-height: 1.5rem; flex: none; }
 .label-rule-well {
-  background: var(--well);
-  border: 1px solid var(--line);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
   border-radius: 11px;
   padding: .35rem .85rem;
 }
 .label-editor :is(.label-rule-well, .label-branch-rows) > p { padding-block: .4rem; }
 .label-rule-row { display: flex; align-items: center; gap: .5rem; padding-block: .3rem; }
-.label-rule-row + .label-rule-row { border-top: 1px solid var(--line); }
+.label-rule-row + .label-rule-row { border-top: 1px solid var(--border); }
 .label-editor .label-rule-edit {
   flex: 1;
   min-width: 0;
@@ -68,21 +68,21 @@ dialog.label-editor {
   border-color: transparent;
   background: transparent;
 }
-.label-editor .label-rule-edit:hover { color: var(--mint); }
+.label-editor .label-rule-edit:hover { color: var(--primary); }
 .label-rule-edit small { display: block; }
 .label-editor code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .label-branch-rows { max-height: 17.75rem; overflow: auto; scrollbar-width: thin; }
 .label-branch-search { width: 100%; margin-bottom: .5rem; }
 .label-editor .label-branch-toggle { padding-inline: 0; text-align: left; }
-.label-recent { border-top: 1px solid var(--line); margin-top: .5rem; padding-top: .5rem; }
+.label-recent { border-top: 1px solid var(--border); margin-top: .5rem; padding-top: .5rem; }
 .label-editor .label-branch-offers { gap: .125rem .375rem; }
 .label-editor .label-branch-offers button { max-width: 100%; text-align: left; overflow-wrap: anywhere; }
 .label-shared {
   margin-bottom: 1rem;
   padding: .15rem .85rem;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--line) 32%, var(--panel));
+  background: color-mix(in srgb, var(--border) 32%, var(--panel));
 }
 .label-shared > summary {
   display: flex;
@@ -105,7 +105,7 @@ dialog.label-editor {
   gap: .45rem;
   align-items: center;
   padding-block: .55rem;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
 .label-pair > div:first-child > small { display: block; }
@@ -117,10 +117,10 @@ dialog.label-editor {
   min-width: 0;
   padding: .6rem .85rem;
   border-radius: 9px;
-  background: var(--well);
+  background: var(--bg-2);
 }
-.label-breakdown h3 { color: var(--mint); margin-bottom: .25rem; }
-.label-breakdown section + section { margin-top: .5rem; padding-top: .6rem; border-top: 1px solid var(--line); }
+.label-breakdown h3 { color: var(--primary); margin-bottom: .25rem; }
+.label-breakdown section + section { margin-top: .5rem; padding-top: .6rem; border-top: 1px solid var(--border); }
 .label-evidence { padding-block: .25rem; }
 .label-evidence > code { display: block; margin-block: .125rem .25rem; }
 .label-hit {
@@ -129,11 +129,11 @@ dialog.label-editor {
   gap: .5rem;
   align-items: baseline;
   padding-left: .6rem;
-  border-left: 2px solid var(--line);
+  border-left: 2px solid var(--border);
 }
 .label-rest { padding-left: .75rem; }
 .label-editor .label-editor-footer { flex-wrap: wrap; }
-.label-editor .label-editor-footer .danger { color: var(--danger); }
+.label-editor .label-editor-footer .danger { color: var(--bad); }
 @media (max-width: 35rem) {
   .label-editor .label-editor-header { gap: .4rem; }
   .label-editor-header .label-editor-name { font-size: 1.25rem; }
@@ -155,8 +155,8 @@ dialog.label-editor {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.label-page-row:hover { background: var(--well); }
-.label-page-row + .label-page-row { border-top: 1px solid var(--line); }
+.label-page-row:hover { background: var(--bg-2); }
+.label-page-row + .label-page-row { border-top: 1px solid var(--border); }
 .label-page-row > .row { flex: 0 1 14rem; max-width: 100%; }
 .label-page-list .label-page-edit {
   display: inline-flex;
@@ -178,15 +178,15 @@ dialog.label-editor {
 .label-page-rules > span {
   max-width: 100%;
   padding: .15rem .5rem;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--well);
+  background: var(--bg-2);
   font-size: .85rem;
 }
 .labels-panel { display: grid; gap: .75rem; padding: 1rem; }
 .labels-panel > .accent { justify-self: start; }
 .labels-panel :is(.label-assignment, .label-onboarding-row) {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
   padding-block: .6rem;
   overflow-wrap: anywhere;
 }

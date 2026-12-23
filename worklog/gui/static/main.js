@@ -124,7 +124,7 @@ function breakdown() {
     const node = el('span', {class: 'bar'});
     node.style.width = `${100 * row.rounded_seconds / longest}%`;
     const color = {project, task}[colorBy]?.(row[`${colorBy}_id`])?.color;
-    node.style.background = color ? shade(color) : 'var(--mint)';
+    node.style.background = color ? shade(color) : 'var(--primary)';
     return node;
   };
   return el('section', {class: 'card breakdown', 'aria-labelledby': 'breakdown-title'},
