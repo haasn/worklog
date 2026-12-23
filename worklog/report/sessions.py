@@ -3,7 +3,7 @@
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from typing import NamedTuple
 
@@ -433,9 +433,9 @@ def _parts(session: Session, links: dict[str, set[str]], block: int) -> list[Par
     return sorted(parts, key=lambda part: (-part.elapsed, part.project or '', sorted(part.tasks)))
 
 
-def _sessions(entries: list[Entry], owners: list[Owners], records: dict[str, list[dict]],
+def _sessions(entries: list[Entry], owners: list[Owners], records: list[dict],
               links: dict[str, set[str]], grace: int, block: int) -> list[Session]:
-    covers = _covers(record for record in records['sessions']
+    covers = _covers(record for record in records
                      if record.get('task_id') is None or record['task_id'] in links)
     windows = [window for window, _ in covers]
     ends = [end for _, end in windows]
@@ -546,8 +546,60 @@ def _confirm(sessions: list[Session], owners: list[Owners], soft: set[int],
     return [kept.get(index, owner) for index, owner in enumerate(owners)]
 
 
+class _Segment(NamedTuple):
+    """Sessions which depend on nothing but these fields. Their items count entries from `first`."""
+    first: int
+    entries: list[Entry]
+    owners: list[Owners]
+    sessions: list[dict]
+    links: dict[str, set[str]]
+    overridden: list[int]
+
+
+class Cache:
+    """The latest sessions by the start of their segment, to only build them again if it changes."""
+
+    def __init__(self) -> None:
+        self.policy: tuple[int, ...] = ()
+        self.segments: dict[int, tuple[_Segment, list[Session]]] = {}
+
+
+def _segments(entries: list[Entry], records: Iterable[dict], gap: int) -> Iterator[tuple[int, range, list[dict]]]:
+    """Divide time where neither entries nor edited sessions are within `gap` of each other."""
+    covers = []
+    for record in records:
+        stamps = [microseconds(record[key]) for key in ('start', 'end', 'cover_start', 'cover_end') if key in record]
+        covers.append((min(stamps), max(stamps), record))
+    covers.sort(key=lambda cover: cover[:2])
+    first = number = position = 0
+    start = end = None
+    found: list[dict] = []
+    while number < len(entries) or position < len(covers):
+        edited = number == len(entries) or position < len(covers) and covers[position][0] < entries[number].start
+        left, right = covers[position][:2] if edited else entries[number][1:3]
+        if end is None:
+            start, end = left, right
+        elif left - end > gap:
+            yield start, range(first, number), found
+            first, found, start, end = number, [], left, right
+        if edited:
+            found.append(covers[position][2])
+            position += 1
+        else:
+            number += 1
+        end = max(end, right)
+    if end is not None:
+        yield start, range(first, number), found
+
+
+def _shift(sessions: list[Session], by: int) -> list[Session]:
+    if not by:
+        return sessions
+    return [replace(session, items=[item._replace(index=item.index + by) for item in session.items]) for session in sessions]
+
+
 def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[dict]],
-          grace: int, block: int = MIN_SWITCH // 3, lead: int = 0) -> list[Session]:
+          grace: int, block: int = MIN_SWITCH // 3, lead: int = 0, cache: Cache | None = None) -> list[Session]:
     """Return disjoint sessions in order.
 
     A session ends when there is no activity for longer than the grace period,
@@ -562,13 +614,40 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
     was moved or the session was added by hand.
 
     Detected sessions start up to `lead` before their first activity.
+
+    With a cache, only build what has changed since the last call with it.
     """
     links = {task['id']: set(task['projects']) for task in records['tasks']}
-    overridden = {tuple(entry['ref']) for entry in records['entries']}
-    soft = {index for index, entry in enumerate(entries)
-            if entry.event['type'] in _SOFT and entry.ref not in overridden}
+    refs = {tuple(entry['ref']) for entry in records['entries']}
+    overridden = [index for index, entry in enumerate(entries) if entry.ref in refs] if refs else []
+    policy = grace, block, lead
+    previous = cache.segments if cache is not None and cache.policy == policy else {}
+    latest = {}
+    result: list[Session] = []
+    for start, numbers, edits in _segments(entries, records['sessions'], max(grace, lead, MAX_GAP)):
+        first, last = numbers.start, numbers.stop
+        part = owners[first:last]
+        tasks = set().union(*(owner.tasks for owner in set(part)),
+                            *((record.get('task_id'), *record.get('tasks', {}).values()) for record in edits))
+        segment = _Segment(first, entries[first:last], part, edits, {task: links[task] for task in tasks & links.keys()},
+                           [index - first for index in overridden[bisect_left(overridden, first):bisect_left(overridden, last)]])
+        known, sessions = previous.get(start, (None, []))
+        if known is None or known[1:] != segment[1:]:
+            sessions = _shift(_build(segment, *policy), first)
+        elif known.first != first:
+            sessions = _shift(sessions, first - known.first)
+        latest[start] = segment, sessions
+        result += sessions
+    if cache is not None:
+        cache.policy, cache.segments = policy, latest
+    return result
+
+
+def _build(segment: _Segment, grace: int, block: int, lead: int) -> list[Session]:
+    _, entries, owners, edits, links, overridden = segment
+    soft = {index for index, entry in enumerate(entries) if entry.event['type'] in _SOFT}.difference(overridden)
     while True:
-        sessions = _sessions(entries, owners, records, links, grace, block)
+        sessions = _sessions(entries, owners, edits, links, grace, block)
         confirmed = _confirm(sessions, owners, soft, links, grace)
         if confirmed == owners:
             # Only now, as it does not shorten the gaps between sessions.

@@ -108,6 +108,7 @@ class Workspace:
         self._journal = _Journal()
         self._owners: tuple[object, list[Entry], list[Owners]] = (None, [], [])
         self._sessions: tuple[object, list[sessions.Session]] = (None, [])
+        self._segments = sessions.Cache()
         self._counts: tuple[object, dict[str, Counter[str]]] = (None, {})
 
     def _ledger(self) -> Ledger:
@@ -133,7 +134,7 @@ class Workspace:
         lead = seconds('report.lead_in', policy['lead_in']) * SECOND if policy['lead_in'] != '0m' else 0
         key = key, grace, block, lead, records['sessions']
         if self._sessions[0] != key:
-            self._sessions = key, sessions.build(entries, owners, records, grace, block, lead)
+            self._sessions = key, sessions.build(entries, owners, records, grace, block, lead, self._segments)
         return Ledger(entries, owners, self._sessions[1], records, policy)
 
     def report(self, params: Mapping[str, str]) -> dict:
