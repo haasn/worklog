@@ -170,7 +170,7 @@ function reportPage() {
 }
 
 const toolbar = title => el('header', {class: 'report-toolbar'},
-  el('div', {class: 'report-toolbar-heading'}, el('h1', null, title), periodBar()), filterBar());
+  el('div', {class: 'report-toolbar-heading'}, periodBar(), el('h1', null, title)), filterBar());
 
 function reviewPage() {
   const {conflicts, ambiguous, unassigned, count} = pending();
