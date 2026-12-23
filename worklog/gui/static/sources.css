@@ -23,3 +23,7 @@
   .source-summary { grid-column: 1; grid-row: 2; }
   .source-chevron { grid-column: 2; grid-row: 1 / span 2; }
 }
+
+.source-editor .dialog-body { display: grid; gap: .85rem; }
+.source-automatic { padding-bottom: .75rem; border-bottom: 1px solid var(--line); cursor: pointer; }
+.source-token { padding: .65rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--well); }

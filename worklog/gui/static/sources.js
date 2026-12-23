@@ -1,6 +1,7 @@
 import {el} from './dom.js';
 import {sourceName} from './fields.js';
 import {edit, state} from './state.js';
+import {showDialog} from './ui.js';
 
 const path = {key: 'path', label: 'Path', placeholder: 'Default location'};
 const account = [{key: 'username', label: 'Username'}, {key: 'instance', label: 'Instance', placeholder: 'Default instance'}];
@@ -25,7 +26,7 @@ const options = {
 const interval = {key: 'interval', label: 'At most every', placeholder: 'Every import, or for example 12h'};
 const list = value => value === undefined ? [] : [value].flat();
 
-function read({key, type, lines, regex}, text) {
+function readOption({type, lines, regex}, text) {
   if (lines) {
     const values = text.split('\n').map(line => line.trim()).filter(Boolean);
     return !values.length ? undefined : regex && values.length === 1 ? values[0] : values;
@@ -34,8 +35,8 @@ function read({key, type, lines, regex}, text) {
   return type === 'number' ? Number(text) : text.trim();
 }
 
-function editSource(source) {
-  const {name, value, token} = source;
+function editSource({name, value, token}) {
+  const label = sourceName(name);
   const old = {...value};
   const enabled = el('input', {type: 'checkbox', checked: value ? value.enabled !== false : true});
   const fields = [...options[name], interval].map(option => {
@@ -45,18 +46,19 @@ function editSource(source) {
     return {option, input, node: el('label', {class: 'field'}, el('span', null, option.label), input, option.hint && el('small', null, option.hint))};
   });
   const problem = el('p', {class: 'problem', role: 'alert', hidden: true});
-  const submit = el('button', {class: 'primary'}, 'Save');
-  const form = el('form', {class: 'editor', onsubmit: async event => {
+  const submit = el('button', {type: 'submit', class: 'primary'}, 'Save changes');
+  const form = el('form', {onsubmit: async event => {
     event.preventDefault();
     const result = {...old, enabled: enabled.checked};
     for (const {option, input} of fields) {
-      const entered = read(option, input.value);
+      const entered = readOption(option, input.value);
       if (entered === undefined) delete result[option.key];
       else result[option.key] = entered;
     }
+    problem.hidden = true;
     submit.disabled = true;
     try {
-      await edit(`Saved ${sourceName(name)}`, ['config', {changes: [{table: ['source', name], value: result, expected: value}]}]);
+      await edit(`Saved ${label}`, ['config', {changes: [{table: ['source', name], value: result, expected: value}]}]);
       dialog.close();
     } catch (error) {
       problem.textContent = error.message;
@@ -65,13 +67,14 @@ function editSource(source) {
       submit.disabled = false;
     }
   }},
-  el('label', {class: 'check'}, enabled, 'Import automatically'), fields.map(({node}) => node),
-  token !== undefined && el('p', {class: 'hint'}, token === null ? 'The file with your tokens is invalid.' : token ? 'An API token is saved. ' : 'Without an API token, only public activity is imported. ',
-    token !== null && ['Set one with ', el('code', null, `worklog auth ${name}`), '.']),
-  problem, el('div', {class: 'editor-actions'}, el('span', {class: 'spacer'}), el('button', {type: 'button', onclick: () => dialog.close()}, 'Cancel'), submit));
-  const dialog = el('dialog', {'aria-label': sourceName(name), onclose: () => dialog.remove()}, el('h2', null, sourceName(name)), form);
-  document.body.append(dialog);
-  dialog.showModal();
+  el('header', {class: 'dialog-header'}, el('h2', null, label)),
+  el('div', {class: 'dialog-body'},
+    el('label', {class: 'row source-automatic'}, enabled, 'Import automatically'), fields.map(({node}) => node),
+    token !== undefined && el('p', {class: 'hint source-token'}, token === null ? 'The file with your tokens is invalid.' : token ? 'An API token is saved. ' : 'Without an API token, only public activity is imported. ',
+      token !== null && ['Set one with ', el('code', null, `worklog auth ${name}`), '.']),
+    problem),
+  el('footer', {class: 'dialog-footer'}, el('span', {class: 'spacer'}), el('button', {type: 'button', class: 'quiet', onclick: () => dialog.close()}, 'Cancel'), submit));
+  const dialog = showDialog({label, content: form, className: 'sheet source-editor'});
 }
 
 export const sourceList = () => el('ul', {class: 'card source-list'}, state.report.config.sources.map(source => {
