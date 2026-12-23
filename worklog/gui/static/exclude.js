@@ -6,7 +6,7 @@ import {addRegex, addValue, listPatterns, patternTable, removeRegex} from './pat
 import {pickRule, regexText} from './rule-picker.js';
 import {edit, project, state} from './state.js';
 import {describeMatches} from './text.js';
-import {heading, showDialog} from './ui.js';
+import {heading, showSheet} from './ui.js';
 
 /** Save all rules as a single edit. */
 export const saveExclusions = patterns => ['config', {changes: [
@@ -25,18 +25,14 @@ export const excludeValue = (field, value) =>
 
 function confirmRule(key, regex, old) {
   const matches = el('p', {class: 'hint', 'aria-live': 'polite'}, 'Checking what this matches…');
-  const submit = el('button', {class: 'primary'}, 'Save rule');
-  const content = el('form', {onsubmit: event => {
-    event.preventDefault();
-    const base = state.report.exclude;
-    const others = old ? removeRegex(base, old.key, old.regex) : base;
-    dialog.close();
-    edit('Saved what is never counted', saveExclusions(addRegex(others, key, regex))).catch(() => {});
-  }}, el('header', {class: 'dialog-header'}, el('h2', null, 'Never count')),
-  el('div', {class: 'dialog-body'}, el('div', {class: 'exclusion-pattern'}, el('small', {class: 'muted'}, patternName(key)), regexText(regex)), matches),
-  el('footer', {class: 'dialog-footer'}, el('span', {class: 'spacer'}),
-    el('button', {type: 'button', onclick: () => dialog.close()}, 'Cancel'), submit));
-  const dialog = showDialog({label: 'Never count', className: 'sheet exclusion-confirm', content});
+  const {dialog} = showSheet({label: 'Never count', className: 'exclusion-confirm', action: 'Save rule',
+    content: [el('div', {class: 'exclusion-pattern'}, el('small', {class: 'muted'}, patternName(key)), regexText(regex)), matches],
+    onsubmit: dialog => {
+      const base = state.report.exclude;
+      const others = old ? removeRegex(base, old.key, old.regex) : base;
+      dialog.close();
+      edit('Saved what is never counted', saveExclusions(addRegex(others, key, regex))).catch(() => {});
+    }});
   post('/api/match', {patterns: addRegex({}, key, regex)}).then(result => {
     if (dialog.open) matches.textContent = describeMatches(result) + describeLoss(result);
   }, error => {
