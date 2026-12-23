@@ -18,6 +18,8 @@ DIRECTORIES = ('data.cwd', 'data.directory')
 _HOME = re.compile(r'/(?:(?:home|Users)/[^/]+|root)(?=/|$)')
 _ZED = re.compile(r'(.+) — (.+)')
 _KONSOLE = re.compile(r'(.+) : (\S+) — Konsole')
+# Says whose account pays for Claude, not what it works on.
+_ACCOUNT = re.compile(r'''\s*CLAUDE_CONFIG_DIR=(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])*\s+(?=\S)''')
 SECOND = 10**6
 _REWRITE = re.compile(r'(?:(?:fixup|squash|amend)! )+')
 # Branches with all kinds of work.
@@ -70,7 +72,12 @@ def _expand(event: Event) -> tuple[Event, tuple[Attribute, ...]]:
         rest = {key: value for key, value in data.items() if key != 'title'}
         return {**event, 'data': rest | _from_title(str(data.get('app', '')), title)}, ((TITLE, title),)
     if event['source'] == 'fish' and 'program' in data:
-        return event, (('data.command', ' '.join(str(data[key]) for key in ('program', 'args') if key in data)),)
+        command = ' '.join(str(data[key]) for key in ('program', 'args') if key in data)
+        if match := _ACCOUNT.match(command):
+            command = command[match.end():]
+            rest = {key: value for key, value in data.items() if key not in ('program', 'args')}
+            event = {**event, 'data': rest | dict(zip(('program', 'args'), command.split(None, 1)))}
+        return event, (('data.command', command),)
     return event, ()
 
 

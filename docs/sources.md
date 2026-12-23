@@ -55,7 +55,7 @@ Each visit produces a `web.visit` point with `data.page`, the address without it
 
 `worklog import fish` reads from `$XDG_DATA_HOME/fish/fish_history` (default `~/.local/share/fish/fish_history`). For a named history, set `worklog config fish path=PATH`. No shell hooks are required.
 
-Each saved command produces one `shell.command` point with second precision. `data.program` is its first word and `data.args` the rest. These are development signals, not proof the command succeeded or a measure of working time. Path annotations are omitted. Seconds with more than 20 commands are skipped, since fish dates imported history from other shells at the time of import. History does not reliably supply a working directory, branch or runtime.
+Each saved command produces one `shell.command` point with second precision. `data.program` is its first word and `data.args` the rest. Reports ignore a leading `CLAUDE_CONFIG_DIR=...`, as it only chooses the account. These are development signals, not proof the command succeeded or a measure of working time. Path annotations are omitted. Seconds with more than 20 commands are skipped, since fish dates imported history from other shells at the time of import. History does not reliably supply a working directory, branch or runtime.
 
 Fish can merge or prune history. Worklog checks the previously consumed bytes and replays changed history without deleting earlier observations. Entries with the same second and recorded program are counted by occurrence, so replacing one with another in that group is indistinguishable from replay. Commands fish never saved or pruned before polling cannot be recovered.
 
