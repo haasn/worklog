@@ -76,4 +76,9 @@ class GitLab(PublicForge):
             data['url'] = f'{self.web_url}/{repository}/-/{page}/{number}'
             if type(note.get('id')) is int:
                 data['url'] += f"#note_{note['id']}"
+        if kind == 'comment.created':
+            data['text'] = note.get('body')
+        elif kind in ('issue.opened', 'pull_request.opened') and 'item_number' in data:
+            resource = 'issues' if item == 'issue' else 'merge_requests'
+            data['text'] = self.lookup(url, f'projects/{repository_id}/{resource}/{number}', auth).get('description')
         return data

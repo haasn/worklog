@@ -261,6 +261,9 @@ class PublicForge:
                     details = self.details(row, kind, repository_id, url, auth)
                     if not str(details.get('url')).startswith(('https://', 'http://')):
                         details.pop('url', None)
+                    text = details.pop('text', None)
+                    if isinstance(text, str) and text.strip():
+                        details['text'] = text.replace('\r\n', '\n').strip()
                     if details:
                         event.setdefault('data', {}).update(details)
                     ref = self.pushed_ref(row) if kind == 'git.push' else None

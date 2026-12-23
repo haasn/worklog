@@ -16,7 +16,7 @@ class GitLabTests(unittest.TestCase):
                'target_type': 'MergeRequest', 'target_iid': 8, 'target_title': 'Fix it',
                'author_username': 'Alice'}
         note = dict(row, id=34, action_name='commented on', target_type='DiffNote', target_iid=70,
-                    note={'id': 70, 'noteable_type': 'MergeRequest', 'noteable_iid': 8, 'body': 'not journaled'})
+                    note={'id': 70, 'noteable_type': 'MergeRequest', 'noteable_iid': 8, 'body': 'Looks good\r\n'})
         foreign = dict(row, id=35, author_username='bob')
         first_page = [row, note, foreign], {'X-Next-Page': '2'}
         api = 'https://gitlab.example.org/api/v4'
@@ -33,7 +33,8 @@ class GitLabTests(unittest.TestCase):
                                                'type': 'pull_request.merged', 'data': {'repository_id': 42,
                                                'repository': 'org/repo', 'item_kind': 'pull_request', 'item_number': 8,
                                                'item_title': 'Fix it', 'url': url}})
-            self.assertEqual(batch.events[1]['data'], batch.events[0]['data'] | {'url': f'{url}#note_70'})
+            self.assertEqual(batch.events[1]['data'], batch.events[0]['data'] | {'url': f'{url}#note_70',
+                                                                                      'text': 'Looks good'})
             lookup.assert_called_once_with(api, 'projects/42', None)
             with self.assertRaisesRegex(RuntimeError, 'unavailable'):
                 next(batches)

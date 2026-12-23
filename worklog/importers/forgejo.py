@@ -93,4 +93,7 @@ class Forgejo(PublicForge):
         if repository and 'item_number' in data:
             page = 'pulls' if item == 'pull_request' else 'issues'
             data['url'] = comment.get('html_url') or f'{self.web_url}/{repository}/{page}/{number}'
+            data['text'] = comment.get('body')
+            if kind in ('issue.opened', 'pull_request.opened'):
+                data['text'] = self.lookup(url, f'repos/{repository}/{page}/{number}', auth).get('body')
         return data
