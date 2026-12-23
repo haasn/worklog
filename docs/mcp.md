@@ -1,26 +1,19 @@
 # Worklog MCP
 
-From the Worklog checkout, install the optional MCP dependency in a virtual environment:
+`worklog mcp` needs the MCP Python SDK, which is `python3-mcp` on Fedora:
 
 ```sh
-python3 -m venv ~/.local/share/worklog-mcp/venv
-~/.local/share/worklog-mcp/venv/bin/python -m pip install '.[mcp]'
+sudo dnf install python3-mcp
 ```
 
-Configure your client to launch the server over stdio. For clients that use an `mcpServers` JSON object:
+Then add the server to Claude Code or Pi:
 
-```json
-{
-  "mcpServers": {
-    "worklog": {
-      "command": "/home/you/.local/share/worklog-mcp/venv/bin/worklog",
-      "args": ["mcp", "--read-only"]
-    }
-  }
-}
+```sh
+claude mcp add --scope user worklog -- ~/bin/worklog mcp
+pi mcp add worklog -- ~/bin/worklog mcp
 ```
 
-Use your actual absolute path. Remove `--read-only` to offer editing tools. No dashboard, browser, or network listener is required. The server sees the same journal and configuration as the dashboard if it runs as the same user with the same `XDG_DATA_HOME` and `XDG_CONFIG_HOME`.
+Append `--read-only` to leave out the editing tools. Other clients which support stdio servers can run the same command, by its absolute path. The client starts the server itself; no dashboard, browser or network listener is required. The server sees the same journal and configuration as the dashboard if it runs as the same user with the same `XDG_DATA_HOME` and `XDG_CONFIG_HOME`.
 
 ## Review and fix a session
 

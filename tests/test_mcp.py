@@ -15,7 +15,7 @@ if find_spec('mcp') is not None:
     from mcp.client.stdio import stdio_client
 
 
-@unittest.skipUnless(find_spec('mcp') is not None, 'requires worklog[mcp]')
+@unittest.skipUnless(find_spec('mcp') is not None, 'requires the MCP SDK')
 class McpTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         base = Path(self.enterContext(TemporaryDirectory()))
