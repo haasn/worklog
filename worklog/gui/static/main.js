@@ -329,6 +329,6 @@ onChange(() => {
 window.addEventListener('popstate', () => { closePopover(); load(); });
 window.addEventListener('focus', () => {
   // Do not replace anything that is being edited.
-  if (!popoverOpen() && !document.querySelector('dialog[open], .session.open')) refresh();
+  if (!popoverOpen() && !document.querySelector('dialog[open]')) refresh();
 });
 load();
