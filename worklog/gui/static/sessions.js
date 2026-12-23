@@ -2,9 +2,11 @@ import {api} from './api.js';
 import {shade} from './colors.js';
 import {el, external} from './dom.js';
 import {describeLoss, saveExclusions} from './exclude.js';
-import {fieldName, hidden, nextColor, rank} from './fields.js';
+import {fieldName, hidden, nextColor, patternName, rank} from './fields.js';
+import {editLabel} from './labels.js';
 import {dot, openPicker} from './picker.js';
 import {taskRecord} from './patterns.js';
+import {regexText} from './rule-picker.js';
 import {askRules} from './rules.js';
 import {addSession, adjustTime, canMerge, excludeSessions, mergeSessions, splitSession} from './session-edit.js';
 import {edit, link, project, query, state, task, timezone, update} from './state.js';
@@ -249,7 +251,7 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
   panel.append(controls, evidence);
   const load = () => {
     evidence.replaceChildren(el('p', {class: 'hint'}, 'Loading evidence…'));
-    detail(session).then(({entries}) => {
+    detail(session).then(({entries, task_rules: rules}) => {
       if (!panel.isConnected) return;
       const own = owner ? entries.filter(entry => entry.projects.includes(owner)) : [];
       const scoped = own.length > 0 && own.length !== entries.length;
@@ -262,7 +264,8 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
         const groups = groupEntries(shown);
         view.replaceChildren(...[inProject && transcript(shown)].filter(Boolean),
           el('div', {class: 'row session-activity-heading'}, el('h3', null, 'Activity'), scope),
-          activityList(groups), recordedDetails(session, shown, groups, inProject));
+          activityList(groups), ...[taskReasons(scoped && !showEverything ? parts : session.parts, rules)].filter(Boolean),
+          recordedDetails(session, shown, groups, inProject));
       }
       evidence.replaceChildren(view);
       render();
@@ -358,6 +361,28 @@ function activityList(groups) {
         [source, get(entry, 'repository'), get(entry, 'branch')].filter(Boolean).join(' · '), entries.length > 1 && ` ×${entries.length}`)));
   }, 25, 50);
   return el('div', null, list, more);
+}
+
+/** Explain why a session has its tasks: the rules which matched, or a choice by hand. */
+function taskReasons(parts, rules) {
+  const chosen = new Map();
+  for (const part of parts) for (const id of part.task_id ? [part.task_id] : part.candidates) {
+    chosen.set(id, (chosen.get(id) ?? true) && part.labelled);
+  }
+  if (!chosen.size) return null;
+  return el('section', {class: 'session-reasons'}, el('h3', null, chosen.size === 1 ? 'Why this task' : 'Why these tasks'),
+    [...chosen].map(([id, byHand]) => {
+      const row = task(id), found = byHand ? [] : rules.filter(rule => rule.task_id === id);
+      return el('div', {class: 'session-reason'},
+        action([dot(row?.color), row?.name ?? id], () => editLabel('tasks', row),
+          {class: 'quiet', title: 'Edit the task and its rules', 'aria-haspopup': 'dialog', disabled: !row}),
+        found.length ? el('ul', null, found.map(({key, regex, values, distinct, count, start}) => el('li', null,
+          el('div', null, el('small', null, patternName(key)), ' ', regexText(regex)),
+          el('small', null, values.length > 0 && ['matched ', values.map(([field, value], index) => [index > 0 && ', ',
+            el('q', {title: fieldName(field)}, shorten(value))]), distinct > values.length && ` and ${distinct - values.length} more`, ' · '],
+          plural(count, 'entry', 'entries'), count > 1 ? ', first at ' : ' at ', time(start)))))
+          : el('small', null, byHand ? 'Chosen by hand' : 'No rule matched in this session'));
+    }));
 }
 
 function recordedDetails(session, entries, groups, inProject) {
