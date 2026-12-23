@@ -95,6 +95,7 @@ class PublicForge:
         self.backfill_days = 30 if backfill_days is None else backfill_days
         self.token: str | None = None
         self.token_file: Path | None = None
+        self._found: dict[str, dict] = {}
         if token_files is not None:
             if not isinstance(token_files, dict) or self.auth_scheme is None:
                 raise ValueError(f'{self.source} does not accept this token_files configuration')
@@ -170,6 +171,21 @@ class PublicForge:
         except ValueError:
             raise RuntimeError(f'{self.source} API returned invalid JSON') from None
         return data, headers
+
+    def lookup(self, url, resource, auth) -> dict:
+        """Read an object once per poll. It is empty if missing or not accessible."""
+        if resource not in self._found:
+            found = None
+            # A token which can read events may be rejected here, even for public objects.
+            for credentials in (None, auth) if auth else (None,):
+                try:
+                    found, _ = self.request(url, resource, credentials)
+                    break
+                except ForgeHTTPError as exc:
+                    if exc.status == 429 or exc.status >= 500:
+                        raise
+            self._found[resource] = found if isinstance(found, dict) else {}
+        return self._found[resource]
 
     def page(self, url, resource, *, auth=None, **query):
         rows, headers = self.request(url, resource, auth, **query)
