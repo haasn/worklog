@@ -132,13 +132,13 @@ const describe = session => [
   session.status === 'unclaimed' ? 'Outside your projects' : session.parts.map(partName).filter((name, index, all) => all.indexOf(name) === index).join(', '),
 ].filter(Boolean).join(' · ');
 
-function taskButton(session, part, style = 'label') {
+function taskButton(session, part) {
   const chosen = task(part.task_id);
   const names = part.candidates.map(id => task(id)?.name).filter(Boolean).join(' or ');
   const label = chosen?.name ?? (names ? `${names}?` : '+ Task');
   return el('button', {type: 'button', 'data-focus': `task-${session.start}-${part.project_id}-${part.task_id}`,
     'aria-label': session.parts.length > 1 ? `${label}, ${partName(part)}` : null, 'aria-haspopup': 'listbox',
-    class: `${style} ${chosen ? '' : names ? 'warning' : 'empty-label'}`, disabled: session.start === session.end,
+    class: `add label ${chosen ? '' : names ? 'warning' : 'empty-label'}`, disabled: session.start === session.end,
     onclick: event => pickTask(event.currentTarget, {sessions: [session], owner: part.project_id})},
   chosen && dot(chosen.color), label);
 }
@@ -221,7 +221,7 @@ function sessionPanel(session, owner, showDate) {
       action([sessionTimes(session, zone), ' ', el('small', null, hours(session.actual_seconds)), el('span', {'aria-hidden': 'true'}, '✎')],
         anchor => adjustTime(anchor, session), {class: 'session-adjust', title: 'Adjust start and end', 'data-focus': `time-${session.start}`}),
       el('span', {class: 'spacer'}),
-      session.status !== 'excluded' && session.parts.filter(part => part.project_id !== 'excluded').map(part => taskButton(session, part, 'add'))),
+      session.status !== 'excluded' && session.parts.filter(part => part.project_id !== 'excluded').map(part => taskButton(session, part))),
     el('small', {class: 'session-evidence-date', hidden: !showDate}, formatDate(localDate(new Date(session.start), zone), {weekday: 'short', day: 'numeric', month: 'short'})),
     el('div', {class: 'row session-evidence-context'},
       session.parts.length > 1 && session.parts.map(part => el('small', null, projectName(session, part), ' · ', hours(part.rounded_seconds), ' rounded / ', hours(part.actual_seconds), ' actual')),
