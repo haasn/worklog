@@ -404,22 +404,22 @@ function rowButton(slot, focusPrefix = '') {
     el('span', {class: 'session-row-duration'}, el('small', null, hours(actual)), counted !== actual && el('small', {title: 'Rounded time'}, `${hours(counted)} rounded`)));
 }
 
-function dayTimeline(slots, start, zone, register, tracks) {
+function dayTimeline(slots, start, end, zone, register, tracks) {
   if (!slots.length) return null;
-  const first = Math.max(start, slots[0].start);
+  const first = Math.max(start, slots[0].start), last = Math.min(end, slots.at(-1).end);
   const min = start + Math.floor((first - start) / HOUR) * HOUR;
-  const max = Math.max(min + HOUR, start + Math.ceil((slots.at(-1).end - start) / HOUR) * HOUR);
-  const pct = value => `${100 * (value - min) / (max - min)}%`;
+  const max = Math.min(end, Math.max(min + HOUR, start + Math.ceil((last - start) / HOUR) * HOUR));
+  const pct = elapsed => `${100 * elapsed / (max - min)}%`;
   const rail = el('div', {class: 'session-rail', role: 'group', 'aria-label': 'Session timeline'});
   tracks.set(rail, {slots, min, max});
   for (const slot of slots) {
-    const {session, end} = slot;
-    const from = Math.max(start, slot.start);
+    const {session} = slot;
+    const from = Math.max(start, slot.start), to = Math.min(end, slot.end);
     const title = describe(session);
     const button = el('button', {type: 'button', class: `session-segment ${session.status}`, 'data-session': session.id,
       title, 'aria-label': `Select ${title}`, 'aria-pressed': 'false'});
-    button.style.left = pct(from);
-    button.style.width = `${100 * (end - from) / (max - min)}%`;
+    button.style.left = pct(from - min);
+    button.style.width = pct(to - from);
     if (session.status !== 'excluded') button.style.background = fill(session);
     register(session.id, button);
     rail.append(button);
@@ -750,12 +750,12 @@ export function sessionDays() {
     for (let i = firstAtEnd(slots, start); i < slots.length && slots[i].start < end; i++) {
       const slot = slots[i];
       if (slot.end <= start || !hasDuration(slot.session)) continue;
-      if (slot.date === date) segments.push(slot);
+      segments.push(slot);
       if (slot.relevant && slot.end > slot.start) total += slot.rounded * (Math.min(slot.end, end) - Math.max(slot.start, start)) / (slot.end - slot.start);
     }
     scroll.append(el('section', {class: 'session-browser-day', 'data-date': date},
       heading(dayLabel(date), hours(total), action('+ Session', anchor => addSession(anchor, date, pickTask), {class: 'quiet session-day-add', 'data-focus': `add-${date}`})),
-      dayTimeline(segments, start, zone, register, tracks), list));
+      dayTimeline(segments, start, end, zone, register, tracks), list));
   }
   if (!shownDates.length) scroll.append(el('p', {class: 'hint session-empty'}, 'No sessions to show.'));
   if (dates.length > browser.shownDays) scroll.append(action(`Show ${dates.length - browser.shownDays} more days`, () => {
