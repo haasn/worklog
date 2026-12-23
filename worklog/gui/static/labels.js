@@ -1,5 +1,6 @@
 import {api, post} from './api.js';
 import {el} from './dom.js';
+import {excludeValue} from './exclude.js';
 import {fieldName, nextColor, patternName, pickAttribute, pickValue} from './fields.js';
 import {addRegex, addValue, listPatterns, patternKey, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
@@ -304,11 +305,12 @@ export function suggestionPanel() {
           {label: 'New project…', pick: () => editLabel('projects', {patterns: addValue({}, item.field, item.value), name: item.value.split('/').at(-1)})},
           ...state.report.projects.filter(row => !row.archived).map(row => ({label: row.name, color: row.color, heading: 'Add to',
             pick: () => edit(`Added to ${row.name}`, saveProjects({id: row.id, record: row, draft: {...row, patterns: addValue(row.patterns, item.field, item.value)}})).catch(() => {})})),
+          {label: 'Never count this', heading: 'Not work', pick: () => excludeValue(item.field, item.value)},
         ],
       });
     }}, '+ ', suggestionText(item))));
   }).catch(() => {});
-  return el('section', {class: 'card padded'}, el('h2', null, 'Add to a project'), chips);
+  return el('section', {class: 'card padded'}, el('h2', null, 'Add to a project, or never count'), chips);
 }
 
 /** With no projects yet, choose the first ones from recent activity. */

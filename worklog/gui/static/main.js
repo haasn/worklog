@@ -2,6 +2,7 @@ import {downloadSummary} from './api.js';
 import {chart} from './chart.js';
 import {shade} from './colors.js';
 import {el} from './dom.js';
+import {exclusionList} from './exclude.js';
 import {fieldName, pickAttribute, pickValue} from './fields.js';
 import {branchReview, editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
@@ -185,6 +186,7 @@ function settingsPage() {
     row('rounding', 'Round to', 'Each project and task in a session is rounded to the nearest multiple.', ['0m', '5m', '10m', '15m', '30m', '60m'], label),
     row('block', 'Count parallel work in blocks of', 'Everything matching within a block gets all of it. Longer blocks count more time for work done in parallel.', ['5m', '10m', '15m', '30m'], label),
     row('inactivity_grace', 'End a session after', 'A longer gap without activity starts a new session.', ['5m', '10m', '15m', '20m', '30m', '45m', '60m'], label)),
+  el('h2', null, 'Never count'), el('p', {class: 'hint'}, 'Activity matching any of these is not work, and left out of all totals.'), exclusionList(),
   el('h2', null, 'Sources'), el('p', {class: 'hint'}, 'What the scheduled import records on every machine using this config. Changes apply from the next import.'), sourceList()];
 }
 

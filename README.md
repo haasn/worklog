@@ -93,7 +93,7 @@ The dashboard has no login: any local user who can reach the port can read and e
 - **Report** covers one period, which you choose at the top, next to any filters. Click a column of the chart to open that day, month or year. Open a session to split it, change its times, merge it with another or exclude it. When excluding, you can choose attributes such as its directory or detected project to always exclude. Every change applies at once and can be undone.
 - **Parallel work** counts for every project and task it belongs to, so the total can exceed the elapsed time below it. See [Accounting](docs/reporting.md#accounting).
 - **Review** lists branches without a task, work without a task or with several possible ones, and activity matching several projects.
-- **Settings** has the timezone, rounding, how finely parallel work is counted, the gap which ends a session, and the sources to import. It edits the same `config.toml` and keeps your comments.
+- **Settings** has the timezone, rounding, how finely parallel work is counted, the gap which ends a session, what is never counted, and the sources to import. It edits the same `config.toml` and keeps your comments.
 
 **Download JSON** exports the summary on screen. To get the same format from the CLI:
 
