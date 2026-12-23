@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .files import replace_file, xdg
+from .files import check_writable, replace_file, xdg
 from .importers.activitywatch import ActivityWatch
 from .importers.claude import Claude
 from .importers.firefox import Firefox
@@ -196,6 +196,7 @@ def read_config(target: Path) -> str:
 
 def _edit_config(update: Callable[[str], str]) -> None:
     target = config_path().resolve()
+    check_writable(target)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory = os.open(target.parent, os.O_DIRECTORY | os.O_RDONLY)
     try:
