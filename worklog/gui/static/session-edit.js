@@ -2,7 +2,7 @@ import {el} from './dom.js';
 import {edit, project, state, task, timezone} from './state.js';
 import {countSessions} from './text.js';
 import {formatDate, hours, localDate, localTime, sessionTimes, timeLabel} from './time.js';
-import {showDialog} from './ui.js';
+import {showSheet} from './ui.js';
 
 const MINUTE = 60_000_000;
 const DAY = 24 * 60 * MINUTE;
@@ -14,18 +14,6 @@ const labelAt = (at, zone, day) => timeLabel(at / 1000, zone, day);
 const clock = (at, zone) => localTime(at / 1000, zone);
 const period = ([start, end], zone) => sessionTimes({start: stamp(start), end: stamp(end)}, zone);
 const context = session => task(session.task_id)?.name ?? session.tags?.find(tag => tag.branch)?.branch ?? session.hints?.[0] ?? 'Unassigned';
-
-function editor(title, content, action, confirm, {danger = false, timeline = false} = {}) {
-  const close = () => dialog.close();
-  const submit = el('button', {type: 'submit', class: danger ? 'danger' : 'primary'}, action);
-  const form = el('form', {onsubmit: event => { event.preventDefault(); confirm(); }},
-    el('div', {class: 'dialog-header row'}, el('h2', null, title), el('span', {class: 'spacer'}),
-      el('button', {type: 'button', class: 'quiet', 'aria-label': 'Close', onclick: close}, '×')),
-    el('div', {class: 'dialog-body'}, content),
-    el('div', {class: 'dialog-footer actions'}, el('button', {type: 'button', class: 'quiet', autofocus: danger, onclick: close}, 'Cancel'), submit));
-  const dialog = showDialog({label: title, content: form, className: `sheet session-edit${timeline ? ' session-edit-wide' : ''}`});
-  return {dialog, submit};
-}
 
 function save(dialog, message, body) {
   dialog.close();
@@ -148,17 +136,17 @@ function editTime(session, split) {
   const joinsRow = joins.length > 0 && el('div', {class: 'session-edit-joins row'},
     el('small', null, joins.length === 1 ? 'Previous join' : 'Previous joins'), buttons);
   const day = localDate(start / 1000, zone);
-  const action = split ? 'Split' : 'Apply';
   fields.set(points);
-  const {dialog, submit} = editor(split ? 'Split session' : 'Adjust time', [
-    el('small', null, `${formatDate(day, {day: 'numeric', month: 'long'})} · ${context(session)}`),
-    summary, ruler.node, fields.node, joinsRow, hint,
-  ], action, () => {
-    if (!refresh()) return;
-    if (split) return save(dialog, 'Split the session', {op: 'split', id: session.id, at: stamp(points[0])});
-    if (points[0] === start && points[1] === end) return dialog.close();
-    save(dialog, 'Changed the times', {op: 'move', id: session.id, start: stamp(points[0]), end: stamp(points[1])});
-  }, {timeline: true});
+  const {submit} = showSheet({label: split ? 'Split session' : 'Adjust time', className: 'session-edit session-edit-wide',
+    compact: true, action: split ? 'Split' : 'Apply', cancelAttrs: {class: 'quiet'}, content: [
+      el('small', null, `${formatDate(day, {day: 'numeric', month: 'long'})} · ${context(session)}`),
+      summary, ruler.node, fields.node, joinsRow, hint,
+    ], onsubmit: dialog => {
+      if (!refresh()) return;
+      if (split) return save(dialog, 'Split the session', {op: 'split', id: session.id, at: stamp(points[0])});
+      if (points[0] === start && points[1] === end) return dialog.close();
+      save(dialog, 'Changed the times', {op: 'move', id: session.id, start: stamp(points[0]), end: stamp(points[1])});
+    }});
 
   function range() {
     const min = Math.min(lo, ...points), max = Math.max(hi, ...points);
@@ -209,10 +197,11 @@ function confirmation(sessions, merge) {
     preview = [el('strong', null, `${period([start, end], zone)} · ${duration(end - start)}`),
       el('small', null, `${names.size > 1 ? 'Multiple tasks' : [...names][0] ?? 'Unassigned'} · ${gap ? `Includes ${duration(gap)} between sessions` : 'No gaps'}`)];
   }
-  const {dialog} = editor(`${verb} ${countSessions(sessions.length)}?`,
-    [el('ul', {class: 'session-edit-list'}, rows), el('div', {class: 'session-edit-preview'}, preview)], verb,
-    () => save(dialog, merge ? 'Merged the sessions' : `Excluded ${countSessions(sessions.length)}`,
-      {op: merge ? 'merge' : 'exclude', ids: sessions.map(session => session.id), ...(!merge && {excluded: true})}), {danger: !merge});
+  showSheet({label: `${verb} ${countSessions(sessions.length)}?`, className: 'session-edit', compact: true, action: verb,
+    submitClass: merge ? 'primary' : 'danger', cancelAttrs: {class: 'quiet', autofocus: !merge},
+    content: [el('ul', {class: 'session-edit-list'}, rows), el('div', {class: 'session-edit-preview'}, preview)],
+    onsubmit: dialog => save(dialog, merge ? 'Merged the sessions' : `Excluded ${countSessions(sessions.length)}`,
+      {op: merge ? 'merge' : 'exclude', ids: sessions.map(session => session.id), ...(!merge && {excluded: true})})});
 }
 
 export const mergeSessions = (anchor, sessions) => { if (canMerge(sessions)) confirmation(sessions, true); };
@@ -238,10 +227,12 @@ export function addSession(anchor, date, pickTask) {
       refresh();
       (submit.disabled ? choose : submit).focus();
     }})}, 'Choose a task');
-  const {dialog, submit} = editor('Add session', [fields.node, el('div', {class: 'row session-edit-joins'}, choose), hint], 'Add', () => {
-    const values = refresh();
-    if (chosen && values) save(dialog, 'Added a session', {op: 'add', start: stamp(values[0]), end: stamp(values[1]), task_id: chosen});
-  });
+  const {dialog, submit} = showSheet({label: 'Add session', className: 'session-edit', compact: true, action: 'Add',
+    cancelAttrs: {class: 'quiet'}, content: [fields.node, el('div', {class: 'row session-edit-joins'}, choose), hint],
+    onsubmit: () => {
+      const values = refresh();
+      if (chosen && values) save(dialog, 'Added a session', {op: 'add', start: stamp(values[0]), end: stamp(values[1]), task_id: chosen});
+    }});
   function refresh() {
     const {values, error} = fields.read(valid);
     submit.disabled = !chosen || !values;
