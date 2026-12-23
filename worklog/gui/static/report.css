@@ -64,14 +64,16 @@
 }
 
 #app-main { width: 100%; max-width: 84rem; padding: clamp(12px, 2vw, 24px) clamp(14px, 3vw, 36px) 4rem; }
-.report-toolbar { display: grid; gap: 14px; }
-.report-toolbar-heading, .report-toolbar-filters, .breakdown-header {
+.report-toolbar, .breakdown-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px 20px;
 }
+.report-toolbar { align-items: end; }
+.report-toolbar-heading { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 14px; min-width: 0; }
+.report-toolbar .filters { margin-inline-start: auto; justify-content: flex-end; }
 .title-edit { display: inline-flex; align-items: center; gap: .5rem; max-width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 4px; font: inherit; letter-spacing: inherit; text-align: start; overflow-wrap: break-word; }
 .title-edit:hover:not(:disabled) { background: transparent; color: var(--primary); }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; }
@@ -215,6 +217,9 @@ a.stat:hover { border-color: var(--primary); text-decoration: none; }
 
 @media (max-width: 700px) {
   .breakdown-scroll .bar-cell { display: none; }
+}
+@media (max-width: 560px) {
+  .report-toolbar .filters { margin-inline-start: 0; justify-content: flex-start; }
 }
 @media (max-width: 480px) {
   #navigation { justify-self: stretch; justify-content: space-evenly; flex-wrap: wrap; gap: 1px; }
