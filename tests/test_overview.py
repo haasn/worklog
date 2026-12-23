@@ -1,14 +1,14 @@
 import unittest
 
 from worklog.report.matching import classify, entries
-from worklog.report.overview import Ledger, parse, report
+from worklog.report.overview import Ledger, parse, pending_dates, report
 from worklog.report.sessions import build
 
 POLICY = {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '30m'}
 
 
 class OverviewTest(unittest.TestCase):
-    def report(self, params, *activity, policy=POLICY, **records):
+    def ledger(self, *activity, policy=POLICY, **records):
         projects = [{'id': name, 'name': name.upper(), 'over': [], 'patterns': {'project': [f'^{name}$']}}
                     for name in 'ab']
         records = {'projects': projects, 'tasks': [], 'entries': [], 'sessions': [], 'exclude': []} | records
@@ -17,8 +17,11 @@ class OverviewTest(unittest.TestCase):
                   for start, minutes, project, source in activity]
         items = entries(events)
         owners = classify(items, records)
-        ledger = Ledger(items, owners, build(items, owners, records, 600 * 10**6), records, policy)
-        return report(ledger, parse(params, records, policy))
+        return Ledger(items, owners, build(items, owners, records, 600 * 10**6), records, policy)
+
+    def report(self, params, *activity, **kwargs):
+        ledger = self.ledger(*activity, **kwargs)
+        return report(ledger, parse(params, ledger.records, ledger.policy))
 
     def rows(self, *args, **kwargs):
         return [(*row['group'].values(), row['actual_seconds'] / 60, row['rounded_seconds'] / 60)
@@ -114,6 +117,12 @@ class OverviewTest(unittest.TestCase):
                 self.assertEqual([session['start'][11:13] for session in result['sessions']
                                   if any(part['needs_review'] for part in session['parts'])],
                                  ['12'] if count and not params else [])
+
+    def test_pending_dates_are_local(self):
+        task = {'id': 't', 'name': 'T', 'projects': [], 'patterns': {'source': ['^git$']}}
+        ledger = self.ledger(('01-01T23:30', 60, 'a', 'pi'), ('01-05T10:00', 60, 'a', 'git'), tasks=[task],
+                             policy=POLICY | {'timezone': 'Europe/Berlin'})
+        self.assertEqual(pending_dates(ledger), ['2026-01-02'])
 
     def test_chart_adds_up_to_the_total(self):
         work = [('01-31T23:40', 30, 'a', 'pi'), ('02-01T00:10', 10, 'b', 'pi'), ('02-02T10:00', 40, 'c', 'pi')]

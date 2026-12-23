@@ -201,6 +201,10 @@ class Workspace:
                 metadata['revision'] = session_revision(ledger, session, detail)
             return detail | metadata
 
+    def pending(self) -> dict:
+        with self._lock:
+            return {'dates': overview.pending_dates(self._ledger())}
+
     # Attribute discovery
 
     def _attributes(self, ledger: Ledger) -> dict[str, Counter[str]]:

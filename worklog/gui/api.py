@@ -8,7 +8,7 @@ _workspace = Workspace()
 def _read(name: str, query: dict[str, str]) -> dict | None:
     if name == 'report':
         return _workspace.report(query)
-    arguments = {'session': {'id'}, 'fields': set(), 'suggestions': set(),
+    arguments = {'session': {'id'}, 'fields': set(), 'suggestions': set(), 'pending': set(),
                  'branches': {'projects', 'regex'},
                  'values': {'field', 'search', 'projects', 'regex'}}
     if name not in arguments:
@@ -19,6 +19,8 @@ def _read(name: str, query: dict[str, str]) -> dict | None:
         return _workspace.session(query.get('id', ''))
     if name == 'fields':
         return _workspace.fields()
+    if name == 'pending':
+        return _workspace.pending()
     if name == 'suggestions':
         return _workspace.suggestions()
     if name == 'branches':

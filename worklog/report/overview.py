@@ -145,6 +145,13 @@ def _to_review(ledger: Ledger, session: Session, parts: Rounded) -> set[str]:
             if part.project in shared or _needs_task(ledger, session, part, time)}
 
 
+def pending_dates(ledger: Ledger) -> list[str]:
+    """List the days, at any time, on which a session starts that needs a decision."""
+    zone, increment = ZoneInfo(ledger.policy['timezone']), _increment(ledger.policy)
+    return sorted({moment(session.start).astimezone(zone).date().isoformat() for session in ledger.sessions
+                   if needs_review(ledger, session, rounded(session, increment))})
+
+
 def _round(value: int, increment: int) -> int:
     return (value + increment // 2) // increment * increment if increment else value
 
