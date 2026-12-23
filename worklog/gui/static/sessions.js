@@ -7,6 +7,7 @@ import {closePopover, dot, openPicker, openPopover} from './picker.js';
 import {taskRecord} from './patterns.js';
 import {askRules} from './rules.js';
 import {edit, link, project, query, state, task, timezone, update} from './state.js';
+import {byName, countSessions, plural} from './text.js';
 import {addDays, dayStart, formatDate, hours, localDate, localTime, sessionTimes, timeLabel} from './time.js';
 
 const MINUTE = 60_000;
@@ -22,7 +23,6 @@ let showEverything = false;
 const iso = value => new Date(value).toISOString();
 const ms = value => Date.parse(value);
 const names = ids => ids.map(id => id === 'excluded' ? 'Excluded' : project(id)?.name ?? id).join(' or ');
-const byName = (a, b) => a.name.localeCompare(b.name);
 const current = kind => state.report[kind].filter(row => !row.archived).sort(byName);
 export const isShort = session => !session.rounded_seconds && session.status !== 'excluded';
 
@@ -65,7 +65,7 @@ export function pickTask(anchor, {sessions, owner, onpick}) {
   const clear = () => change(session, 'Removed the task', ['session', {op: 'label', ids, ...scope, task_id: null}]);
   /** Label with a task, which is saved as well if it is new or gets more patterns. */
   const label = row => askRules(anchor, {title: `Also detect ${row.name} by…`,
-    action: count => count ? `Label and add ${count} ${count === 1 ? 'rule' : 'rules'}` : 'Label only',
+    action: count => count ? `Label and add ${plural(count, 'rule', 'rules')}` : 'Label only',
     patterns: row.patterns, projects: row.projects, ids, owner: scope.project_id, onsubmit: patterns => change(session, `Labelled ${row.name}`, ['session',
     {op: 'label', ids, ...scope, ...(patterns || !row.id ? {task: taskRecord({...row, ...(patterns && {patterns})})} : {task_id: row.id})}])});
   const tasks = current('tasks');
@@ -532,5 +532,5 @@ export function sessionDays() {
       el('ul', {class: 'sessions'}, days.get(date).map(item => sessionRow(item, listed, owner))))),
     dates.length > shownDays && el('button', {type: 'button', onclick: () => { shownDays += DAYS; update(); }}, `Show ${dates.length - shownDays} more days`),
     short.length > 0 && el('button', {type: 'button', class: 'quiet', 'data-focus': 'short', onclick: () => { showShort = !showShort; update(); }},
-      showShort ? 'Hide sessions that round to zero' : `Show ${short.length} ${short.length === 1 ? 'session' : 'sessions'} that round to zero`));
+      showShort ? 'Hide sessions that round to zero' : `Show ${countSessions(short.length)} that round to zero`));
 }

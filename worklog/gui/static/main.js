@@ -10,6 +10,7 @@ import {closePopover, dot, openPicker, popoverOpen} from './picker.js';
 import {isShort, pickTask, preferProject, sessionDays, sessionRows} from './sessions.js';
 import {sourceList} from './sources.js';
 import {currentToast, dismiss, edit, link, load, navigate, onChange, page, project, query, refresh, state, task} from './state.js';
+import {byName, countSessions} from './text.js';
 import {formatDate, hours} from './time.js';
 
 const pages = {report: 'Report', review: 'Review', projects: 'Projects', tasks: 'Tasks', settings: 'Settings'};
@@ -49,7 +50,7 @@ function filterBar() {
     return chip(key, [row && dot(row.color), text], text);
   };
   const choose = (anchor, key, none, ...others) => openPicker(anchor, {label: groupings[key], placeholder: `${groupings[key]}…`, items: [
-    ...[...state.report[`${key}s`]].sort((a, b) => a.name.localeCompare(b.name)).map(row => ({label: row.name, color: row.color, checked: row.id === query().get(key), pick: () => navigate({[key]: row.id})})),
+    ...[...state.report[`${key}s`]].sort(byName).map(row => ({label: row.name, color: row.color, checked: row.id === query().get(key), pick: () => navigate({[key]: row.id})})),
     {label: none, pick: () => navigate({[key]: 'none'})}, ...others]});
   return el('div', {class: 'filters'},
     owner && (owner === 'excluded' ? chip('project', 'Excluded', 'Excluded') : named('project', owner, 'Outside your projects')), label && named('task', label, 'No task'),
@@ -158,7 +159,7 @@ function reviewPage() {
   const owners = [...Map.groupBy(unassigned, ({part}) => part.project_id)].sort(([, a], [, b]) => total(b) - total(a));
   const group = (key, title, sessions, action, {owner, seconds = sessions.reduce((sum, item) => sum + item.rounded_seconds, 0)} = {}) => el('details', {class: 'card group', open: openGroups.has(key),
     ontoggle: event => { if (event.target.open) openGroups.add(key); else openGroups.delete(key); }},
-  el('summary', null, title, el('span', {class: 'muted'}, `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}, ${hours(seconds)}`),
+  el('summary', null, title, el('span', {class: 'muted'}, `${countSessions(sessions.length)}, ${hours(seconds)}`),
     el('span', {class: 'spacer'}), action), sessionRows(sessions, siblings, owner));
   return [toolbar(),
     !count && !unassigned.length && el('p', {class: 'card empty'}, 'Nothing to review in this period.'),
@@ -222,8 +223,8 @@ function navigation(current) {
   const projectItem = (id, row) => item(id, id === owner, {project: id}, 'report', content(times[id], row, 'Outside'));
   const taskItem = (id, row) => item(`task-${id}`, id === label, {task: id}, 'report', content(taskTimes[id], row, 'No task'));
   const tasks = (state.report?.tasks ?? []).filter(row => row.id === label || !row.archived)
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const rows = (state.report?.projects ?? []).filter(row => row.id === owner || !row.archived).sort((a, b) => a.name.localeCompare(b.name));
+    .sort(byName);
+  const rows = (state.report?.projects ?? []).filter(row => row.id === owner || !row.archived).sort(byName);
   const add = (kind, name) => el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `nav-new-${kind}`, disabled: !state.report, onclick: () => editLabel(kind)}, name);
   return [pageItem('report'), pageItem('review', 'Review', count > 0 && el('span', {class: 'count'}, count)),
     el('div', {class: 'nav-group'}, el('h2', null, 'Projects'), rows.map(row => projectItem(row.id, row)),
