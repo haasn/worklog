@@ -13,7 +13,7 @@
 .nav-ambiguous .nav-item { flex: 1; min-width: 0; }
 .nav-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .nav-item .sum { flex: none; color: var(--text-2); font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.nav-count { margin-inline-start: auto; border-radius: 99px; padding: 0 6px; background: var(--warn-bg); color: var(--warn); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.nav-count { flex: none; margin-inline-start: auto; border-radius: 99px; padding: 0 6px; background: var(--warn-bg); color: var(--warn); font-size: .75rem; font-variant-numeric: tabular-nums; }
 .nav-add { color: var(--primary); font-size: 13px; }
 .nav-add:hover:not(:disabled) { background: var(--hover); }
 .quick-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: min(32rem, calc(100vw - 3rem)); }

@@ -259,19 +259,21 @@ function selectedShortcut(key, find) {
   return value && state.report ? find(value)?.id ?? value : value;
 }
 
+const reviewCount = count => count > 0 && el('span', {class: 'nav-count', title: `${countSessions(count)} to review`}, count);
+
 function navigation(current) {
-  const count = state.report?.review_count ?? 0;
+  const count = reviewCount(state.report?.review_count);
   const owner = selectedShortcut('project', project);
   const scoped = (owner && owner !== 'excluded') || selectedShortcut('task', task);
   const pageItem = (key, title = pages[key], ...extra) => navLink(key, key === current && !(key === 'report' && scoped), {}, key, title, extra);
-  const report = pageItem('report');
+  const report = pageItem('report', pages.report, count);
   if (current === 'report' && scoped) report.classList.add('nav-scoped');
   const manage = kind => {
     const node = pageItem(kind, el('span', null, el('span', {class: 'nav-all'}, 'All '), pages[kind]));
     node.classList.add('nav-manage');
     return node;
   };
-  return [el('div', {class: 'nav-pages'}, report, pageItem('review', pages.review, count > 0 && el('span', {class: 'nav-count'}, count))),
+  return [el('div', {class: 'nav-pages'}, report, pageItem('review')),
     el('div', {class: 'sidebar-shortcuts'}, shortcutGroups(manage)),
     el('div', {class: 'nav-settings'}, pageItem('settings'))];
 }
@@ -283,7 +285,7 @@ function shortcutGroups(manage) {
     const rows = (state.report?.[kind] ?? []).filter(row => row.id === active || !row.archived).sort(byName);
     const item = (id, row) => {
       const node = navLink(`${key}-${id}`, id === active, {[key]: id}, 'report', row && dot(row.color),
-        el('span', {class: 'nav-name'}, row?.name ?? none), times[id] > 0 && el('span', {class: 'sum'}, hours(times[id])));
+        el('span', {class: 'nav-name'}, row?.name ?? none), key === 'project' && row && reviewCount(state.report.review_counts[id]), times[id] > 0 && el('span', {class: 'sum'}, hours(times[id])));
       const warning = key === 'project' && row && ambiguityButton(row);
       if (!warning) return node;
       if (manage) warning.dataset.focus = `nav-${warning.dataset.focus}`;
