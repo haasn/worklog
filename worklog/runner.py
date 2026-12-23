@@ -11,6 +11,7 @@ from .config import FORGES, SOURCES, Config
 from .credentials import tokens_for
 from .files import replace_file
 from .journal import Journal
+from .report.patterns import compile_patterns, parse_projects
 
 
 def now() -> str:
@@ -66,6 +67,10 @@ def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
         importer = SOURCES[name](**config.options.get(name, {}))
         if name in FORGES:
             importer.use_tokens(tokens_for(name))
+        if hasattr(importer, 'use_patterns'):
+            importer.use_patterns((pattern.field, pattern.regex)
+                                  for project in parse_projects({'project': config.projects})
+                                  for pattern in compile_patterns(project['patterns']) if pattern.source in (None, name))
         revision = getattr(importer, 'revision', 1)
         selection = _digest(getattr(importer, 'selection', None))
         # Replay everything once to add what an older version or other settings did not record.
