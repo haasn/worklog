@@ -1,33 +1,33 @@
 import {shade} from './colors.js';
-import {el} from './dom.js';
+import {el, restoreFocus} from './dom.js';
 
 let current;
 
-export const popoverOpen = () => !!current;
+export const popoverOpen = () => !!current?.matches(':popover-open');
 
 export function closePopover() {
-  if (current?.matches(':popover-open')) current.hidePopover();
+  if (popoverOpen()) current.hidePopover();
 }
 
 /** Show content next to an element until a click elsewhere, Escape or closePopover(). */
-export function openPopover(anchor, content, {label, onclose} = {}) {
+export function openPopover(anchor, content, {label, onclose, className = '', role = 'dialog'} = {}) {
   const box = anchor.getBoundingClientRect();  // The anchor may be in the open one.
   closePopover();
-  const key = anchor.dataset.focus;
-  const node = el('div', {class: 'popover', popover: 'auto', role: 'dialog', 'aria-label': label}, content);
-  // Everything outside of a modal dialog is inert.
+  const node = el('div', {class: className ? `popover ${className}` : 'popover', popover: 'auto', role, 'aria-label': label}, content);
+  // A popover inside a modal must remain in its subtree to be interactive.
   (anchor.closest('dialog') ?? document.body).append(node);
-  node.showPopover();
+  node.showPopover({source: anchor});
   current = node;
   const size = node.getBoundingClientRect();
   node.style.left = `${Math.max(8, Math.min(box.left, innerWidth - size.width - 8))}px`;
   const below = innerHeight - box.bottom - 12;
-  if (size.height <= below || below >= box.top) {
+  const above = box.top - 12;
+  if (size.height <= below || below >= above) {
     node.style.top = `${box.bottom + 4}px`;
-    node.style.maxHeight = `${below}px`;
+    node.style.maxHeight = `${Math.max(0, below)}px`;
   } else {
     node.style.bottom = `${innerHeight - box.top + 4}px`;
-    node.style.maxHeight = `${box.top - 12}px`;
+    node.style.maxHeight = `${above}px`;
   }
   node.addEventListener('toggle', event => {
     if (event.newState !== 'closed') return;
@@ -35,8 +35,7 @@ export function openPopover(anchor, content, {label, onclose} = {}) {
     node.remove();
     if (current === node) {
       current = undefined;
-      // A change may have replaced the element.
-      if (focused) (anchor.isConnected ? anchor : key && document.querySelector(`[data-focus="${CSS.escape(key)}"]`))?.focus();
+      if (focused) restoreFocus(anchor);
     }
     onclose?.();
   });
@@ -62,6 +61,7 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
     type: 'text', role: 'combobox', autocomplete: 'off', spellcheck: 'false', placeholder, 'aria-label': label,
     'aria-controls': id, 'aria-expanded': 'true', 'aria-autocomplete': 'list',
     oninput: () => {
+      generation++;
       clearTimeout(timer);
       timer = setTimeout(update, typeof items === 'function' ? 120 : 0);
     },
@@ -70,15 +70,15 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
       if (event.key === 'ArrowDown') move(active + 1);
       else if (event.key === 'ArrowUp') move(active - 1);
       else if (event.key === 'Enter') {
+        event.preventDefault();
         clearTimeout(timer);
-        await update(active);
-        choose(shown[active]);
+        if (await update(active) && node.matches(':popover-open')) choose(shown[active]);
+        return;
       } else return;
       event.preventDefault();
     },
   });
-  const node = openPopover(anchor, [input, list], {label, onclose: () => { generation++; clearTimeout(timer); }});
-  node.classList.add('picker');
+  const node = openPopover(anchor, [input, list], {label, className: 'picker', onclose: () => { generation++; clearTimeout(timer); }});
 
   function choose(item) {
     if (!item) return;
@@ -101,7 +101,7 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
   let searched;
   async function update(index = 0) {
     const text = input.value.trim();
-    if (text === searched) return;
+    if (text === searched) return true;
     const search = text.toLowerCase();
     const request = ++generation;
     let found;
@@ -110,7 +110,9 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
         items.filter(item => !search || item.label.toLowerCase().includes(search));
     } catch (error) {
       if (request === generation) {
+        searched = undefined;
         shown = [];
+        input.removeAttribute('aria-activedescendant');
         list.replaceChildren(el('li', {class: 'picker-empty'}, error.message));
       }
       return;
@@ -127,7 +129,9 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
       item.color !== undefined && dot(item.color), el('span', {class: 'picker-label'}, item.code ? el('code', null, item.label) : item.label),
       item.detail != null && el('small', null, item.detail)),
     ]).filter(Boolean), ...(shown.length ? [] : [el('li', {class: 'picker-empty'}, 'Nothing found')]));
-    move(Math.min(index, shown.length - 1));
+    if (shown.length) move(Math.min(index, shown.length - 1));
+    else input.removeAttribute('aria-activedescendant');
+    return true;
   }
   update();
   input.focus();
