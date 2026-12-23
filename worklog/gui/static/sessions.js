@@ -138,7 +138,7 @@ function taskButton(session, part, focusPrefix) {
   const label = chosen?.name ?? (names ? `${names}?` : '+ Task');
   return el('button', {type: 'button', 'data-focus': `${focusPrefix}task-${session.start}-${part.project_id}-${part.task_id}`,
     'aria-label': session.parts.length > 1 ? `${label}, ${partName(part)}` : null, 'aria-haspopup': 'listbox',
-    class: `add label ${chosen ? '' : names ? 'warning' : 'empty-label'}`, disabled: session.start === session.end,
+    class: `label ${chosen ? '' : names ? 'warning' : 'empty-label'}`, disabled: session.start === session.end,
     onclick: event => pickTask(event.currentTarget, {sessions: [session], owner: part.project_id})},
   chosen && dot(chosen.color), label);
 }

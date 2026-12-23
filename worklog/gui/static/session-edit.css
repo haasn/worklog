@@ -5,8 +5,8 @@
 .session-edit-summary { margin: 16px 0; text-align: center; font-size: 21px; font-weight: 650; }
 .session-edit-summary small { margin-inline: 5px; font-size: 15px; font-weight: 500; }
 .session-edit-scrub { position: relative; margin-inline: 10px; height: 34px; background: var(--bg-2); border-radius: 6px; }
-.session-edit-band { position: absolute; inset-block: 0; background: #477f80; border-radius: inherit; }
-.session-edit-band.split { background: linear-gradient(to right, #8878cc var(--split-left), transparent 0 var(--split-right), #429e92 0); }
+.session-edit-band { position: absolute; inset-block: 0; background: color-mix(in srgb, var(--primary) 55%, var(--bg)); border-radius: inherit; }
+.session-edit-band.split { background: linear-gradient(to right, var(--shade-7) var(--split-left), transparent 0 var(--split-right), var(--shade-3) 0); }
 .session-edit-scrub input {
   appearance: none;
   position: absolute;
@@ -28,7 +28,7 @@
   height: 40px;
   border: 1px solid var(--bg-2);
   border-radius: 6px;
-  background: linear-gradient(to right, #dbfaf3 44%, #396962 44% 56%, #dbfaf3 56%);
+  background: linear-gradient(to right, var(--text) 44%, var(--bg) 44% 56%, var(--text) 56%);
 }
 .session-edit-scrub input::-webkit-slider-thumb {
   appearance: none;
@@ -38,7 +38,7 @@
   height: 42px;
   border: 1px solid var(--bg-2);
   border-radius: 6px;
-  background: linear-gradient(to right, #dbfaf3 44%, #396962 44% 56%, #dbfaf3 56%);
+  background: linear-gradient(to right, var(--text) 44%, var(--bg) 44% 56%, var(--text) 56%);
 }
 .session-edit-axis { display: flex; justify-content: space-between; gap: .5rem; margin: 9px 0 16px; }
 .session-edit-axis small { font-size: 11px; }
@@ -47,7 +47,7 @@
 .session-edit-fields input { min-width: 0; width: 100%; }
 .session-edit-joins { flex-wrap: wrap; margin-top: 12px; }
 .session-edit-joins button { padding: 3px 8px; min-height: 28px; }
-.session-edit-joins [aria-pressed=true] { color: var(--primary); background: #203b3b; border-color: #315452; }
+.session-edit-joins [aria-pressed=true] { color: var(--primary); background: var(--bg-3); border-color: var(--primary); }
 .session-edit-hint { display: block; margin-top: 8px; }
 .session-edit-hint:empty { display: none; }
 .session-edit-list { margin: 0 0 12px; padding: 0; list-style: none; }

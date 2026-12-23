@@ -1,5 +1,4 @@
 .session-browser {
-  --session-side: color-mix(in srgb, var(--panel) 64%, var(--bg-2));
   min-width: 0;
   padding: 0;
   overflow: clip;
@@ -12,7 +11,7 @@
 .session-browser-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-inline: 1.4rem; }
 .session-list-scroll, .session-evidence-scroll { overflow: auto; scrollbar-width: thin; min-width: 0; }
 .session-list-scroll { flex: 1; user-select: none; }
-.session-evidence-scroll { border-left: 1px solid var(--border); background: var(--session-side); }
+.session-evidence-scroll { border-left: 1px solid var(--border); }
 .session-review-browser .session-browser-layout { height: min(32rem, 55dvh); }
 .session-review-browser .session-list-scroll > ul { padding-block: .45rem; }
 .session-browser-day { container: session-day / inline-size; }
@@ -28,8 +27,8 @@
 .session-browser-day .session-list-scroll > ul { padding-block: .25rem; }
 .session-browser-day :is(.session-evidence-header, .session-evidence-body) { padding: .55rem .85rem; }
 .session-browser-day .session-evidence-slot:empty { min-height: 6rem; }
-.session-rail { position: relative; height: 18px; border-radius: 4px; background: #293344; touch-action: none; cursor: crosshair; }
-.session-rail .session-segment { position: absolute; min-height: 0; min-width: 2px; height: 100%; padding: 0; border: 1px solid var(--panel); border-radius: 4px; }
+.session-rail { position: relative; height: 18px; border-radius: 4px; background: var(--bg-3); touch-action: none; cursor: crosshair; }
+.session-rail .session-segment { position: absolute; min-height: 0; min-width: 2px; height: 100%; padding: 0; border: 1px solid var(--bg); border-radius: 4px; }
 .session-rail .session-segment.excluded { background: repeating-linear-gradient(45deg, var(--stripe) 0 3px, var(--bg-2) 3px 6px); }
 .session-rail .session-segment[aria-pressed=true] { background: var(--primary) !important; z-index: 1; }
 .session-axis { position: relative; justify-content: space-between; margin: .2rem 0 .4rem; }
@@ -54,14 +53,14 @@
   overflow-wrap: anywhere;
   touch-action: pan-y;
 }
-.session-browser .session-select:hover { background: #ffffff09; }
-.session-browser .session-select[aria-pressed=true] { background: #233342; box-shadow: inset 3px 0 var(--primary); }
+.session-browser .session-select:hover { background: var(--hover); }
+.session-browser .session-select[aria-pressed=true] { background: var(--bg-3); box-shadow: inset 3px 0 var(--primary); }
 .session-browser .session-select:focus-visible { outline-offset: -2px; }
 .session-select .session-clock { white-space: nowrap; font-size: .86rem; }
 .session-select small { display: block; font-size: .78rem; font-weight: 400; }
 .session-select .session-prompt-count { color: var(--primary); margin-top: .15rem; }
 .session-row-duration { text-align: right; white-space: nowrap; }
-.session-browser .session-actions { flex-wrap: wrap; gap: .25rem .5rem; padding: .65rem 0; border-top: 1px solid var(--border); background: var(--panel); }
+.session-browser .session-actions { flex-wrap: wrap; gap: .25rem .5rem; padding: .65rem 0; border-top: 1px solid var(--border); background: var(--bg); }
 .session-actions :is(b, button, a) { font-size: .9rem; line-height: 21px; }
 .session-actions b small { font-weight: 400; line-height: 1; }
 .session-actions button, .session-actions a { min-height: 0; padding: 0 .3rem; border: 0; }
@@ -70,7 +69,7 @@
 .session-evidence-scroll > .session-empty { padding-inline: 1.4rem; }
 .session-evidence-slot:empty { min-height: 10rem; }
 .session-evidence-slot + .session-evidence-slot { border-top: 2px solid color-mix(in srgb, var(--border) 75%, var(--text-2)); }
-.session-review-browser .session-evidence-header { position: sticky; top: 0; z-index: 2; background: var(--session-side); }
+.session-review-browser .session-evidence-header { position: sticky; top: 0; z-index: 2; background: var(--bg); }
 .session-evidence-header, .session-evidence-body { padding: .9rem 1.4rem; }
 .session-evidence-header { border-bottom: 1px solid var(--border); }
 .session-evidence-controls, .session-evidence-context { flex-wrap: wrap; }
@@ -81,7 +80,7 @@
 .session-adjust small { font-weight: 500; }
 .session-evidence .session-more, .session-days .session-more { min-height: 0; padding: .35rem .2rem; }
 
-.session-transcript { padding: .8rem .95rem; margin-bottom: .9rem; border: 1px solid #305053; border-radius: 12px; background: #192d32; }
+.session-transcript { padding: .8rem .95rem; margin-bottom: .9rem; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-2); }
 .session-transcript h3 { margin-bottom: .2rem; font-size: 1rem; color: var(--primary); }
 .session-transcript .count { margin-inline-start: .45rem; font-weight: 500; }
 .session-transcript .session-preview {
@@ -98,8 +97,8 @@
   line-height: 1.45;
 }
 .session-transcript .session-preview:hover { color: var(--primary); }
-.session-preview + .session-preview, .session-transcript-more { border-top: 1px solid #305053; }
-.session-preview time { flex: none; color: #a6c4c6; font-size: .76rem; }
+.session-preview + .session-preview, .session-transcript-more { border-top: 1px solid var(--border); }
+.session-preview time { flex: none; color: var(--text-2); font-size: .76rem; }
 .session-preview span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .session-preview::after { content: '›'; margin-inline-start: auto; color: var(--primary); }
 .session-transcript-more[open] .session-show-more, .session-transcript-more:not([open]) .session-show-fewer { display: none; }

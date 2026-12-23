@@ -52,7 +52,7 @@ dialog.label-editor {
 .label-scope .row { gap: .35rem; max-width: 100%; overflow-wrap: anywhere; }
 .label-editor .label-remove { padding: 0 .35rem; min-height: 1.5rem; flex: none; }
 .label-rule-well {
-  background: var(--bg-2);
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 11px;
   padding: .35rem .85rem;
@@ -82,7 +82,7 @@ dialog.label-editor {
   padding: .15rem .85rem;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--border) 32%, var(--panel));
+  background: var(--bg-2);
 }
 .label-shared > summary {
   display: flex;
@@ -117,7 +117,7 @@ dialog.label-editor {
   min-width: 0;
   padding: .6rem .85rem;
   border-radius: 9px;
-  background: var(--bg-2);
+  background: var(--bg);
 }
 .label-breakdown h3 { color: var(--primary); margin-bottom: .25rem; }
 .label-breakdown section + section { margin-top: .5rem; padding-top: .6rem; border-top: 1px solid var(--border); }

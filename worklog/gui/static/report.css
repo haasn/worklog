@@ -57,7 +57,7 @@
   .nav-pages, .sidebar-shortcuts, .sidebar-shortcuts .nav-group, .nav-settings { display: contents; }
   .sidebar-shortcuts .nav-group > :not(.nav-manage), .nav-all { display: none; }
   #navigation .nav-item { padding-inline: clamp(7px, 1.2vw, 15px); color: var(--text-2); font-size: .86rem; font-weight: 600; white-space: nowrap; }
-  #navigation .nav-item:hover { background: var(--panel); color: var(--text); }
+  #navigation .nav-item:hover { background: var(--bg); color: var(--text); }
   #navigation .nav-item:is([aria-current], .nav-scoped) { background: var(--bg-3); color: var(--primary); box-shadow: none; }
 }
 
@@ -106,7 +106,7 @@
 .period button { min-height: 33px; border-color: transparent; border-radius: 7px; font-weight: 600; }
 .period button:hover:not(:disabled) { background: var(--bg-3); }
 .period-step { flex: none; width: 2rem; padding: 0; color: var(--text-2); font-size: 19px; line-height: 1; }
-.period-title { background: var(--panel); }
+.period-title { background: var(--bg); }
 
 .calendar { display: flex; gap: 12px; }
 .calendar-caption { padding: 4px 8px 6px; color: var(--text-2); font-size: .74rem; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
@@ -121,7 +121,7 @@
 .calendar-weekday { color: var(--text-2); text-align: center; font-size: .74rem; }
 .calendar-week { color: var(--text-2); }
 .calendar-grid button { padding: 0; border-color: transparent; border-radius: 5px; }
-.calendar-grid :is(button:hover, button:focus-visible) { background: var(--panel); }
+.calendar-grid :is(button:hover, button:focus-visible) { background: var(--bg); }
 .calendar-grid [aria-pressed=true] { background: var(--bg-3); color: var(--primary); }
 .calendar-grid [aria-current] { border-color: var(--primary); }
 .calendar-grid .outside { opacity: .6; }
@@ -136,12 +136,12 @@
   padding: clamp(12px, 1.75vw, 22px);
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: var(--panel);
+  background: var(--bg);
   color: var(--text);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.stat-total { background: color-mix(in srgb, var(--panel) 95%, var(--primary)); }
+.stat-total { background: color-mix(in srgb, var(--bg) 95%, var(--primary)); }
 .stat strong { margin: 3px 0; font-size: clamp(1.45rem, 3vw, 2.2rem); font-weight: 600; line-height: 1.12; letter-spacing: -.035em; }
 .stat-total strong { color: var(--primary); }
 .stat small { font-size: .8rem; }
@@ -172,7 +172,7 @@ a.stat::after { content: '›'; position: absolute; inset-block-end: 10px; inset
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--panel);
+  background: var(--bg);
   box-shadow: var(--shadow);
   font-size: .8rem;
   font-variant-numeric: tabular-nums;
