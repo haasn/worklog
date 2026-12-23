@@ -26,8 +26,7 @@ export const isShort = session => !session.rounded_seconds && session.status !==
 const isRuledOut = session => session.parts.every(part => part.project_id === 'excluded');
 
 /** Match the selected project and task once before processing a list. */
-function reportParts() {
-  const params = query();
+function reportParts(params = query()) {
   const owner = params.get('project') === 'excluded' ? 'excluded' : project(params.get('project'))?.id ?? null;
   const label = task(params.get('task'))?.id ?? null;
   return session => owner === 'excluded' && session.status === 'excluded' ? session.parts : session.parts.filter(part =>
@@ -35,6 +34,8 @@ function reportParts() {
 }
 
 const rounded = parts => parts.reduce((sum, part) => sum + part.rounded_seconds, 0);
+const actualTime = (session, parts, scoped) => scoped ? parts.reduce((sum, part) => sum + part.actual_seconds, 0) : session.actual_seconds;
+const filtersParts = params => params.has('project') || params.has('task');
 
 /** The rounded time of the parts of a session which the report covers. */
 export const share = session => rounded(reportParts()(session));
@@ -384,7 +385,7 @@ function firstAtEnd(slots, time) {
 }
 
 function rowButton(slot, focusPrefix = '') {
-  const {session, parts} = slot;
+  const {session, parts, actual, rounded: counted} = slot;
   const times = sessionTimes(session, timezone());
   const tasks = [...new Set(parts.map(part => task(part.task_id)?.name).filter(Boolean))];
   const candidates = [...new Set(parts.flatMap(part => part.candidates).map(id => task(id)?.name).filter(Boolean))];
@@ -392,8 +393,6 @@ function rowButton(slot, focusPrefix = '') {
   const tags = session.tags.map(tag => tag['data.item_number'] ? `${tag['data.item_kind'] === 'pull_request' ? '!' : '#'}${tag['data.item_number']}` : tag.branch).filter(Boolean);
   const context = tags.join(' · ');
   const assigned = session.status === 'excluded' ? 'Excluded' : tasks.join(' · ');
-  const counted = rounded(parts);
-  const actual = session.actual_seconds;
   return el('button', {type: 'button', class: 'session-select', 'data-session': session.id, 'data-focus': `${focusPrefix}session-${session.start}`, 'aria-pressed': 'false'},
     el('span', null, el('span', {class: 'session-clock'}, times), el('small', null,
       parts.map((part, index) => [index > 0 && ' · ', projectName(session, part)]))),
@@ -645,10 +644,13 @@ export function sessionRows(sessions, _siblings, owner, key) {
   }
   const selection = reviewSelections.get(key) ?? {key, selected: [], anchor: null};
   if (key !== undefined) reviewSelections.set(key, selection);
-  const partsFor = reportParts();
+  const params = query();
+  const scoped = filtersParts(params) || owner !== undefined;
+  const partsFor = reportParts(params);
   const slots = [...new Map(sessions.map(session => [session.id, session])).values()].map(session => {
     const parts = partsFor(session).filter(part => owner === undefined || part.project_id === owner);
-    return {session, index: session.order ?? ms(session.start), parts: parts.length ? parts : session.parts.slice(0, 1), listed: true};
+    return {session, index: session.order ?? ms(session.start), parts: parts.length ? parts : session.parts.slice(0, 1),
+      actual: actualTime(session, parts, scoped), rounded: rounded(parts), listed: true};
   });
   const byId = new Map(slots.map(slot => [slot.session.id, slot]));
   const selectedIds = new Set(selection.selected.map(session => session.id).filter(id => byId.has(id)));
@@ -693,7 +695,8 @@ export function sessionDays() {
   const owner = project(params.get('project'));
   const outside = ['none', 'excluded'].includes(params.get('project'));
   const {sessions, summary: {period}} = state.report;
-  const shownParts = reportParts();
+  const scoped = filtersParts(params);
+  const shownParts = reportParts(params);
   const slots = sessions.map((session, index) => {
     const start = ms(session.start);
     const date = localDate(start, zone);
@@ -701,7 +704,8 @@ export function sessionDays() {
     const parts = shownParts(session);
     const short = relevant && isShort(session);
     return {session, index, start, end: ms(session.end), date: period.start && date < period.start ? period.start : date,
-      relevant, short, parts: parts.length ? parts : session.parts.slice(0, 1), rounded: rounded(parts), listed: relevant && (browser.showShort || !short)};
+      relevant, short, parts: parts.length ? parts : session.parts.slice(0, 1), actual: actualTime(session, parts, scoped),
+      rounded: rounded(parts), listed: relevant && (browser.showShort || !short)};
   });
   const slotById = new Map(slots.map(slot => [slot.session.id, slot]));
   const selectedIds = new Set(browser.selected.flatMap(item => {
