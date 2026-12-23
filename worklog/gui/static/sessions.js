@@ -217,6 +217,7 @@ function excludeAction(session) {
 
 function sessionPanel(session, owner, showDate) {
   const zone = timezone();
+  const inProject = session.parts.some(part => part.project_id != null && part.project_id !== 'excluded');
   const panel = el('article', {class: 'session-evidence', 'aria-label': `Evidence for ${timeLabel(session.start, zone, true)}`});
   const controls = el('header', {class: 'session-evidence-header'},
     el('div', {class: 'row session-evidence-controls'},
@@ -244,9 +245,9 @@ function sessionPanel(session, owner, showDate) {
         const shown = !scoped || showEverything ? entries : own;
         if (scope) [...scope.children].forEach((button, index) => button.setAttribute('aria-pressed', String(showEverything === !!index)));
         const groups = groupEntries(shown);
-        view.replaceChildren(...transcripts(shown),
+        view.replaceChildren(...(inProject ? transcripts(shown) : []),
           el('div', {class: 'row session-activity-heading'}, el('h3', null, 'Activity'), scope),
-          activityList(groups), recordedDetails(shown, groups));
+          activityList(groups), recordedDetails(shown, groups, inProject));
       }
       evidence.replaceChildren(view);
       render();
@@ -351,7 +352,7 @@ function activityList(groups) {
   return el('div', null, list, more);
 }
 
-function recordedDetails(entries, groups) {
+function recordedDetails(entries, groups, inProject) {
   const body = el('div');
   return el('details', {class: 'session-recorded', ontoggle: event => {
     if (!event.currentTarget.open || body.hasChildNodes()) return;
@@ -359,9 +360,10 @@ function recordedDetails(entries, groups) {
     const more = appendPages(list, groups, group => {
       const [entry] = group.entries;
       const owner = entry.projects.length === 1 ? project(entry.projects[0]) : null;
+      const title = entry.attributes.map(([field, value]) => `${fieldName(field)}: ${!inProject && field === 'data.text' ? shorten(value) : value}`).join('\n');
       return el('div', {class: 'session-recorded-entry'},
         el('div', null, el('small', null, time(entry.start), ` · ${entry.type}`, group.entries.length > 1 && ` ×${group.entries.length}`),
-          el('div', {title: entry.attributes.map(([field, value]) => `${fieldName(field)}: ${value}`).join('\n')}, external(group.url, group.text))),
+          el('div', {title}, external(group.url, group.text))),
         action([owner && dot(owner.color), owner?.name ?? (entry.projects.length ? names(entry.projects) : '+ Project')],
           anchor => pickEntryProject(anchor, group.entries), {class: 'label', 'aria-label': 'Change the project of this activity', 'aria-haspopup': 'listbox'}));
     }, 100, 100);
