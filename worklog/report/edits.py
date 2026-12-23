@@ -361,9 +361,12 @@ def _merge(ledger: Ledger, selected: list[sessions.Session]) -> list[Change]:
     first, last = selected[0], selected[-1]
     if first.start == last.end:
         raise ValueError('these sessions have no duration')
-    end = stamp(last.end)
-    record = dict(_edit(first), end=end, cover_end=_edit(last).get('cover_end', end), excluded=False,
+    record = dict(_edit(first), end=stamp(last.end), excluded=False,
                   merged_from=[_snapshot(session) for session in selected])
+    last_edited = _edit(last)
+    record.pop('cover_end', None)
+    if 'cover_end' in last_edited:
+        record['cover_end'] = last_edited['cover_end']
     tasks = {task for session in selected for part in session.parts if len(part.tasks) == 1 for task in part.tasks}
     record.pop('task_id', None)
     record.pop('tasks', None)

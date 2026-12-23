@@ -81,6 +81,19 @@ class WorkspaceTest(unittest.TestCase):
             self.workspace.change('session', {'op': 'merge', 'ids': ids}, query)
         self.assertEqual(self.workspace.report(DATE)['sessions'], before)
 
+    def test_merge_keeps_the_fixed_end_of_a_manually_added_session(self):
+        for start, end in (('14:00', '15:00'), ('16:00', '17:00')):
+            self.change('session', {'op': 'add', 'start': f'2026-03-02T{start}Z', 'end': f'2026-03-02T{end}Z',
+                                    'task_id': None})
+        self.journal.append([{'v': 1, 'source': 'pi', 'id': f'other:{minute}', 'machine': 'machine',
+                              'type': 'agent.prompt', 'ts': f'2026-03-02T17:{minute}Z', 'project': 'other'}
+                             for minute in ('05', '10')])
+        _, first, last, unselected = self.workspace.report(DATE)['sessions']
+        merged = self.change('session', {'op': 'merge', 'ids': [first['id'], last['id']]})['report']['sessions']
+        self.assertEqual([(row['start'][11:16], row['end'][11:16]) for row in merged[1:]],
+                         [('14:00', '17:00'), ('17:05', '17:10')])
+        self.assertEqual(merged[-1]['id'], unselected['id'])
+
     def test_excluding_several_sessions_and_undoing_together(self):
         self.add('2026-03-02T12', 'other')
         before = self.workspace.report(DATE)['sessions']
