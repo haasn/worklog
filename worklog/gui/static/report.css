@@ -187,6 +187,7 @@ a.stat:hover { border-color: var(--primary); text-decoration: none; }
 .breakdown-scroll td a:hover { color: var(--primary); }
 .breakdown-scroll .number { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .breakdown-scroll .bar-cell { width: 34%; }
+.breakdown-more { margin: .25rem clamp(2px, .8vw, 10px); }
 .breakdown-scroll .bar { display: block; min-width: 2px; height: 10px; border-radius: 0 4px 4px 0; }
 
 .settings-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }

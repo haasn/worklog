@@ -70,6 +70,10 @@ function totals() {
     sums.excluded_seconds > 0 && tileLink({project: 'excluded', task: null}, 'report', tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
 }
 
+const BREAKDOWN_ROWS = 10;
+// The grouping whose rows are all shown, kept when an edit renders the page again.
+let allRows = null;
+
 function breakdown() {
   const {summary} = state.report;
   const groups = summary.group_by;
@@ -108,6 +112,22 @@ function breakdown() {
     node.style.background = color ? shade(color) : 'var(--primary)';
     return node;
   };
+  // Hiding only a few would not save any space.
+  const long = rows.length > BREAKDOWN_ROWS + 2;
+  const body = el('tbody', null, rows.map(row => el('tr', null, groups.map(key => el('td', null, cell(row, key))),
+    el('td', {class: 'bar-cell', 'aria-hidden': 'true'}, bar(row)), el('td', {class: 'number'}, el('strong', null, hours(row.rounded_seconds))),
+    el('td', {class: 'number muted'}, hours(row.actual_seconds)), el('td', {class: 'number muted'}, row.session_count))));
+  const more = long && el('button', {type: 'button', class: 'accent breakdown-more', 'data-focus': 'breakdown-more', onclick: () => {
+    allRows = allRows === groups.join() ? null : groups.join();
+    showRows();
+  }});
+  function showRows() {
+    const all = allRows === groups.join();
+    [...body.children].forEach((row, index) => { row.hidden = !all && index >= BREAKDOWN_ROWS; });
+    more.textContent = all ? 'Show fewer' : `Show ${(rows.length - BREAKDOWN_ROWS).toLocaleString()} more`;
+    more.setAttribute('aria-expanded', String(all));
+  }
+  if (long) showRows();
   return el('section', {class: 'card breakdown', 'aria-labelledby': 'breakdown-title'},
     el('header', {class: 'breakdown-header'}, el('h2', {id: 'breakdown-title'}, 'Time breakdown'),
       el('div', {class: 'actions', role: 'group', 'aria-label': 'Group by'}, el('span', {class: 'muted'}, 'Group by'),
@@ -116,9 +136,7 @@ function breakdown() {
       el('thead', null, el('tr', null, groups.map(key => el('th', {scope: 'col'}, groupings[key])),
         el('th', {class: 'bar-cell', 'aria-hidden': 'true'}), el('th', {scope: 'col', class: 'number'}, 'Rounded'), el('th', {scope: 'col', class: 'number'}, 'Actual'),
         el('th', {scope: 'col', class: 'number'}, 'Sessions'))),
-      el('tbody', null, rows.map(row => el('tr', null, groups.map(key => el('td', null, cell(row, key))),
-        el('td', {class: 'bar-cell', 'aria-hidden': 'true'}, bar(row)), el('td', {class: 'number'}, el('strong', null, hours(row.rounded_seconds))),
-        el('td', {class: 'number muted'}, hours(row.actual_seconds)), el('td', {class: 'number muted'}, row.session_count)))))));
+      body)), more);
 }
 
 /** The project and task on screen, which a report is named after. */
