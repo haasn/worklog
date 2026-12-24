@@ -100,6 +100,9 @@ class SessionsTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual([[(part.project, next(iter(part.tasks), None), part.elapsed / MINUTE) for part in session.parts]
                                   for session in self.build(events, *edits)], expected)
+        chat = event(0, 'b', source='firefox', kind='web.visit', data={'page': 'www.irccloud.com/irc/net/channel/b'})
+        self.assertEqual([[part.project for part in session.parts] for events in ([chat], [chat, event(5, 'b')])
+                          for session in self.build(events)], [[None], ['b']])
         tab = focus(0, 40, 'b')
         session, = self.build([tab], assigned=[(tab, 'a')])
         self.assertEqual([part.project for part in session.parts], ['a'])
