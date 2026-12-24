@@ -154,7 +154,7 @@ class Workspace:
         trailers = inherited(config)
         key: object = (self._journal.revision, sources(config).get('activitywatch'), trailers,
                        [(row['id'], row['patterns'], row['over']) for row in records['projects']],
-                       [(row['id'], row['patterns'], row['projects']) for row in records['tasks']],
+                       [(row['id'], row['patterns'], row['projects'], row.get('parent')) for row in records['tasks']],
                        records['exclude'], records['entries'])
         if self._matches[0] != key:
             self._reveal(trailers, Titles(config, records['projects'] + records['tasks'] + records['exclude']))
