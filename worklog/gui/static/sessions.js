@@ -10,7 +10,7 @@ import {taskRecord} from './patterns.js';
 import {regexText} from './rule-picker.js';
 import {askRules} from './rules.js';
 import {addSession, adjustTime, canMerge, excludeSessions, mergeSessions, splitSession} from './session-edit.js';
-import {edit, link, project, query, state, task, timezone, update} from './state.js';
+import {edit, link, project, query, sortTasks, state, task, taskName, timezone, update} from './state.js';
 import {byName, countSessions, plural} from './text.js';
 import {addDays, dayStart, formatDate, hours, localDate, sessionTimes, timeLabel} from './time.js';
 import {heading, showDialog} from './ui.js';
@@ -22,7 +22,7 @@ let showEverything = false;
 
 const ms = value => Date.parse(value);
 const names = ids => ids.map(id => id === 'excluded' ? 'Excluded' : project(id)?.name ?? id).join(' or ');
-const current = kind => state.report[kind].filter(row => !row.archived).sort(byName);
+const current = kind => (kind === 'tasks' ? sortTasks(state.report.tasks) : [...state.report[kind]].sort(byName)).filter(row => !row.archived);
 const isShort = session => !session.rounded_seconds && session.status !== 'excluded';
 
 /** Whether rules exclude all of a session, rather than a choice by hand. */
@@ -32,13 +32,17 @@ const isRuledOut = session => session.parts.every(part => part.project_id === 'e
 function reportParts(params = query()) {
   const owner = params.get('project') === 'excluded' ? 'excluded' : project(params.get('project'))?.id ?? null;
   const label = task(params.get('task'))?.id ?? null;
+  // Several subtasks of one task are a choice between those, but still work on that task.
+  const top = part => {
+    const found = new Set((part.task_id ? [part.task_id] : part.candidates).map(id => task(id)?.parent ?? id));
+    return found.size === 1 ? [...found][0] : null;
+  };
   return session => owner === 'excluded' && session.status === 'excluded' ? session.parts : session.parts.filter(part =>
-    (!params.has('project') || owner === part.project_id) && (!params.has('task') || label === part.task_id));
+    (!params.has('project') || owner === part.project_id) && (!params.has('task') || label === part.task_id && label !== null || label === top(part)) &&
+    (!params.has('subtask') || !task(part.task_id)?.parent));
 }
 
-const rounded = parts => parts.reduce((sum, part) => sum + part.rounded_seconds, 0);
-const actualTime = (session, parts, scoped) => scoped ? parts.reduce((sum, part) => sum + part.actual_seconds, 0) : session.actual_seconds;
-const filtersParts = params => params.has('project') || params.has('task');
+const filtersParts = params => ['project', 'task', 'subtask'].some(key => params.has(key));
 
 const change = (message, ...steps) => edit(message, ...steps).catch(() => {});
 
@@ -58,8 +62,8 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
   const tasks = current('tasks');
   const linked = tasks.filter(row => row.projects.some(id => owners.has(id)));
   const entry = heading => row => ({
-    label: row.name, color: row.color, heading, checked: sessions.length === 1 && parts.some(part => part.task_id === row.id),
-    below: row.projects.map(id => project(id)?.name).filter(Boolean).join(', '), pick: () => onpick ? onpick(row.id, row.name) : label(row),
+    label: taskName(row), color: row.color, heading, checked: sessions.length === 1 && parts.some(part => part.task_id === row.id),
+    below: row.projects.map(id => project(id)?.name).filter(Boolean).join(', '), pick: () => onpick ? onpick(row.id, taskName(row)) : label(row),
   });
   const suggested = tasks.filter(row => candidates.includes(row.id));
   const first = linked.filter(row => !suggested.includes(row));
@@ -145,14 +149,14 @@ function lanes(session, from, to) {
 }
 
 const describe = session => [
-  sessionTimes(session, timezone()), hours(session.actual_seconds), task(session.task_id)?.name,
+  sessionTimes(session, timezone()), hours(session.actual_seconds), taskName(task(session.task_id)),
   session.status === 'unclaimed' ? 'Outside your projects' : session.parts.map(partName).filter((name, index, all) => all.indexOf(name) === index).join(', '),
 ].filter(Boolean).join(' · ');
 
 function taskButton(session, part, focusPrefix) {
   const chosen = task(part.task_id);
   const names = candidateNames(part);
-  const label = chosen?.name ?? (names ? `${names}?` : '+ Task');
+  const label = taskName(chosen) ?? (names ? `${names}?` : '+ Task');
   return el('button', {type: 'button', 'data-focus': `${focusPrefix}task-${session.start}-${part.project_id}-${part.task_id}`,
     'aria-label': session.parts.length > 1 ? `${label}, ${partName(part)}` : null, 'aria-haspopup': 'listbox',
     class: `label ${chosen ? '' : names || part.needs_review ? 'warning' : 'empty-label'}`, disabled: session.start === session.end,
@@ -389,7 +393,7 @@ function taskReasons(parts, rules) {
     [...chosen].map(([id, byHand]) => {
       const row = task(id), found = byHand ? [] : rules.filter(rule => rule.task_id === id);
       return el('div', {class: 'session-reason'},
-        action([dot(row?.color), row?.name ?? id], () => editLabel('tasks', row),
+        action([dot(row?.color), taskName(row) ?? id], () => editLabel('tasks', row),
           {class: 'quiet', title: 'Edit the task and its rules', 'aria-haspopup': 'dialog', disabled: !row}),
         found.length ? el('ul', null, found.map(({key, regex, values, distinct, count, start}) => el('li', null,
           key === 'conversation' ? el('div', null, 'Same conversation as other work on it') : el('div', null, el('small', null, patternName(key)), ' ', regexText(regex)),
@@ -461,7 +465,7 @@ function mainPart(parts) {
   return [undecided, counted, parts].find(list => list.length).reduce((longest, part) => part.actual_seconds > longest.actual_seconds ? part : longest);
 }
 
-const candidateNames = part => part.candidates.map(id => task(id)?.name).filter(Boolean).join(' or ');
+const candidateNames = part => part.candidates.map(id => taskName(task(id))).filter(Boolean).join(' or ');
 const more = (values, shown = 1) => new Set(values).size > shown && el('small', {class: 'session-row-more'}, ` +${new Set(values).size - shown}`);
 
 function rowButton(slot, focusPrefix) {
@@ -474,8 +478,8 @@ function rowButton(slot, focusPrefix) {
     .map(tag => tag['data.item_number'] ? `${tag['data.item_kind'] === 'pull_request' ? '!' : '#'}${tag['data.item_number']}` : tag.branch).filter(Boolean);
   const context = tags.length > 0 && [tags.slice(0, 2).join(' · '), more(tags, 2)];
   const decision = slot.pending && (session.ambiguous.length ? session.ambiguous.map(names).join(', ') + '?' : suggested ? `${suggested}?` : 'No task');
-  const assigned = session.status === 'excluded' ? 'Excluded' : task(main.task_id)?.name;
-  const title = [...parts.map(part => [partName(part), task(part.task_id)?.name, `${hours(part.actual_seconds)} (${hours(part.rounded_seconds)} rounded)`].filter(Boolean).join(' · ')),
+  const assigned = session.status === 'excluded' ? 'Excluded' : taskName(task(main.task_id));
+  const title = [...parts.map(part => [partName(part), taskName(task(part.task_id)), `${hours(part.actual_seconds)} (${hours(part.rounded_seconds)} rounded)`].filter(Boolean).join(' · ')),
     tags.join(' · ')].filter(Boolean).join('\n');
   return el('button', {type: 'button', class: `session-select ${slot.pending ? 'pending' : ''}`, title, 'data-session': session.id, 'data-focus': `${focusPrefix}session-${session.start}`, 'aria-pressed': 'false'},
     el('span', null, el('span', {class: 'session-clock'}, sessionTimes(session, timezone())),
@@ -783,8 +787,8 @@ export function sessionDays() {
     const short = relevant && isShort(session);
     const pending = session.needs_review && (parts.some(part => part.needs_review) || session.ambiguous.some(ids => !owner || ids.includes(owner.id)));
     return {session, index, pending, start, end: ms(session.end), date: period.start && date < period.start ? period.start : date,
-      relevant, short, parts: parts.length ? parts : session.parts.slice(0, 1), actual: actualTime(session, parts, scoped),
-      rounded: rounded(parts), listed: relevant && (browser.showShort || !short)};
+      relevant, short, parts: parts.length ? parts : session.parts.slice(0, 1), actual: scoped ? session.selected_actual_seconds : session.actual_seconds,
+      rounded: session.selected_rounded_seconds, listed: relevant && (browser.showShort || !short)};
   });
   const slotById = new Map(slots.map(slot => [slot.session.id, slot]));
   const groups = new Map();

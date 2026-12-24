@@ -36,9 +36,15 @@ export function sortTasks(rows) {
   return [...rows].sort((a, b) => byName(top(a), top(b)) || !!a.parent - !!b.parent || byName(a, b));
 }
 
+/** Divide the report of a task with subtasks by those. */
+export const defaultGroup = () => {
+  const row = state.report && task(query().get('task'));
+  return row && subtasks(row.id).length ? 'subtask' : 'project';
+};
+
 function reportQuery() {
   const params = query();
-  if (!params.has('group_by')) params.set('group_by', 'project');
+  if (!params.has('group_by')) params.set('group_by', defaultGroup());
   return params;
 }
 
@@ -71,6 +77,7 @@ export function link(changes, target, ...content) {
 export async function load() {
   request?.abort();
   const controller = request = new AbortController();
+  const known = !!state.report;
   state.busy = true;
   update();
   try {
@@ -84,7 +91,9 @@ export async function load() {
   if (request === controller) {
     request = undefined;
     state.busy = false;
-    update();
+    // Only the report says whether the task has subtasks to group by.
+    if (!known && state.report && !query().has('group_by') && defaultGroup() !== state.report.summary.group_by.join()) load();
+    else update();
   }
 }
 
