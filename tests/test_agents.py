@@ -62,6 +62,21 @@ class AgentTest(unittest.TestCase):
         append(folders[1] / 'history.jsonl', dict(prompt, timestamp=5))
         self.assertEqual(self.poll('claude'), {'new': 1})
 
+    def test_claude_transcript_tells_the_place_of_an_input(self):
+        folder = self.root / 'projects/any'
+        folder.mkdir(parents=True)
+        def message(second, cwd, branch, **fields):
+            return dict(timestamp=f'1970-01-01T00:{second // 60:02d}:{second % 60:02d}Z', cwd=cwd, gitBranch=branch, **fields)
+        inputs = [dict(project='/a', timestamp=second * 1000, sessionId='s', display='go') for second in (10, 100, 200, 3000)]
+        append(self.history, *inputs, dict(inputs[0], sessionId='gone'), dict(inputs[0], sessionId='../any/s'))
+        self.assertEqual(self.poll('claude'), {'new': 6})
+        append(folder / 's.jsonl', dict(type='mode', gitBranch='x'), message(11, '/a', 'topic'), message(100, '/b', 'other', isSidechain=True),
+               message(101, '/b', 'main'), message(199, '/b/c', 'HEAD'))
+        (self.root / 'state/claude.json').unlink()
+        self.assertEqual(self.poll('claude'), {'duplicate': 3, 'updated': 3})
+        found = [(e.get('branch'), e['data'].get('current_dir')) for e in events(self.root / 'activity') if ':s:' in e['id'] and '/s:' not in e['id']]
+        self.assertEqual(found, [('topic', None), ('main', '/b'), (None, '/b/c'), (None, None)])
+
     def test_pi_fork_and_resumed_session(self):
         folder = self.sessions / 'project'
         folder.mkdir(parents=True)

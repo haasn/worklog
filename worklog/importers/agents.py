@@ -15,11 +15,14 @@ def timestamp(ms: int) -> str:
 
 
 def observation(machine: str, source: str, key: str, ts: str, cwd: str | None,
-                command: bool, text: str = '') -> Event:
+                command: bool, text: str = '', current_dir: str | None = None, branch: str | None = None) -> Event:
     event = Event(v=1, machine=machine, source=source, id=f'{machine}:{key}', ts=ts,
                   type='agent.command' if command else 'agent.prompt')
-    if data := {key: value for key, value in (('cwd', cwd), ('text', redact(text.strip()))) if value}:
+    if data := {key: value for key, value in (
+            ('cwd', cwd), ('current_dir', current_dir if current_dir != cwd else None), ('text', redact(text.strip()))) if value}:
         event['data'] = data
+    if branch:
+        event['branch'] = branch
     return event
 
 
