@@ -12,7 +12,6 @@ from .report.workspace import Workspace
 
 Limit = Annotated[int, Field(ge=1, le=100)]
 Offset = Annotated[int, Field(ge=0)]
-Kind = Literal['tasks', 'projects']
 Status = Literal['assigned', 'unassigned', 'conflict', 'unclaimed', 'excluded']
 Group = Literal['year', 'month', 'day', 'project', 'task', 'subtask', 'source', 'machine', 'repository', 'branch']
 Patterns = dict[str, str | list[str]]
@@ -47,26 +46,21 @@ def _page(name: str, rows: list, offset: int, limit: int) -> dict:
     return {name: rows[offset:offset + limit], 'total': len(rows), 'next_offset': _next_offset(len(rows), offset, limit)}
 
 
-def _record(workspace: Workspace, kind: Kind, id: str) -> dict:
-    for row in workspace.catalog()[kind]:
-        if row['id'] == id:
-            return row
-    raise ValueError(f'{kind[:-1]} no longer exists')
-
-
 def _review_tools(server: FastMCP, workspace: Workspace) -> None:
     @server.tool(annotations=_READ)
-    def list_definitions(kind: Kind, search: str = '', include_archived: bool = True,
-                         offset: Offset = 0, limit: Limit = 25) -> dict[str, Any]:
-        """List task or project definitions, including matching rules and IDs."""
-        rows = [row for row in workspace.catalog()[kind] if (include_archived or not row['archived'])
+    def list_tasks(search: str = '', include_archived: bool = True, offset: Offset = 0, limit: Limit = 25) -> dict[str, Any]:
+        """List task definitions, including matching rules and IDs. Those without a parent are projects."""
+        rows = [row for row in workspace.tasks() if (include_archived or not row['archived'])
                 and (search.casefold() in row['name'].casefold() or search.casefold() in row['id'].casefold())]
-        return _page(kind, rows, offset, limit)
+        return _page('tasks', rows, offset, limit)
 
     @server.tool(annotations=_READ)
-    def get_definition(kind: Kind, id: str) -> dict[str, Any]:
-        """Get a task or project definition by ID, including its current edit precondition."""
-        return _record(workspace, kind, id)
+    def get_task(id: str) -> dict[str, Any]:
+        """Get a task definition by ID, including its current `config`, which is needed to change it."""
+        for row in workspace.tasks():
+            if row['id'] == id:
+                return row
+        raise ValueError('task no longer exists')
 
     @server.tool(annotations=_READ)
     def list_sessions(query: Query | None = None, status: Status | None = None, needs_review: bool | None = None,
@@ -129,25 +123,13 @@ def _review_tools(server: FastMCP, workspace: Workspace) -> None:
         return _page('attributes', result['attributes'], offset, limit)
 
 
-class Definition(ToolInput):
+class TaskDefinition(ToolInput):
     name: str
+    parent: str | None = Field(None, description='ID of the task which this is a subtask of, or null for a project')
     color: str | None = None
     archived: bool = False
-    patterns: Patterns = Field(default_factory=dict)
-
-
-class TaskDefinition(Definition):
-    parent: str = Field(description='ID of the project which this is part of, or of the task which it is a subtask of')
     over: list[str] = Field(default_factory=list, description='Other projects whose matching work belongs to this task')
-
-
-class ProjectDefinition(Definition):
-    over: list[str] = Field(default_factory=list)
-
-
-class TaskRef(ToolInput):
-    id: str
-    revision: str
+    patterns: Patterns = Field(default_factory=dict)
 
 
 class SessionRef(ToolInput):
@@ -227,37 +209,28 @@ def _write_tools(server: FastMCP, workspace: Workspace) -> None:
         return result | {'undo_handle': handle}
 
     @server.tool(annotations=_WRITE)
-    def save_task(task: TaskDefinition, existing: TaskRef | None = None) -> dict[str, Any]:
-        """Create a task or replace its full definition. For updates supply the ID and revision;
-        preserve fields and rules you are not changing. Set archived to hide it without stopping matching."""
-        return apply('tasks', task.model_dump() | (existing.model_dump() if existing else {}))
-
-    @server.tool(annotations=_WRITE)
-    def delete_task(task: TaskRef) -> dict[str, Any]:
-        """Delete a task by ID and revision. Its subtasks move to its parent. Prefer archiving if it should keep matching."""
-        return apply('tasks', task.model_dump() | {'deleted': True})
-
-    @server.tool(annotations=_WRITE)
-    def save_project(id: str, project: ProjectDefinition, expected: dict[str, Any] | None) -> dict[str, Any]:
-        """Create or replace a project definition. Pass null for a new ID, otherwise pass the exact
-        config object from get_definition. Preserve existing rules unless you mean to remove them."""
-        value = project.model_dump(exclude={'patterns'}, exclude_none=True)
-        for field in sorted(validate_patterns(project.patterns)):
+    def save_task(id: str, task: TaskDefinition, expected: dict[str, Any] | None) -> dict[str, Any]:
+        """Create or replace a task definition. Pass null for a new ID, which can have letters, digits, dashes and
+        underscores, otherwise the exact config object from get_task. Preserve existing fields and rules unless you
+        mean to change them. Set archived to hide it without stopping matching."""
+        value = {key: field for key, field in task.model_dump(exclude={'patterns'}, exclude_none=True).items() if field or key == 'name'}
+        for field in sorted(validate_patterns(task.patterns)):
             target = value
             *parents, key = field.split('.')
             for parent in parents:
                 target = target.setdefault(parent, {})
                 if not isinstance(target, dict):
-                    raise ValueError('project pattern keys overlap')
-            if key in target:
-                raise ValueError('project patterns overlap other keys or project metadata')
-            target[key] = project.patterns[field]
-        return apply('config', {'changes': [{'table': ['project', id], 'value': value, 'expected': expected}]})
+                    raise ValueError('pattern keys overlap')
+            if key in target or not parents and key in TaskDefinition.model_fields:
+                raise ValueError('patterns overlap other keys or fields')
+            target[key] = task.patterns[field]
+        return apply('tasks', {'changes': [{'id': id, 'value': value, 'expected': expected}]})
 
     @server.tool(annotations=_WRITE)
-    def delete_project(id: str, expected: dict[str, Any]) -> dict[str, Any]:
-        """Delete a project, supplying its current config object from get_definition."""
-        return apply('config', {'changes': [{'table': ['project', id], 'value': None, 'expected': expected}]})
+    def delete_task(id: str, expected: dict[str, Any]) -> dict[str, Any]:
+        """Delete a task, supplying its current config object from get_task. Its subtasks move to its parent, or stop
+        matching if it has none. Prefer archiving if it should keep matching."""
+        return apply('tasks', {'changes': [{'id': id, 'value': None, 'expected': expected}]})
 
     @server.tool(annotations=_WRITE)
     def prefer_project(project_id: str, over: Annotated[list[str], Field(min_length=1, max_length=100)]) -> dict[str, Any]:

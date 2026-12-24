@@ -43,6 +43,10 @@ def config_path() -> Path:
     return xdg('XDG_CONFIG_HOME', '.config') / 'worklog/config.toml'
 
 
+def tasks_path() -> Path:
+    return config_path().with_name('tasks.toml')
+
+
 def data_path() -> Path:
     return xdg('XDG_DATA_HOME', '.local/share') / 'worklog'
 
@@ -214,13 +218,23 @@ def _edit_file(target: Path, update: Callable[[str], str]) -> None:
 
 
 def load_config() -> dict:
-    return tomllib.loads(read_config(config_path()))
+    config = tomllib.loads(read_config(config_path()))
+    if 'project' in config:
+        raise ValueError('move each [project.NAME] section of config.toml to a [NAME] section in tasks.toml')
+    return config
+
+
+def load_tasks() -> dict:
+    try:
+        return tomllib.loads(read_config(tasks_path()))
+    except ValueError as exc:
+        raise ValueError(f'tasks.toml: {exc}') from None
 
 
 def _load_sections() -> dict:
     config = load_config()
-    if config.keys() - {'source', 'project', 'report', 'exclude'}:
-        raise ValueError('expected [source.NAME], [project.NAME], [report] or [exclude] sections')
+    if config.keys() - {'source', 'report', 'exclude'}:
+        raise ValueError('expected [source.NAME], [report] or [exclude] sections')
     return config
 
 
@@ -235,7 +249,6 @@ class Config:
     options: dict[str, dict]
     disabled: set[str] = field(default_factory=set)
     intervals: dict[str, int] = field(default_factory=dict)
-    projects: dict = field(default_factory=dict)  # Not validated, as most importers do not need them.
 
     @property
     def enabled(self) -> dict[str, dict]:
@@ -244,7 +257,7 @@ class Config:
     @classmethod
     def load(cls):
         sections = _load_sections()
-        config = cls(data_path(), socket.gethostname(), {}, projects=sections.get('project', {}))
+        config = cls(data_path(), socket.gethostname(), {})
         for name, options in sources(sections).items():
             enabled, interval, config.options[name] = split_options(name, options)
             if not enabled:

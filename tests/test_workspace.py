@@ -13,6 +13,8 @@ DATE = {'date': '2026-03'}
 
 
 class WorkspaceTest(unittest.TestCase):
+    TASK = {'parent': 'work', 'name': 'Task'}
+
     def setUp(self):
         base = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=str(base), XDG_DATA_HOME=str(base)))
@@ -24,7 +26,7 @@ class WorkspaceTest(unittest.TestCase):
         self.add('2026-03-02T10', 'work')
         self.workspace = Workspace()
         self.configure('work', {'name': 'Work', 'project': 'work'})
-        self.task = self.change('tasks', {'name': 'Task', 'parent': 'work'})['saved'][0]
+        self.configure('task', self.TASK)
 
     def add(self, hour, project, *, step=5):
         self.journal.append([{'v': 1, 'source': 'pi', 'id': f'{hour}:{project}:{minute}', 'machine': 'machine',
@@ -34,8 +36,8 @@ class WorkspaceTest(unittest.TestCase):
     def change(self, action, body):
         return self.workspace.change(action, body, DATE)
 
-    def configure(self, project, value, expected=None):
-        return self.change('config', {'changes': [{'table': ['project', project], 'value': value, 'expected': expected}]})
+    def configure(self, task, value, expected=None):
+        return self.change('tasks', {'changes': [{'id': task, 'value': value, 'expected': expected}]})
 
     def sessions(self, report=None):
         return [(s['start'][11:16], s['end'][11:16], s['status'], s['task_id'], s['edited'])
@@ -46,28 +48,29 @@ class WorkspaceTest(unittest.TestCase):
 
     def test_tasks_stay_in_the_tree_when_moved_or_deleted(self):
         def parents():
-            return {row['name']: row['parent'] for row in self.workspace.catalog()['tasks']}
-        top = self.task['id']
-        sub, = self.change('tasks', {'name': 'Sub', 'parent': top})['saved']
-        other, = self.change('tasks', {'name': 'Other', 'parent': 'work'})['saved']
-        for body in ({'name': 'New', 'parent': 'f' * 32}, {'name': 'New'}, {'name': 'other', 'parent': 'work'},
-                     dict(self.task, parent=sub['id']), dict(other, parent=other['id'])):
-            with self.subTest(body=body), self.assertRaises(ValueError):
-                self.change('tasks', body)
-        self.change('tasks', {'name': 'Deep', 'parent': sub['id'], 'patterns': {'project': ['^work$']}})
-        report = self.workspace.report(DATE | {'group_by': 'task,subtask', 'task': top})
+            return {row['id']: row['parent'] for row in self.workspace.tasks()}
+        self.configure('sub', {'name': 'Sub', 'parent': 'task'})
+        self.configure('other', {'name': 'Other', 'parent': 'work'})
+        for task, value, expected in (('new', {'parent': 'missing'}, None), ('new', {'name': 'other', 'parent': 'work'}, None),
+                                      ('new', {}, {}), ('none', {}, None), ('task', self.TASK | {'parent': 'sub'}, self.TASK),
+                                      ('task', self.TASK | {'parent': 'task'}, self.TASK)):
+            with self.subTest(task=task, value=value), self.assertRaises(ValueError):
+                self.configure(task, value, expected)
+        self.configure('deep', {'name': 'Deep', 'parent': 'sub', 'project': '^work$'})
+        report = self.workspace.report(DATE | {'group_by': 'task,subtask', 'task': 'task'})
         self.assertEqual([row['group'] for row in report['summary']['rows']], [{'task': 'Sub', 'subtask': 'Deep'}])
-        self.assertEqual(report['task_seconds'][sub['id']], report['project_seconds']['work'])
-        deleted = self.change('tasks', {'id': top, 'revision': self.task['revision'], 'deleted': True})
-        self.assertEqual(parents(), {'Sub': 'work', 'Other': 'work', 'Deep': sub['id']})
+        self.assertEqual(report['task_seconds']['sub'], report['project_seconds']['work'])
+        before = parents()
+        deleted = self.configure('task', None, self.TASK)
+        self.assertEqual(parents(), {'work': None, 'sub': 'work', 'other': 'work', 'deep': 'sub'})
         self.undo(deleted)
-        self.assertEqual(parents(), {'Task': 'work', 'Sub': top, 'Other': 'work', 'Deep': sub['id']})
+        self.assertEqual(parents(), before)
 
     def test_every_session_edit_can_be_undone(self):
         self.add('2026-03-02T15', 'other')
         original = self.sessions()
         first, second = (s['id'] for s in self.workspace.report(DATE)['sessions'])
-        task = self.task['id']
+        task = 'task'
         labelled = ('10:00', '10:55', 'assigned', task, True)
         other = ('15:00', '15:55', 'unclaimed', None, False)
         for body, expected in (
@@ -115,12 +118,12 @@ class WorkspaceTest(unittest.TestCase):
 
     def test_merge_counts_manually_added_time_for_each_project_without_entries(self):
         self.configure('other', {'name': 'Other', 'project': 'other'})
-        other = self.change('tasks', {'name': 'Other task', 'parent': 'other'})['saved'][0]
+        self.configure('else', {'name': 'Other task', 'parent': 'other'})
         date = '2026-03-03'
         ids = []
-        for start, end, task in (('08:00', '09:00', self.task), ('10:00', '12:00', other)):
+        for start, end, task in (('08:00', '09:00', 'task'), ('10:00', '12:00', 'else')):
             added = self.change('session', {'op': 'add', 'start': f'{date}T{start}Z', 'end': f'{date}T{end}Z',
-                                            'task_id': task['id']})
+                                            'task_id': task})
             ids.append(added['saved'][0]['id'])
         self.change('session', {'op': 'merge', 'ids': ids})
         self.workspace = Workspace()
@@ -129,11 +132,11 @@ class WorkspaceTest(unittest.TestCase):
         def actual(report):
             return {(row['project_id'], row['task_id']): row['actual_seconds'] for row in report['summary']['rows']}
 
-        self.assertEqual(actual(report), {('work', self.task['id']): 4800, ('other', other['id']): 9600})
+        self.assertEqual(actual(report), {('work', 'task'): 4800, ('other', 'else'): 9600})
         merged, = report['sessions']
         label = {'op': 'label', 'ids': [merged['id']], 'project_id': 'work', 'task_id': None}
         self.assertEqual(actual(self.workspace.change('session', label, {'date': date})['report']),
-                         {('work', None): 4800, ('other', other['id']): 9600})
+                         {('work', None): 4800, ('other', 'else'): 9600})
 
     def test_excluding_several_sessions_and_undoing_together(self):
         self.add('2026-03-02T12', 'other')
@@ -160,7 +163,7 @@ class WorkspaceTest(unittest.TestCase):
         self.add('2026-03-02T12', 'work')
         self.add('2026-03-02T14', 'work')
         first, second, third = (row['id'] for row in self.workspace.report(DATE)['sessions'])
-        self.change('session', {'op': 'label', 'ids': [second], 'task_id': self.task['id']})
+        self.change('session', {'op': 'label', 'ids': [second], 'task_id': 'task'})
         self.change('session', {'op': 'exclude', 'ids': [third], 'excluded': True})
         original = self.workspace.report(DATE)['sessions']
         _, second, third = (row['id'] for row in original)
@@ -236,14 +239,14 @@ class WorkspaceTest(unittest.TestCase):
         session, = self.workspace.report(DATE)['sessions']
         self.change('session', {'op': 'split', 'id': session['id'], 'at': '2026-03-02T11:20'})
         first, second = (s['id'] for s in self.workspace.report(DATE)['sessions'])
-        self.change('session', {'op': 'label', 'ids': [second], 'task_id': self.task['id']})
+        self.change('session', {'op': 'label', 'ids': [second], 'task_id': 'task'})
         # Growing one session trims its edited neighbor.
         moved = self.change('session', {'op': 'move', 'id': first, 'start': '2026-03-02T11:00',
                                         'end': '2026-03-02T11:30'})
         self.assertEqual(self.sessions(moved['report']), [('10:00', '10:30', 'unassigned', None, True),
-                                                          ('10:30', '10:55', 'assigned', self.task['id'], True)])
+                                                          ('10:30', '10:55', 'assigned', 'task', True)])
         merged = self.change('session', {'op': 'merge', 'ids': [first, second]})
-        self.assertEqual(self.sessions(merged['report']), [('10:00', '10:55', 'assigned', self.task['id'], True)])
+        self.assertEqual(self.sessions(merged['report']), [('10:00', '10:55', 'assigned', 'task', True)])
         join, = merged['report']['sessions'][0]['joins']
         self.assertEqual(join['left'], join['right'])
         split = self.change('session', {'op': 'split', 'id': first, 'at': join['left']})
@@ -257,7 +260,7 @@ class WorkspaceTest(unittest.TestCase):
         session, = self.workspace.report(DATE)['sessions']
         excluded = self.change('session', {'op': 'exclude', 'ids': [session['id']], 'excluded': True})
         added = self.change('session', {'op': 'add', 'start': '2026-03-02T11:20', 'end': '2026-03-02T11:30',
-                                        'task_id': self.task['id']})
+                                        'task_id': 'task'})
         self.assertEqual([row[:3] for row in self.sessions(added['report'])], [
             ('10:00', '10:20', 'excluded'), ('10:20', '10:30', 'assigned'), ('10:30', '10:55', 'excluded')])
         self.assertEqual(self.sessions(self.undo(added)['report']), self.sessions(excluded['report']))
@@ -265,7 +268,7 @@ class WorkspaceTest(unittest.TestCase):
     def test_labelling_one_project_of_a_session(self):
         self.configure('other', {'name': 'Other', 'project': 'other'})
         self.add('2026-03-02T10', 'other', step=7)
-        other = self.change('tasks', {'name': 'Else', 'parent': 'other'})['saved'][0]
+        self.configure('else', {'name': 'Else', 'parent': 'other'})
 
         def parts(report):
             session, = report['sessions']
@@ -273,11 +276,11 @@ class WorkspaceTest(unittest.TestCase):
         session, original = parts(self.workspace.report(DATE))
         self.assertEqual(original, {'work': (None, False), 'other': (None, False)})
         label = {'op': 'label', 'ids': [session]}
-        first = self.change('session', label | {'task_id': other['id'], 'project_id': 'other'})
+        first = self.change('session', label | {'task_id': 'else', 'project_id': 'other'})
         session, found = parts(first['report'])
-        self.assertEqual(found, {'work': (None, False), 'other': (other['id'], True)})
-        second = self.change('session', label | {'ids': [session], 'task_id': self.task['id'], 'project_id': 'work'})
-        self.assertEqual(parts(second['report'])[1], {'work': (self.task['id'], True), 'other': (other['id'], True)})
+        self.assertEqual(found, {'work': (None, False), 'other': ('else', True)})
+        second = self.change('session', label | {'ids': [session], 'task_id': 'task', 'project_id': 'work'})
+        self.assertEqual(parts(second['report'])[1], {'work': ('task', True), 'other': ('else', True)})
         self.assertEqual(parts(self.undo(second)['report'])[1], found)
         # Without a project, the task is for all of the session.
         everything = self.change('session', label | {'ids': [session], 'task_id': None})
@@ -299,10 +302,10 @@ class WorkspaceTest(unittest.TestCase):
         def edit(**body):
             ids = [session['id'] for session in self.workspace.report(DATE)['sessions']]
             return self.change('session', {'ids': ids, **body})
-        edit(op='label', task_id=self.task['id'], project_id='work')
+        edit(op='label', task_id='task', project_id='work')
         result = edit(op='ignore', project_id='work')
         self.assertEqual(parts(result['report']), [{'other': None}])
-        self.assertEqual(parts(self.undo(result)['report']), [{'work': self.task['id'], 'other': None}])
+        self.assertEqual(parts(self.undo(result)['report']), [{'work': 'task', 'other': None}])
         edit(op='ignore', project_id='work')
         # This continues the session, which must not bring the project back.
         self.add('2026-03-02T11', 'other')
@@ -314,26 +317,26 @@ class WorkspaceTest(unittest.TestCase):
         result = edit(op='ignore', project_id='other')
         self.assertEqual([row['status'] for row in result['report']['sessions']], ['unclaimed'])
         # Unless a task says otherwise.
-        result = edit(op='label', task_id=self.task['id'])
-        self.assertEqual(parts(result['report']), [{'work': self.task['id']}])
+        result = edit(op='label', task_id='task')
+        self.assertEqual(parts(result['report']), [{'work': 'task'}])
 
     def test_deciding_only_what_needs_a_task(self):
         for name in ('other', 'third'):
             self.configure(name, {'name': name, 'project': name})
             self.add('2026-03-02T10', name, step=7)
         session, = self.workspace.report(DATE)['sessions']
-        result = self.change('session', {'op': 'label', 'ids': [session['id']], 'task_id': self.task['id'], 'project_id': 'work'})
-        other = self.change('tasks', {'name': 'Else', 'parent': 'other'})['saved'][0]
+        result = self.change('session', {'op': 'label', 'ids': [session['id']], 'task_id': 'task', 'project_id': 'work'})
+        self.configure('else', {'name': 'Else', 'parent': 'other'})
         ids = [result['report']['sessions'][0]['id']]
 
         def parts(result):
             session, = result['report']['sessions']
             return {part['project_id']: part['task_id'] for part in session['parts']}, session['needs_review']
-        result = self.change('session', {'op': 'label', 'ids': ids, 'task_id': other['id'], 'undecided': True})
-        self.assertEqual(parts(result), ({'work': self.task['id'], 'other': other['id'], 'third': None}, False))
+        result = self.change('session', {'op': 'label', 'ids': ids, 'task_id': 'else', 'undecided': True})
+        self.assertEqual(parts(result), ({'work': 'task', 'other': 'else', 'third': None}, False))
         self.undo(result)
         result = self.change('session', {'op': 'ignore', 'ids': ids, 'undecided': True})
-        self.assertEqual(parts(result), ({'work': self.task['id'], 'third': None}, False))
+        self.assertEqual(parts(result), ({'work': 'task', 'third': None}, False))
         with self.assertRaisesRegex(ValueError, 'has changed'):
             self.change('session', {'op': 'ignore', 'ids': ids, 'undecided': True})
 
@@ -384,18 +387,18 @@ class WorkspaceTest(unittest.TestCase):
         self.configure('other', {'name': 'Other', 'project': 'other'})
         self.add('2026-03-02T10', 'other', step=7)
         self.configure('third', {'name': 'Third', 'project': 'third'})
-        task = self.change('tasks', {'name': 'Else', 'parent': 'third'})['saved'][0]
+        self.configure('else', {'name': 'Else', 'parent': 'third'})
 
         def edit(**body):
             session, = self.workspace.report(DATE)['sessions']
             session, = self.change('session', {'ids': [session['id']], **body})['report']['sessions']
             return {part['project_id']: part['task_id'] for part in session['parts']}
-        self.assertEqual(edit(op='label', task_id=self.task['id'], project_id='other'), {'work': self.task['id']})
+        self.assertEqual(edit(op='label', task_id='task', project_id='other'), {'work': 'task'})
         self.assertEqual(edit(op='reset'), {'work': None, 'other': None})
-        self.assertEqual(edit(op='label', task_id=task['id'], project_id='other'), {'work': None, 'third': task['id']})
-        self.assertEqual(edit(op='label', task_id=self.task['id'], project_id='third'), {'work': self.task['id']})
+        self.assertEqual(edit(op='label', task_id='else', project_id='other'), {'work': None, 'third': 'else'})
+        self.assertEqual(edit(op='label', task_id='task', project_id='third'), {'work': 'task'})
         self.assertEqual(edit(op='reset'), {'work': None, 'other': None})
-        edit(op='label', task_id=task['id'], project_id='other')
+        edit(op='label', task_id='else', project_id='other')
         self.assertEqual(edit(op='ignore', project_id='third'), {'work': None})
 
     def test_sessions_can_be_settled_at_the_top_or_as_not_work(self):
@@ -413,26 +416,26 @@ class WorkspaceTest(unittest.TestCase):
         self.configure('other', {'project': 'other'})
         self.assertEqual(edit(op='ignore', project_id='none'), (None, None, True, 'unclaimed'))
         self.assertEqual(edit(op='label', task_id='work'), ('work', None, True, 'unassigned'))
-        self.assertEqual(edit(op='label', task_id=self.task['id']), ('work', self.task['id'], True, 'assigned'))
+        self.assertEqual(edit(op='label', task_id='task'), ('work', 'task', True, 'assigned'))
         self.assertEqual(edit(op='ignore', project_id='work'), (None, None, True, 'unclaimed'))
         self.assertEqual(edit(op='reset'), ('other', None, False, 'unassigned'))
 
     def test_tasks_of_a_deleted_project_stop_matching(self):
-        task = {**self.task, 'patterns': {'project': ['work']}}
-        self.task = self.change('tasks', task)['saved'][0]
+        self.configure('task', self.TASK | {'project': 'work'}, self.TASK)
         self.configure('other', {'project': 'work'})
         deleted = self.configure('work', None, {'name': 'Work', 'project': 'work'})
-        self.assertEqual([(row['name'], row['parent']) for row in deleted['report']['tasks']], [('other', None), ('Task', 'work')])
+        self.assertEqual([(row['id'], row['parent']) for row in deleted['report']['tasks']], [('task', 'work'), ('other', None)])
         self.assertEqual(deleted['report']['sessions'][0]['task_id'], None)
 
     def test_deleting_a_project_removes_it_from_the_others(self):
-        before = (self.root / 'config.toml').read_text()
         self.configure('agent', {'source': 'pi', 'over': ['work']})
+        path = self.root / 'tasks.toml'
+        path.write_text('# keep\n' + path.read_text())
         deleted = self.configure('work', None, {'name': 'Work', 'project': 'work'})
-        self.assertEqual([(row['id'], row['over']) for row in deleted['report']['tasks'] if row['parent'] is None], [('agent', [])])
-        self.assertEqual({row['id']: row['over'] for row in self.undo(deleted)['report']['tasks'] if row['parent'] is None},
-                         {'agent': ['work'], 'work': []})
-        self.assertIn(before.split('[project')[0], (self.root / 'config.toml').read_text())
+        self.assertEqual({row['id']: row['over'] for row in deleted['report']['tasks']}, {'task': [], 'agent': []})
+        self.assertEqual({row['id']: row['over'] for row in self.undo(deleted)['report']['tasks']},
+                         {'agent': ['work'], 'work': [], 'task': []})
+        self.assertIn('# keep\n', path.read_text())
 
     def test_full_window_titles_are_never_served(self):
         self.journal.append([{'v': 1, 'source': 'activitywatch', 'id': 'w', 'machine': 'machine', 'type': 'window.focus',
@@ -471,7 +474,7 @@ class WorkspaceTest(unittest.TestCase):
             {'field': 'project', 'value': 'notes', 'count': 6}])
 
     def test_branches_are_listed_by_last_use(self):
-        other, = self.change('tasks', {'name': 'Other', 'patterns': {'branch': ['^new']}, 'parent': 'work'})['saved']
+        self.configure('other', {'name': 'Other', 'branch': '^new', 'parent': 'work'})
         self.journal.append([{'v': 1, 'source': 'git', 'id': str(day), 'machine': 'machine', 'type': 'git.commit',
                               'ts': f'2026-03-0{day}T10:00:00Z', 'project': project, 'branch': branch}
                              for day, project, branch in ((4, 'work', 'old'), (5, 'work', 'new_v2'), (6, 'other', 'new'),
@@ -481,24 +484,24 @@ class WorkspaceTest(unittest.TestCase):
                          [('old', 2, ['work'], False), ('new', 1, [], False), ('new_v2', 1, ['work'], True)])
         self.assertEqual([row['branch'] for row in self.workspace.branches('work', '^N')['branches']], ['new_v2'])
         # A task only matches branches in general for what is below it.
-        sub, = self.change('tasks', {'name': 'Sub', 'patterns': {'branch': ['^old']}, 'parent': other['id']})['saved']
-        for task, expected in (('work', (True, True)), (other['id'], (True, False)), (sub['id'], (False, False))):
+        self.configure('sub', {'name': 'Sub', 'branch': '^old', 'parent': 'other'})
+        for task, expected in (('work', (True, True)), ('other', (True, False)), ('sub', (False, False))):
             self.assertEqual(tuple(row['task'] for row in self.workspace.branches(task=task)['branches']), expected)
 
     def test_labelling_can_save_the_task_in_the_same_edit(self):
         before = self.workspace.report(DATE)
         session = before['sessions'][0]['id']
-        rules = {'patterns': {'project': ['^work$']}}
-        for task in ({'name': 'New', 'parent': 'work', **rules}, {**self.task, **rules}):
-            with self.subTest(task=task['name']):
-                result = self.change('session', {'op': 'label', 'ids': [session], 'task': task})
-                saved = result['saved'][0]
-                self.assertEqual((saved['name'], saved['patterns']), (task['name'], rules['patterns']))
-                self.assertEqual(result['report']['sessions'][0]['task_id'], saved['id'])
+        path = self.root / 'tasks.toml'
+        tasks = path.read_text()
+        for task, expected in (('new', None), ('task', self.TASK)):
+            with self.subTest(task=task):
+                value = {'parent': 'work', 'name': task.title(), 'project': '^work$'}
+                result = self.change('session', {'op': 'label', 'ids': [session], 'task': {'id': task, 'value': value, 'expected': expected}})
+                self.assertEqual(result['report']['sessions'][0]['task_id'], task)
+                self.assertEqual({row['id']: row['config'] for row in result['report']['tasks']}[task], value)
                 self.undo(result)
-                after = self.workspace.report(DATE)
-                self.assertEqual(after['sessions'], before['sessions'])
-                self.assertEqual([(row['name'], row['patterns']) for row in after['tasks']], [('Work', {'project': ['work']}), ('Task', {})])
+                self.assertEqual(self.workspace.report(DATE)['sessions'], before['sessions'])
+                self.assertEqual(path.read_text(), tasks)
 
     def test_evidence_is_limited_to_the_sessions_and_projects(self):
         self.journal.append([{'v': 1, 'source': 'git', 'id': branch, 'machine': 'machine', 'type': 'git.commit',

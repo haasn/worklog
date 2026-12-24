@@ -2,7 +2,7 @@ import {api, post} from './api.js';
 import {el} from './dom.js';
 import {excludeValue} from './exclude.js';
 import {fieldName, newColor, nextColor, patternName} from './fields.js';
-import {addRegex, addValue, listPatterns, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
+import {addRegex, addValue, deleteTask, listPatterns, newTaskId, removeRegex, saveTasks} from './patterns.js';
 import {dot, openPicker} from './picker.js';
 import {pickRule, regexText} from './rule-picker.js';
 import {edit, isProject, isWithin, keepSelected, link, pathOf, project, projectOf, projects, sortTasks, state, task, taskName, timezone, tint} from './state.js';
@@ -10,7 +10,6 @@ import {countSessions, plural} from './text.js';
 import {hours, timeLabel} from './time.js';
 import {dropdown, heading, showDialog} from './ui.js';
 
-const projectIds = () => state.report.tasks.map(row => row.id);
 const suggestedName = value => value.split('/').filter(Boolean).at(-1) ?? value;
 const action = (label, variant, onclick, attrs) => el('button', {type: 'button', class: variant, onclick, ...attrs}, label);
 const removeButton = (label, remove) => action('×', 'quiet label-remove', remove, {'aria-label': `Remove ${label}`});
@@ -325,13 +324,13 @@ export function editLabel(kind, record = {}) {
     keepSelected(record.id);
     try {
       const [{report}] = await edit(`${archived ? 'Archived' : 'Unarchived'} ${record.name}`,
-        isTask ? saveTask(changed) : saveProjects({id: record.id, draft: changed, record}));
+        saveTasks(changed));
       if (content() === saved) {
         dialog.close();
         return;
       }
       record = report.tasks.find(row => row.id === record.id);
-      Object.assign(draft, {archived, revision: record.revision});
+      Object.assign(draft, {archived, config: record.config});
       archive.textContent = archived ? 'Unarchive' : 'Archive';
     } catch (error) {
       fail(error);
@@ -343,9 +342,9 @@ export function editLabel(kind, record = {}) {
   const form = el('form', {onsubmit: event => {
     event.preventDefault();
     draft.name = name.value.trim();
-    const own = record.id ?? projectId(draft.name, projectIds());
+    const own = draft.id = record.id ?? newTaskId(draft.name);
     if (isTask && !above()) return fail(new Error('Choose what this is part of.'));
-    const steps = [isTask ? saveTask(draft) : saveProjects({id: own, draft, record})];
+    const steps = [saveTasks(draft)];
     for (const [id, value] of winners) {
       steps.push(['prefer', value === 'this' ? {project_id: own, over: [id]} : {project_id: id, over: [own]}]);
     }
@@ -362,8 +361,7 @@ export function editLabel(kind, record = {}) {
     !isTask && review,
     problem),
   el('footer', {class: 'dialog-footer label-editor-footer'}, archive,
-    record.id && action('Delete', 'quiet danger', () => save([`Deleted ${record.name}`, isTask ?
-      ['tasks', {id: record.id, revision: record.revision, deleted: true}] : saveProjects({id: record.id, record})], true)),
+    record.id && action('Delete', 'quiet danger', () => save([`Deleted ${record.name}`, deleteTask(record)], true)),
     el('span', {class: 'spacer'}), action('Cancel', 'quiet', () => dialog.close()), submit));
   const dialog = showDialog({label: title, content: form, className: 'sheet label-editor'});
   if (isTask) renderScope();
@@ -390,7 +388,7 @@ function pickBranchTask(anchor, row, parent) {
     items: [
       {label: 'New task…', pick: () => editLabel('tasks', {name: row.branch, patterns: addValue({}, 'branch', row.branch), parent: parent.id})},
       ...sortTasks(tasks).map(task => ({label: taskName(task), color: tint(task), heading: 'Add to',
-        pick: () => edit(`Added to ${task.name}`, saveTask({...task, patterns: addValue(task.patterns, 'branch', row.branch)})).catch(() => {})})),
+        pick: () => edit(`Added to ${task.name}`, saveTasks({...task, patterns: addValue(task.patterns, 'branch', row.branch)})).catch(() => {})})),
     ],
   });
 }
@@ -454,7 +452,7 @@ function pickSuggestionProject(anchor, {field, value}) {
     items: [
       {label: 'New task…', pick: () => editLabel('projects', {patterns: addValue({}, field, value), name: suggestedName(value)})},
       ...projects().filter(row => !row.archived).map(row => ({label: row.name, color: row.color, heading: 'Add to',
-        pick: () => edit(`Added to ${row.name}`, saveProjects({id: row.id, record: row, draft: {...row, patterns: addValue(row.patterns, field, value)}})).catch(() => {})})),
+        pick: () => edit(`Added to ${row.name}`, saveTasks({...row, patterns: addValue(row.patterns, field, value)})).catch(() => {})})),
       {label: 'Never count this', heading: 'Not work', pick: () => excludeValue(field, value)},
     ],
   });
@@ -501,15 +499,15 @@ export function firstRun(recorded) {
         item.patterns = addValue(item.patterns, row.item.field, row.item.value);
       }
       const colors = [];
-      const ids = projectIds();
+      const ids = [];
       const created = [...named.values()].map(item => {
         const color = nextColor(colors);
         colors.push({color});
-        const id = projectId(item.name, ids);
+        const id = newTaskId(item.name, ids);
         ids.push(id);
-        return {id, draft: {...item, color}};
+        return {...item, id, color};
       });
-      edit(`Created ${plural(created.length, 'task', 'tasks')}`, saveProjects(...created)).catch(() => {});
+      edit(`Created ${plural(created.length, 'task', 'tasks')}`, saveTasks(...created)).catch(() => {});
     });
   }).catch(error => list.replaceChildren(el('li', {class: 'problem'}, error.message)));
   return el('section', {class: 'card labels-panel'}, title,

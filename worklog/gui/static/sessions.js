@@ -6,7 +6,7 @@ import {describeLoss, saveExclusions} from './exclude.js';
 import {fieldName, hidden, newColor, patternName, rank} from './fields.js';
 import {editLabel} from './labels.js';
 import {dot, openPicker} from './picker.js';
-import {taskRecord} from './patterns.js';
+import {newTaskId, saveTasks, taskChange} from './patterns.js';
 import {regexText} from './rule-picker.js';
 import {askRules} from './rules.js';
 import {addSession, adjustTime, canMerge, excludeSessions, mergeSessions, splitSession} from './session-edit.js';
@@ -58,7 +58,7 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
   const label = row => askRules(anchor, {title: `Also detect ${row.name} by…`,
     action: count => count ? `Assign and add ${plural(count, 'rule', 'rules')}` : 'Assign only',
     patterns: row.patterns, parent: row.parent, over: row.over, ids, owner: scope.project_id, onsubmit: patterns => change(`Assigned to ${row.name}`, ['session',
-    {op: 'label', ids, ...scope, ...(patterns || !row.id ? {task: taskRecord({...row, ...(patterns && {patterns})})} : {task_id: row.id})}])});
+    {op: 'label', ids, ...scope, ...(patterns || !row.config ? {task: taskChange({...row, ...(patterns && {patterns})})} : {task_id: row.id})}])});
   const entry = (row, name = row.name, heading) => ({
     label: name, color: tint(row), heading, checked: parts.length > 0 && parts.every(part => isWithin(nodeOf(part), row)),
     ...(below(row).length ? {open: () => level(row)} : {pick: () => !isProject(row) && !onpick ? label(row) : assign(row)}),
@@ -66,8 +66,8 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
   const create = parent => name => ({label: `Create “${name}”${parent ? ` in ${parent.name}` : '…'}`, pick: () => {
     const row = {name, color: newColor(parent), over: [], parent: parent?.id};
     if (!parent) editLabel('tasks', row);
-    else if (onpick) edit(`Created ${name}`, ['tasks', row]).then(([result]) => onpick(result.saved[0].id, name)).catch(() => {});
-    else label(row);
+    else if (onpick) edit(`Created ${name}`, saveTasks({...row, id: newTaskId(name)})).then(([result]) => onpick(result.saved[0].id, name)).catch(() => {});
+    else label({...row, id: newTaskId(name)});
   }});
   /** Show one level, but search in all of them. */
   const find = items => text => text ? rows.map(row => entry(row, pathName(row))).filter(item => item.label.toLowerCase().includes(text.toLowerCase())) : items;

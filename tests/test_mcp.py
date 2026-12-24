@@ -63,14 +63,14 @@ class McpTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(tools['list_sessions'].annotations.readOnlyHint)
         self.assertTrue(tools['edit_session'].annotations.destructiveHint)
         query = {'date': 'all'}
-        project = await self.call(client, 'save_project', id='example', expected=None,
-                                  project={'name': 'Example', 'patterns': {'pi.branch': '^feature$'}})
+        project = await self.call(client, 'save_task', id='example', expected=None,
+                                  task={'name': 'Example', 'patterns': {'pi.branch': '^feature$'}})
         before = dispatch('GET', '/api/report', query, {})
         row, = before['sessions']
         self.assertEqual(before['tasks'][0]['id'], 'example')
         config = before['tasks'][0]['config']
-        await self.call(client, 'save_project', error='has changed', id='example', expected={},
-                        project={'name': 'Example'})
+        await self.call(client, 'save_task', error='has changed', id='example', expected={},
+                        task={'name': 'Example'})
         summary = await self.call(client, 'report_totals', query=query)
         self.assertNotIn('private-profile', str(summary))
         self.assertEqual(summary['totals'], before['summary']['totals'])
@@ -87,23 +87,23 @@ class McpTest(unittest.IsolatedAsyncioTestCase):
         await self.call(client, 'get_session', error='greater than or equal', id=row['id'], limit=0)
         session = {key: detail[key] for key in ('id', 'revision')}
 
-        task, = (await self.call(client, 'save_task', task={'name': 'Follow-up', 'parent': 'example'}))['saved']
-        edit = {'op': 'label', 'sessions': [session], 'task_id': task['id']}
+        await self.call(client, 'save_task', id='follow-up', expected=None, task={'name': 'Follow-up', 'parent': 'example'})
+        edit = {'op': 'label', 'sessions': [session], 'task_id': 'follow-up'}
         await self.call(client, 'edit_session', error='has changed', edit=edit | {'project_id': 'missing'})
         old = self.activity / 'desktop/2025-01-01'
         evidence = old.read_bytes()
         saved = await self.call(client, 'edit_session', edit=edit | {'project_id': 'example'})
         dashboard = dispatch('GET', '/api/report', query, {})
         row, = dashboard['sessions']
-        self.assertEqual(row['task_id'], task['id'])
+        self.assertEqual(row['task_id'], 'follow-up')
         await self.call(client, 'undo_edit', handle=saved['undo_handle'])
         await self.call(client, 'undo_edit', error='unknown or expired', handle=saved['undo_handle'])
         self.assertEqual(old.read_bytes(), evidence)
         self.assertIsNone(dispatch('GET', '/api/report', query, {})['sessions'][0]['task_id'])
 
-        dispatch('POST', '/api/edit/config', query, {'changes': [
-            {'table': ['project', 'example'], 'value': config | {'name': 'Renamed'}, 'expected': config}]})
-        renamed = await self.call(client, 'get_definition', kind='projects', id='example')
+        dispatch('POST', '/api/edit/tasks', query, {'changes': [
+            {'id': 'example', 'value': config | {'name': 'Renamed'}, 'expected': config}]})
+        renamed = await self.call(client, 'get_task', id='example')
         self.assertEqual(renamed['name'], 'Renamed')
         await self.call(client, 'undo_edit', error='has changed', handle=project['undo_handle'])
 

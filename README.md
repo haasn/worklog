@@ -16,7 +16,7 @@ Run as your own user. The Bash installer writes `~/bin/worklog` and three system
 
 On first setup, the installer offers sources detected at their default paths or by the presence of an ActivityWatch server executable, and asks for the directory of your Git repositories. It preserves an existing `config.toml`. All prompts default to no; noninteractive installs don't enable sources or start any unit.
 
-**Before starting the timer on another machine**, check that its hostname is unique and set up synchronization of `activity/` (see [Storage](#storage)). To reuse settings, copy `config.toml` before installation and disable sources not available locally. Never copy checkpoints between machines.
+**Before starting the timer on another machine**, check that its hostname is unique and set up synchronization of `activity/` (see [Storage](#storage)). To reuse settings, copy `config.toml` and `tasks.toml` before installation and disable sources not available locally. Never copy checkpoints between machines.
 
 The optional timer imports every five minutes and catches up after missed runs. To preview before enabling it, decline the timer prompt, then run:
 
@@ -86,7 +86,7 @@ systemctl --user restart worklog-gui.service
 
 The dashboard has no login: any local user who can reach the port can read and edit your reports.
 
-- **Projects** are the tasks at the top. They claim activity by regular expressions on its attributes, such as a branch, directory, command or window title. Any one match is enough. They are saved in `config.toml`; see [Projects](#projects). With no projects yet, the dashboard suggests some from recent activity.
+- **Projects** are the tasks at the top. They claim activity by regular expressions on its attributes, such as a branch, directory, command or window title. Any one match is enough. See [Tasks](#tasks). With no projects yet, the dashboard suggests some from recent activity.
 - **Tasks** divide the work on a project, and can be divided further. Click the label of a session to choose one, starting from the project, or type to find or create one, then optionally which attributes of that work should detect the task from now on. They also claim activity for its project, except for branches, worktrees and files. A branch is usually the best one; the report of a project, or of a task with subtasks, lists those in the period which are not assigned any further. Choose **No task** on any level to stay there, or at the top if the session was not work on the project at all. To divide a task, use **+** next to its name in the report, **+ New task** below others in the sidebar, or **Part of** in the settings of an existing one.
 - Use **+ Rule** to pick a suggestion from recent unclaimed activity when available, or choose an attribute and search recorded values or type your own regex. Picking a recorded value escapes it and matches it exactly, except that directory rules include subdirectories and window title rules match substrings. Typed regexes are used unchanged: `parser` matches anywhere, `^parser` only at the start.
 - The sidebar lists all tasks, and what has **No task**, with their hours in the selected period. **Show archived** also lists those which you archived in their settings, to restore them there. Drag its edge to resize it. On narrow screens, use **Jump to…** instead. Choose one to open its report. The title shows where you are: click a name in it to go there, the last one to edit it, or **+** to add a task below it. The report of a project or task covers everything below it. **No task** in its charts is what is on none of the tasks below it.
@@ -110,16 +110,23 @@ The export is one versioned JSON object, not JSON Lines. See [Reporting details]
 
 Run `worklog mcp` as a local stdio server to review reports and edit tasks, projects and sessions from an MCP client. See [MCP setup and review workflow](docs/mcp.md), including read-only mode and what activity data the client can see.
 
-## Projects
+## Tasks
+
+Tasks at all levels are in `~/.config/worklog/tasks.toml`. The dashboard keeps your comments when it edits it.
 
 ```toml
-[project.website]
+[website]
 name = "Website"
 match = 'website|example\.org'  # any attribute of any source
 branch = '^web-'                # this attribute of any source
 git.component = '^frontend'     # this attribute of one source
 fish.command = '^npm run'       # the program and its arguments
 over = ["server"]               # wins if both match, or share time
+
+[redesign]
+parent = "website"              # a task of the project above
+name = "Redesign"
+branch = '^redesign'
 ```
 
 Patterns are Python regular expressions which match anywhere in a value and ignore case. Use a list for several. An attribute is the name shown by `worklog events --json`, without `data.`; directories in the home directory start with `~`. Changes apply to everything already recorded. See [Projects and tasks](docs/reporting.md#projects-and-tasks) for how matches are settled.
@@ -142,7 +149,7 @@ See [Sources](docs/sources.md) for what each source records and how to set it up
 └── import.lock                         local writer lock
 ```
 
-`XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the respective base directories. Sync `activity/` and, if sharing tasks and edits, `reporting/` and `config.toml`, which has the projects. Either directory can be a symlink into a synced one. Keep checkpoints, locks and credentials local. Each journal writer needs a unique hostname. `events` reads all machines, collapses duplicate observations and duration updates, and sorts by timestamp. `--source` selects the observation's producer, not necessarily its importer.
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the respective base directories. Sync `activity/` and, if sharing tasks and edits, `reporting/`, `config.toml` and `tasks.toml`. Either directory can be a symlink into a synced one. Keep checkpoints, locks and credentials local. Each journal writer needs a unique hostname. `events` reads all machines, collapses duplicate observations and duration updates, and sorts by timestamp. `--source` selects the observation's producer, not necessarily its importer.
 
 ## Development
 

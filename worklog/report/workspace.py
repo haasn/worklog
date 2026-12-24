@@ -7,16 +7,16 @@ from pathlib import Path, PurePosixPath
 from stat import S_ISREG
 from threading import Lock
 
-from ..config import data_path, inherited, load_config, seconds, sources
+from ..config import data_path, inherited, load_config, load_tasks, seconds, sources
 from ..journal import Index, day_files, load
 from ..model import TRUNKS, Event
 from . import matching, overview, sessions, settings, store
-from .edits import (config_changes, edit_entries, edit_session, edit_task, find_session, prefer_project, save_config,
-                    save_records, session_revision, undo_edit)
+from .edits import (edit_config, edit_entries, edit_session, edit_tasks, find_session, prefer_project, save, session_revision,
+                    undo_edit)
 from .matching import SECOND, Entry, Owners
 from .overview import Ledger, stamp
 from .patterns import (EXCLUDED, RELATIVE, TITLE, UNSPECIFIC, Lookup, Patterns, Reason, Titles, claiming, parse_exclude,
-                       parse_tasks)
+                       parse_tasks, validate_patterns)
 from .projects import git_projects
 from .tree import Tree
 
@@ -115,18 +115,6 @@ def _ambiguous(owners: Iterable[Owners]) -> dict[str, list[str]]:
     return {project: sorted(others) for project, others in found.items()}
 
 
-def _load_records(config: dict) -> dict[str, list[dict]]:
-    records = store.load_records(data_path())
-    return records | {'tasks': [*parse_tasks(config.get('project', {})), *records['tasks']]}
-
-
-def _by_kind(rows: Iterable[dict]) -> dict[str, list[dict]]:
-    result: dict[str, list[dict]] = {'projects': [], 'tasks': []}
-    for row in rows:
-        result['projects' if row['parent'] is None else 'tasks'].append(row)
-    return result
-
-
 class Workspace:
     def __init__(self) -> None:
         self._lock = Lock()
@@ -143,7 +131,8 @@ class Workspace:
         config = load_config()
         policy = settings.validate_policy(config.get('report', {}))
         root = data_path()
-        records = {'exclude': [{'id': EXCLUDED, 'patterns': parse_exclude(config)}], **_load_records(config)}
+        records = {'exclude': [{'id': EXCLUDED, 'patterns': parse_exclude(config)}], 'tasks': parse_tasks(load_tasks()),
+                   **store.load_records(root)}
         self._journal.refresh((root / 'activity').resolve())
         # Names and colors do not affect accounting.
         trailers = inherited(config)
@@ -190,9 +179,9 @@ class Workspace:
         with self._lock:
             return self._review(self._ledger(), params)
 
-    def catalog(self) -> dict:
-        """Read task and project definitions without scanning the journal."""
-        return _by_kind(_load_records(load_config())['tasks'])
+    def tasks(self) -> list[dict]:
+        """Read the definitions of tasks without scanning the journal."""
+        return parse_tasks(load_tasks())
 
     def _review(self, ledger: Ledger, params: Mapping[str, str]) -> dict:
         return overview.report(ledger, overview.parse(params, ledger.records, ledger.policy))
@@ -406,24 +395,22 @@ class Workspace:
                     session = find_session(ledger, identity)
                     if revision != session_revision(ledger, session, overview.detail(ledger, session)):
                         raise ValueError('this session has changed; review it again before editing')
-            if action == 'config':
-                result = save_config(config_changes(ledger, body))
-            elif action == 'prefer':
-                result = save_config(prefer_project(ledger, body))
-            else:
-                edits = {'tasks': edit_task, 'session': edit_session, 'entries': edit_entries, 'undo': undo_edit}
-                if action not in edits:
-                    raise ValueError('unknown report endpoint')
-                saved, undo = save_records(edits[action](ledger, body))
-                result = {'saved': saved, 'undo': {'action': 'undo', 'body': {'changes': undo}}}
+            edits = {'config': edit_config, 'tasks': edit_tasks, 'prefer': prefer_project, 'session': edit_session,
+                     'entries': edit_entries, 'undo': undo_edit}
+            if action not in edits:
+                raise ValueError('unknown report endpoint')
+            saved, undo = save(edits[action](ledger, body))
+            result = {'saved': saved, 'undo': {'action': 'undo', 'body': {'changes': undo}}}
             return result if params is None else result | {'report': self._report(params)}
 
 
 def _draft(body: dict, *others: str) -> dict:
     if body.keys() - {'patterns', 'parent', 'over', *others}:
         raise ValueError('expected patterns, and an optional parent')
-    return store.validate_record('tasks', {'name': 'draft', 'patterns': body.get('patterns'),
-                                           'parent': body.get('parent'), 'over': body.get('over', [])})
+    parent, over = body.get('parent'), body.get('over', [])
+    if not isinstance(over, list) or not all(isinstance(value, str) for value in (*over, parent or '')):
+        raise ValueError('expected the ID of a task for the parent, and a list of others')
+    return {'patterns': validate_patterns(body.get('patterns')), 'parent': parent, 'over': over}
 
 
 def _scope(ledger: Ledger, draft: dict) -> tuple[frozenset[str], frozenset[str]]:

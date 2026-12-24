@@ -4,7 +4,8 @@ import json
 from collections.abc import Iterable
 from datetime import datetime
 from hashlib import sha256
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from itertools import groupby
+from uuid import NAMESPACE_URL, uuid5
 from zoneinfo import ZoneInfo
 
 from ..config import data_path
@@ -12,18 +13,34 @@ from . import matching, overview, sessions, settings, store
 from .overview import Ledger, stamp
 from .patterns import EXCLUDED
 
+# What to change, and a record of the store, or a table with its new `value` and the `expected` current one.
 Change = tuple[str, dict]
-ConfigChange = tuple[tuple[str, ...], dict | None, dict | None]
-_FIELDS = ('name', 'color', 'archived', 'patterns', 'over', 'parent')
 
 
 def _identity(kind: str, *parts: str) -> str:
     return uuid5(NAMESPACE_URL, '\0'.join((f'worklog:reporting:{kind}', *parts))).hex
 
 
-def save_records(changes: list[Change]) -> tuple[list[dict], list[list]]:
+def save(changes: list[Change]) -> tuple[list[dict], list[Change]]:
+    """Apply changes, and return what was saved along with the changes to undo them."""
+    changes = [(kind, data if kind in _TABLES else store.validate_record(kind, data)) for kind, data in changes]
+    saved: list[dict] = []
+    undo: list[Change] = []
+    for kind, group in groupby(changes, key=lambda change: change[0] if change[0] in _TABLES else 'records'):
+        rows, inverse = _save_records(list(group)) if kind == 'records' else _save_tables(kind, [data for _, data in group])
+        saved += rows
+        undo = inverse + undo
+    return saved, undo
+
+
+def _save_tables(kind: str, changes: list[dict]) -> tuple[list[dict], list[Change]]:
+    save_tables, key = _TABLES[kind]
+    save_tables([(tuple(data[key]) if isinstance(data[key], list) else data[key], data['value'], data['expected']) for data in changes])
+    return changes, [(kind, {key: data[key], 'value': data['expected'], 'expected': data['value']}) for data in reversed(changes)]
+
+
+def _save_records(changes: list[Change]) -> tuple[list[dict], list[Change]]:
     root = data_path()
-    changes = [(kind, store.validate_record(kind, record)) for kind, record in changes]
     previous = store.load_records(root, include_deleted=True)
     stored = {(kind, record['id']): record for kind, records in previous.items() for record in records}
     saved, undo = [], []
@@ -36,65 +53,73 @@ def save_records(changes: list[Change]) -> tuple[list[dict], list[list]]:
         after = store.save_record(root, kind, record, new_id=new_id)
         saved.append(after)
         restored = before if before is not None else {'id': after['id'], 'deleted': True}
-        undo.append([kind, restored | {'revision': after['revision']}])
+        undo.append((kind, restored | {'revision': after['revision']}))
     return saved, undo[::-1]
 
 
-def config_changes(ledger: Ledger, body: dict) -> list[ConfigChange]:
+# How to save each kind of table, and what tells which one it is.
+_TABLES = {'config': (settings.save_tables, 'table'), 'tasks': (settings.save_tasks, 'id')}
+
+
+def _is_table_change(kind: str, data: object) -> bool:
+    if not isinstance(data, dict) or data.keys() != {_TABLES[kind][1], 'value', 'expected'}:
+        return False
+    name = data.get('id') if kind == 'tasks' else data.get('table')
+    parts = [name] if kind == 'tasks' else name
+    return (isinstance(parts, list) and bool(parts) and all(isinstance(part, str) for part in parts)
+            and all(data[key] is None or isinstance(data[key], dict) for key in ('value', 'expected')))
+
+
+def _table_changes(kind: str, body: dict) -> list[dict]:
     changes = body.get('changes')
-    if (body.keys() != {'changes'} or not isinstance(changes, list) or not changes or not all(
-            isinstance(item, dict) and item.keys() == {'table', 'value', 'expected'}
-            and isinstance(item['table'], list) and item['table'] and all(isinstance(part, str) for part in item['table'])
-            and all(item[key] is None or isinstance(item[key], dict) for key in ('value', 'expected'))
-            for item in changes)):
+    if (body.keys() != {'changes'} or not isinstance(changes, list) or not changes
+            or not all(_is_table_change(kind, data) for data in changes)):
         raise ValueError('expected tables with their new and expected values')
-    result = [(tuple(item['table']), item['value'], item['expected']) for item in changes]
-    deleted = {table[1] for table, value, _ in result if table[0] == 'project' and len(table) == 2 and value is None}
-    edited = {table for table, _, _ in result}
-    for row in ledger.tree.projects:
-        table = 'project', row['id']
-        if table not in edited and not deleted.isdisjoint(row['over']):
-            result.append(_over(row, [other for other in row['over'] if other not in deleted]))
-    return result
+    return changes
 
 
-def _over(project: dict, over: list[str]) -> ConfigChange:
-    config = {key: value for key, value in project['config'].items() if key != 'over'}
-    return ('project', project['id']), config | ({'over': over} if over else {}), project['config']
-
-
-def save_config(changes: list[ConfigChange]) -> dict:
-    settings.save_tables(changes)
-    undo = [{'table': list(table), 'value': before, 'expected': after} for table, after, before in reversed(changes)]
-    return {'undo': {'action': 'config', 'body': {'changes': undo}}}
+def edit_config(ledger: Ledger, body: dict) -> list[Change]:
+    return [('config', data) for data in _table_changes('config', body)]
 
 
 def undo_edit(ledger: Ledger, body: dict) -> list[Change]:
     changes = body.get('changes')
     if (not isinstance(changes, list) or not all(
-            isinstance(item, list) and len(item) == 2 and isinstance(item[1], dict) for item in changes)):
+            isinstance(item, (list, tuple)) and len(item) == 2 and isinstance(item[0], str) and isinstance(item[1], dict)
+            and (item[0] not in _TABLES or _is_table_change(*item)) for item in changes)):
         raise ValueError('expected changes to undo')
-    return [(kind, record) for kind, record in changes]
+    return [(kind, data) for kind, data in changes]
 
 
-def edit_task(ledger: Ledger, body: dict) -> list[Change]:
-    if body.keys() - {'v', 'id', 'revision', 'deleted', *_FIELDS}:
-        raise ValueError('invalid fields for a task')
-    if body.get('deleted'):
-        above = next((row['parent'] for row in ledger.records['tasks'] if row['id'] == body.get('id')), None)
-        return [('tasks', {key: body.get(key) for key in ('id', 'revision', 'deleted')}),
-                *(('tasks', dict(row, parent=above)) for row in ledger.records['tasks'] if row['parent'] == body.get('id'))]
-    if not isinstance(body.get('name'), str) or not (name := body['name'].strip()) or name == overview.NONE:
-        raise ValueError('enter a name')
-    if (parent := body.get('parent')) not in ledger.tree or body.get('id') in ledger.tree.path(parent):
-        raise ValueError('choose the project or another task which this is part of')
-    if any(row['name'].casefold() == name.casefold() and row['parent'] == parent and row['id'] != body.get('id')
-           for row in ledger.records['tasks']):
-        raise ValueError(f'{name} already exists')
-    return [('tasks', dict(body, name=name))]
+def edit_tasks(ledger: Ledger, body: dict) -> list[Change]:
+    """Create, replace or delete tasks. Deleting one moves its subtasks to its parent, unless it was at the top."""
+    changes = _table_changes('tasks', body)
+    for data in changes:
+        parent = (data['value'] or {}).get('parent')
+        if parent is not None and (parent not in ledger.tree or data['id'] in ledger.tree.path(parent)):
+            raise ValueError('choose another task which this is part of')
+    rows = {row['id']: row for row in ledger.records['tasks']}
+    edited = {data['id'] for data in changes}
+    deleted = {data['id'] for data in changes if data['value'] is None}
+    for task, row in rows.items():
+        if task in edited:
+            continue
+        config = _with_over(row, [other for other in row['over'] if other not in deleted])
+        if row['parent'] in deleted & rows.keys() and (above := rows[row['parent']]['parent']) is not None:
+            config = config | {'parent': above}
+        if config != row['config']:
+            changes = [*changes, {'id': task, 'value': config, 'expected': row['config']}]
+    return [('tasks', data) for data in changes]
 
 
-def prefer_project(ledger: Ledger, body: dict) -> list[ConfigChange]:
+def _with_over(row: dict, over: list[str]) -> dict:
+    if over == row['over']:
+        return row['config']
+    config = {key: value for key, value in row['config'].items() if key != 'over'}
+    return config | ({'over': over} if over else {})
+
+
+def prefer_project(ledger: Ledger, body: dict) -> list[Change]:
     """Remember which project wins whenever both match."""
     projects = {row['id']: row for row in ledger.tree.projects}
     if (body.keys() != {'project_id', 'over'} or not isinstance(body['over'], list)
@@ -103,10 +128,10 @@ def prefer_project(ledger: Ledger, body: dict) -> list[ConfigChange]:
     winner, losers = projects.get(body['project_id']), [projects.get(loser) for loser in body['over']]
     if winner is None or None in losers or winner in losers:
         raise ValueError('project no longer exists')
-    changes = [_over(winner, list(dict.fromkeys([*winner['over'], *(row['id'] for row in losers)])))]
-    changes += [_over(row, [other for other in row['over'] if other != winner['id']])
+    changed = [(winner, list(dict.fromkeys([*winner['over'], *(row['id'] for row in losers)])))]
+    changed += [(row, [other for other in row['over'] if other != winner['id']])
                 for row in losers if winner['id'] in row['over']]
-    return changes
+    return [('tasks', {'id': row['id'], 'value': _with_over(row, over), 'expected': row['config']}) for row, over in changed]
 
 
 def edit_entries(ledger: Ledger, body: dict) -> list[Change]:
@@ -286,12 +311,10 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
     saved: list[Change] = []
     if operation == 'label' and 'task' in body:
         # Changing the task first could change which sessions there are.
-        if not isinstance(body['task'], dict) or body['task'].get('deleted') or 'task_id' in body:
+        if not isinstance(body['task'], dict) or body['task'].get('value') is None or 'task_id' in body:
             raise ValueError('expected a task to save')
-        (kind, record), = edit_task(ledger, body['task'])
-        record = {'id': uuid4().hex, **record}
-        saved.append((kind, record))
-        body = {key: value for key, value in body.items() if key != 'task'} | {'task_id': record['id']}
+        saved += edit_tasks(ledger, {'changes': [body['task']]})
+        body = {key: value for key, value in body.items() if key != 'task'} | {'task_id': body['task']['id']}
     expected = {'label': {'ids', 'task_id'}, 'ignore': {'ids', 'project_id'},
                 'exclude': {'ids', 'excluded'}, 'move': {'id', 'start', 'end'},
                 'split': {'id', 'at'}, 'merge': {'ids'}, 'reset': {'ids'}, 'add': {'start', 'end', 'task_id'}}
@@ -331,8 +354,8 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
         if operation == 'ignore':
             return [('sessions', _ignore(ledger, session, scope(session) or [])) for session in selected]
         if operation == 'label':
-            task = saved[0][1]['parent'] if saved else body['task_id']
-            project = ledger.tree.root(task) if task in ledger.tree else None
+            task = saved[0][1]['value'].get('parent', body['task_id']) if saved else body['task_id']
+            project = ledger.tree.root(task) if task in ledger.tree else task
             return saved + [('sessions', _count_again(_label(ledger, session, body['task_id'], scope(session)), project))
                             for session in selected]
         return [('sessions', _edit(session, excluded=body['excluded'])) for session in selected]
