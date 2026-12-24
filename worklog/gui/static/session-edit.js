@@ -181,32 +181,23 @@ export function canMerge(sessions) {
     sessions.every((session, index) => session.order === first.order + index);
 }
 
-function confirmation(sessions, merge) {
-  const verb = merge ? 'Merge' : 'Exclude';
+export function mergeSessions(anchor, sessions) {
+  if (!canMerge(sessions)) return;
   const zone = timezone();
   const rows = sessions.map(session => el('li', {class: 'session-edit-item row'},
     el('div', {class: 'spacer'}, `${formatDate(localDate(ticks(session.start) / 1000, zone), {month: 'short', day: 'numeric'})} · ${sessionTimes(session, zone)}`,
       el('small', null, [context(session), ...new Set(session.parts.map(part => project(part.project_id)?.name).filter(Boolean))].join(' · '))),
     hours(session.actual_seconds)));
-  let preview = 'Remove these sessions from the session list and totals.';
-  if (merge) {
-    const start = ticks(sessions[0].start);
-    const end = ticks(sessions.at(-1).end);
-    const gap = sessions.slice(1).reduce((sum, session, i) => sum + Math.max(0, ticks(session.start) - ticks(sessions[i].end)), 0);
-    const names = new Set(sessions.flatMap(session => session.parts.map(part => taskName(task(part.task_id))).filter(Boolean)));
-    preview = [el('strong', null, `${period([start, end], zone)} · ${duration(end - start)}`),
-      el('small', null, `${names.size > 1 ? 'Multiple tasks' : [...names][0] ?? 'Unassigned'} · ${gap ? `Includes ${duration(gap)} between sessions` : 'No gaps'}`)];
-  }
-  showSheet({label: `${verb} ${countSessions(sessions.length)}?`, className: 'session-edit', closeButton: true, action: verb, destructive: !merge,
+  const start = ticks(sessions[0].start);
+  const end = ticks(sessions.at(-1).end);
+  const gap = sessions.slice(1).reduce((sum, session, i) => sum + Math.max(0, ticks(session.start) - ticks(sessions[i].end)), 0);
+  const names = new Set(sessions.flatMap(session => session.parts.map(part => taskName(task(part.task_id))).filter(Boolean)));
+  const preview = [el('strong', null, `${period([start, end], zone)} · ${duration(end - start)}`),
+    el('small', null, `${names.size > 1 ? 'Multiple tasks' : [...names][0] ?? 'Unassigned'} · ${gap ? `Includes ${duration(gap)} between sessions` : 'No gaps'}`)];
+  showSheet({label: `Merge ${countSessions(sessions.length)}?`, className: 'session-edit', closeButton: true, action: 'Merge',
     content: [el('ul', {class: 'session-edit-list'}, rows), el('div', {class: 'session-edit-preview'}, preview)],
-    onsubmit: dialog => save(dialog, merge ? 'Merged the sessions' : `Excluded ${countSessions(sessions.length)}`,
-      {op: merge ? 'merge' : 'exclude', ids: sessions.map(session => session.id), ...(!merge && {excluded: true})})});
+    onsubmit: dialog => save(dialog, 'Merged the sessions', {op: 'merge', ids: sessions.map(session => session.id)})});
 }
-
-export const mergeSessions = (anchor, sessions) => { if (canMerge(sessions)) confirmation(sessions, true); };
-export const excludeSessions = (anchor, sessions) => {
-  if (sessions.length && sessions.every(session => session.start !== session.end)) confirmation(sessions, false);
-};
 
 export function addSession(anchor, date, pickTask) {
   const zone = timezone();
