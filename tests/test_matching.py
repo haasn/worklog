@@ -53,9 +53,10 @@ class MatchingTest(unittest.TestCase):
         logs = [at(minute, f'{minute}', source='git', type='git.checkout', project='p', **({'branch': branch} if branch else {}))
                 for minute, branch in ((10, 'one'), (20, 'two'), (30, None))]
         prompts = [at(minute, f'at {minute}', data={'cwd': '/src/p/sub'}) for minute in (5, 15, 25, 35)]
+        prompts.append(at(17, 'at deleted', data={'cwd': '/src/p/.work/gone/sub'}))
         items = locate(entries([*logs, *prompts, at(16, 'at known', branch='own', data={'cwd': '/src/p'})]))
         self.assertEqual({item.event['id']: dict(item.attributes).get('branch') for item in items if 'at' in item.event['id']},
-                         {'at 5': None, 'at 15': 'one', 'at 25': 'two', 'at 35': None, 'at known': 'own'})
+                         {'at 5': None, 'at 15': 'one', 'at 25': 'two', 'at 35': None, 'at known': 'own', 'at deleted': None})
 
     def test_the_reflog_of_a_worktree_overrides_the_recorded_branch(self):
         def at(hour, identity, **fields):

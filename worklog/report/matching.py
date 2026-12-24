@@ -291,6 +291,10 @@ def locate(items: list[Entry]) -> list[Entry]:
             if name:
                 event = event | {'data': data | {'worktree': name}}
                 entry = entry._replace(event=event, attributes=entry.attributes + (('data.worktree', name),))
+            below = parts[:parts.index(project)] if project in parts else ()
+            if name is None and any(part.startswith('.') for part in below[1:]):
+                result.append(entry)  # Likely a deleted worktree, such as .work/topic. Its reflog is gone.
+                continue
             log = logs.get((machine, project), {}).get(name, [])
             number = bisect_right(log, entry.start, key=lambda change: change[0])
             # An agent can still record the previous branch after entering a worktree.
