@@ -8,54 +8,31 @@ import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {sessionDays} from './sessions.js';
 import {sourceList} from './sources.js';
-import {currentToast, defaultGroup, dismiss, edit, isWithin, link, load, navigate, onChange, page, pathName, pathOf, project, query, refresh, selected, sortTasks, state, subtasks, task, taskName} from './state.js';
+import {currentToast, defaultGroup, dismiss, edit, filters, isWithin, link, load, navigate, onChange, page, pathName, pathOf, project, projectOf, query, refresh, select, selected, sortTasks, state, subtasks, task, taskName} from './state.js';
 import {countSessions} from './text.js';
 import {formatDate, hours} from './time.js';
 
 const pages = {report: 'Overview', projects: 'Projects', settings: 'Settings'};
 const groupings = {project: 'Project', task: 'Task', subtask: 'Subtask', day: 'Day', month: 'Month', year: 'Year', source: 'Source', machine: 'Machine', repository: 'Repository', branch: 'Branch'};
-const kept = ['date', 'after', 'before', 'group_by'];
-const reserved = [...kept, 'project', 'task', 'subtask'];
-const filters = () => [...query().keys()].filter(key => !kept.includes(key));
-const unfiltered = () => Object.fromEntries(filters().map(key => [key, null]));
 const byId = id => document.getElementById(id);
 
-/** The filters which only select a project or task, if any. */
-const only = row => ({project: null, task: null, subtask: null, ...(row && {['parent' in row ? 'task' : 'project']: row.id})});
-
 function filterBar() {
-  const params = query();
-  const owner = params.get('project');
-  const label = params.get('task');
-  const chip = (key, content, text) => el('span', {class: 'chip'}, content,
-    el('button', {type: 'button', 'data-focus': 'filter', 'aria-label': `Remove filter ${text}`, onclick: () => navigate({[key]: null})}, '×'));
-  const named = (key, value, none) => {
-    const row = {project, task}[key](value) ?? project(value);
-    const text = value === 'none' ? none : row ? pathName(row) : value;
-    return chip(key, [row && dot(row.color), text], text);
-  };
-  const choose = anchor => openPicker(anchor, {label: 'Task', placeholder: 'Task…', items: [
-    ...sortTasks([...state.report.projects, ...state.report.tasks]).map(row => ({label: pathName(row), color: row.color, checked: row === selected(), pick: () => navigate(only(row))})),
-    {label: 'No task', pick: () => navigate({...only(), project: 'none'})},
-    {label: 'Excluded', pick: () => navigate({...only(), project: 'excluded'})}]});
-  return el('div', {class: 'filters'},
-    owner && (owner === 'excluded' ? chip('project', 'Excluded', 'Excluded') : named('project', owner, 'No task')), label && named('task', label, 'On no task of a project'),
-    params.has('subtask') && chip('subtask', 'Not divided further', 'Not divided further'),
-    [...params].filter(([key]) => !reserved.includes(key)).map(([key, value]) =>
-      chip(key, [el('span', {class: 'muted'}, fieldName(key)), ` ${value}`], `${fieldName(key)} ${value}`)),
+  const chip = (key, value) => el('span', {class: 'chip'}, el('span', {class: 'muted'}, fieldName(key)), ` ${value}`,
+    el('button', {type: 'button', 'data-focus': 'filter', 'aria-label': `Remove filter ${fieldName(key)} ${value}`, onclick: () => navigate({[key]: null})}, '×'));
+  return el('div', {class: 'filters'}, filters().map(([key, value]) => chip(key, value)),
     el('button', {type: 'button', class: 'add', 'data-focus': 'filter', 'aria-haspopup': 'listbox', onclick: event => {
       const anchor = event.currentTarget;
-      const projects = project(owner)?.id ?? '';
+      const row = selected();
+      const projects = (row && projectOf(row)?.id) ?? '';
       const onpick = (field, value) => navigate({[field]: value});
       pickAttribute(anchor, {
         // A project by its detected name is not what the `project` filter means.
         exclude: ['project', 'branch'], projects, placeholder: 'Filter by…',
-        extra: [{label: 'Task', pick: () => choose(anchor)},
-          {label: 'Branch', pick: () => pickValue(anchor, {field: 'branch', projects, onpick})}],
+        extra: [{label: 'Branch', pick: () => pickValue(anchor, {field: 'branch', projects, onpick})}],
         onpick,
       });
     }}, '+ Filter'),
-    filters().length > 0 && el('button', {type: 'button', class: 'quiet', onclick: () => navigate(unfiltered())}, 'Clear'));
+    filters().length > 0 && el('button', {type: 'button', class: 'quiet', onclick: () => navigate(Object.fromEntries(filters().map(([key]) => [key, null])))}, 'Clear'));
 }
 
 function totals() {
@@ -69,8 +46,8 @@ function totals() {
   };
   return el('section', {class: 'stats', 'aria-label': 'Work totals'},
     el('div', {class: 'stat', title: 'Work on several projects or tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total time', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
-    !outside && sums.unclaimed_seconds > 0 && tileLink({project: 'none', task: null}, 'report', tile('No task', hours(sums.unclaimed_seconds), 'Not in the total')),
-    sums.excluded_seconds > 0 && tileLink({project: 'excluded', task: null}, 'report', tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
+    !outside && sums.unclaimed_seconds > 0 && tileLink({...select(), project: 'none'}, 'report', tile('No task', hours(sums.unclaimed_seconds), 'Not in the total')),
+    sums.excluded_seconds > 0 && tileLink({...select(), project: 'excluded'}, 'report', tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
 }
 
 const BREAKDOWN_ROWS = 10;
@@ -209,27 +186,22 @@ function settingsPage() {
 
 const render = {report: reportPage, projects: labelPage, settings: settingsPage};
 
-/** Navigation replaces the filters, but keeps period and grouping. */
 function navLink(key, active, changes, target, ...content) {
-  const node = link({...unfiltered(), ...changes}, target, content);
+  const node = link(changes, target, content);
   node.className = 'nav-item';
   node.dataset.focus = `page-${key}`;
   if (active) node.setAttribute('aria-current', 'page');
   return node;
 }
 
-/** What the report is about, if nothing else limits it. */
-function selectedShortcut() {
-  const [key, ...others] = page() === 'report' ? filters() : [];
-  const value = !others.length && ['project', 'task'].includes(key) && query().get(key);
-  return value && ((state.report && selected()?.id) ?? value);
-}
+/** What the report is about, unless that is everything. */
+const selectedShortcut = () => page() === 'report' && ((state.report && selected()?.id) ?? query().get('project') ?? query().get('task'));
 
 const reviewCount = count => count > 0 && el('span', {class: 'nav-count', title: `${countSessions(count)} to review`}, count);
 
 function navigation(current) {
   const scoped = !['excluded', false, null, undefined].includes(selectedShortcut());
-  const pageItem = (key, title = pages[key], ...extra) => navLink(key, key === current && !(key === 'report' && scoped), {}, key, title, extra);
+  const pageItem = (key, title = pages[key], ...extra) => navLink(key, key === current && !(key === 'report' && scoped), key === 'report' ? select() : {}, key, title, extra);
   const report = pageItem('report', pages.report, reviewCount(state.report?.review_count));
   if (current === 'report' && scoped) report.classList.add('nav-scoped');
   const manage = pageItem('projects', [el('span', {class: 'nav-wide'}, 'Edit list'), el('span', {class: 'nav-narrow'}, pages.projects)]);
@@ -270,8 +242,8 @@ function shortcuts(manage, changed = show) {
   const add = (kind, name) => el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `nav-new-${name}`,
     'aria-haspopup': 'dialog', disabled: !state.report, onclick: () => editLabel(kind)}, `+ ${name}`);
   return el('section', {class: 'nav-group'}, el('h2', null, pages.projects),
-    visible.map(row => line('parent' in row ? 'task' : 'project', row.id, only(row), ('parent' in row ? taskTimes : projectTimes)[row.id], row, row.name)),
-    rows.length > 0 && (projectTimes.none > 0 || active === 'none') && line('project', 'none', {project: 'none'}, projectTimes.none, null, 'No task'),
+    visible.map(row => line('parent' in row ? 'task' : 'project', row.id, select(row), ('parent' in row ? taskTimes : projectTimes)[row.id], row, row.name)),
+    rows.length > 0 && (projectTimes.none > 0 || active === 'none') && line('project', 'none', {...select(), project: 'none'}, projectTimes.none, null, 'No task'),
     el('div', {class: 'nav-list-actions'}, add('projects', 'Project'), projects.length > 0 && add('tasks', 'Task'), manage));
 }
 

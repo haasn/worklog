@@ -15,6 +15,9 @@ export const onChange = listener => listeners.push(listener);
 export const update = () => listeners.forEach(listener => listener());
 
 export const query = () => new URLSearchParams(location.search);
+const kept = ['date', 'after', 'before', 'group_by', 'project', 'task', 'subtask'];
+/** The attributes to filter by, which stay when another project or task is selected. */
+export const filters = () => [...query()].filter(([key]) => !kept.includes(key));
 // The report has replaced #review, and tasks are listed below their project.
 export const page = () => location.hash.slice(1).replace(/^review$/, '').replace(/^tasks$/, 'projects') || 'report';
 export const timezone = () => state.report?.policy.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -45,8 +48,11 @@ export const projectOf = row => pathOf(row).find(other => !isTask(other));
 /** Name a task along with those above it, or else a project. */
 export const taskName = row => row && (isTask(row) ? pathOf(row).filter(isTask) : [row]).map(({name}) => name).join(' › ');
 
-/** The project and task selected in the report which are most specific. */
-export const selected = () => task(query().get('task')) ?? project(query().get('task') ?? query().get('project'));
+/** The project or task which the report is about, if any. */
+export const selected = () => task(query().get('task')) ?? project(query().get('task')) ?? project(query().get('project'));
+
+/** The query which selects a project or task, or everything. */
+export const select = row => ({project: null, task: null, subtask: null, ...(row && {[isTask(row) ? 'task' : 'project']: row.id})});
 
 /** The most specific project or task which a part of a session surely belongs to. */
 export function nodeOf(part) {
