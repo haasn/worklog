@@ -19,10 +19,6 @@
 .nav-count { flex: none; margin-inline-start: auto; border-radius: 99px; padding: 0 6px; background: var(--warn-bg); color: var(--warn); font-size: .75rem; font-variant-numeric: tabular-nums; }
 .nav-archived .nav-item:not([aria-current]) { opacity: .65; }
 .nav-archive { justify-self: start; min-height: 30px; padding: 2px 8px; font-size: 13px; }
-.nav-list-actions { display: flex; }
-.nav-list-actions .nav-item { width: auto; }
-.nav-add { color: var(--primary); font-size: 13px; }
-.nav-add:hover:not(:disabled) { background: var(--hover); }
 .quick-links { width: min(20rem, calc(100vw - 3rem)); }
 
 @media (width > 800px) {
@@ -45,9 +41,6 @@
   .nav-pages .nav-item, .nav-settings .nav-item { font-weight: 600; }
   .sidebar-shortcuts { overflow-y: auto; overscroll-behavior: contain; }
   .sidebar-shortcuts :focus-visible { outline-offset: -2px; }
-  .nav-manage { margin-inline-start: auto; font-size: 13px; }
-  .nav-manage:not([aria-current]) { color: var(--text-2); }
-  .nav-narrow { display: none; }
   .nav-settings { padding-top: 8px; border-top: 1px solid var(--border); }
 }
 @media (width <= 800px) {
@@ -62,8 +55,8 @@
     border-radius: 12px;
     background: var(--bg-2);
   }
-  .nav-pages, .sidebar-shortcuts, .sidebar-shortcuts .nav-group, .nav-list-actions, .nav-settings { display: contents; }
-  .sidebar-shortcuts :is(.nav-group > :not(.nav-list-actions), .nav-add), .nav-wide { display: none; }
+  .nav-pages, .nav-settings { display: contents; }
+  .sidebar-shortcuts { display: none; }
   #navigation .nav-item { padding-inline: clamp(7px, 1.2vw, 15px); color: var(--text-2); font-size: .86rem; font-weight: 600; white-space: nowrap; }
   #navigation .nav-item:not([aria-current]):hover { background: var(--bg); color: var(--text); }
   #navigation .nav-item[aria-current] { color: var(--bg); }

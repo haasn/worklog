@@ -144,47 +144,6 @@ dialog.label-editor {
   .label-hit small { grid-column: 1 / -1; }
 }
 
-.label-page-header { flex-wrap: wrap; }
-.label-page-list { overflow: hidden; }
-.label-page-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: .3rem 1rem;
-  padding: .6rem 1rem;
-  padding-inline-start: calc(1rem + var(--depth, 0) * 1.25rem);
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-.label-page-row:hover { background: var(--bg-2); }
-.label-page-row + .label-page-row { border-top: 1px solid var(--border); }
-.label-page-rules button { min-height: 0; padding-block: 0; }
-.label-page-row > .row { flex: 0 1 14rem; max-width: 100%; }
-.label-page-list .label-page-edit {
-  display: inline-flex;
-  align-items: center;
-  gap: .5rem;
-  padding-inline: .35rem;
-  color: var(--text);
-  font-weight: 650;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-.label-page-rules {
-  flex: 1 1 18rem;
-  display: flex;
-  flex-wrap: wrap;
-  gap: .35rem .5rem;
-  min-width: 0;
-}
-.label-page-rules > span {
-  max-width: 100%;
-  padding: .15rem .5rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-2);
-  font-size: .85rem;
-}
 .labels-panel { display: grid; gap: .75rem; padding: 1rem; }
 .labels-panel > .accent { justify-self: start; }
 .labels-panel :is(.label-assignment, .label-onboarding-row) {
@@ -207,7 +166,6 @@ dialog.label-editor {
 .label-onboarding-row input { min-width: 0; }
 .label-onboarding-actions { justify-content: flex-end; }
 @media (max-width: 32rem) {
-  .label-page-row { padding-inline: calc(.65rem + var(--depth, 0) * 1rem) .65rem; }
   .labels-panel { padding: .75rem; }
   .label-onboarding-row { grid-template-columns: minmax(0, 1fr); }
   .label-onboarding-row > input { margin-left: 1.5rem; }

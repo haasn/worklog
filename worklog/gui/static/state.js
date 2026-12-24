@@ -19,8 +19,7 @@ export const query = () => new URLSearchParams(location.search);
 const kept = ['date', 'after', 'before', 'group_by', 'project', 'task', 'subtask'];
 /** The attributes to filter by, which stay when another project or task is selected. */
 export const filters = () => [...query()].filter(([key]) => !kept.includes(key));
-// The report has replaced #review, and tasks are listed below their project.
-export const page = () => location.hash.slice(1).replace(/^review$/, '').replace(/^tasks$/, 'projects') || 'report';
+export const page = () => location.hash === '#settings' ? 'settings' : 'report';
 export const timezone = () => state.report?.policy.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const currentToast = () => toast;
 

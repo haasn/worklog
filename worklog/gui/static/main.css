@@ -130,7 +130,7 @@ input[type=checkbox] { min-height: 0; accent-color: var(--primary); margin: 0; }
 .dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--several); }
 .project-name { display: inline-flex; align-items: center; gap: .4rem; }
 .ambiguity { min-height: 0; padding: 2px 8px; border: 0; background: transparent; color: var(--warn); }
-.badge { padding: 1px 9px; border-radius: 99px; background: var(--muted-bg); color: var(--text-2); font-size: 12px; font-weight: 500; }
+
 .tag { padding: 0 .4rem; border-radius: 5px; background: var(--bg-3); font-size: .8rem; }
 .attributes { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .15rem 1rem; margin: 0; font-size: .84rem; }
 .attributes dt { color: var(--text-2); }

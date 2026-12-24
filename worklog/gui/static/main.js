@@ -2,7 +2,7 @@ import {chart} from './chart.js';
 import {el} from './dom.js';
 import {exclusionList} from './exclude.js';
 import {fieldName, pickAttribute, pickValue} from './fields.js';
-import {ambiguityButton, branchPanel, editLabel, firstRun, labelPage, suggestionPanel} from './labels.js';
+import {ambiguityButton, branchPanel, editLabel, firstRun, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {sessionDays} from './sessions.js';
@@ -11,7 +11,7 @@ import {currentToast, defaultGroup, dismiss, edit, filters, isWithin, link, load
 import {countSessions} from './text.js';
 import {formatDate, hours} from './time.js';
 
-const pages = {report: 'Overview', projects: 'Projects', settings: 'Settings'};
+const pages = {report: 'Overview', settings: 'Settings'};
 const groupings = {project: 'Project', task: 'Task', subtask: 'Subtask', day: 'Day', month: 'Month', year: 'Year', source: 'Source', machine: 'Machine', repository: 'Repository', branch: 'Branch'};
 const byId = id => document.getElementById(id);
 
@@ -137,7 +137,7 @@ function reportTitle() {
   const path = subject();
   const last = path.at(-1);
   if (typeof last === 'string' && path.length === 1) return last;
-  const add = typeof last !== 'string' && el('button', {type: 'button', class: 'add title-add', 'data-focus': 'new', 'aria-haspopup': 'dialog',
+  const add = (!last || last.name && projectOf(last)) && el('button', {type: 'button', class: 'add title-add', 'data-focus': 'new', 'aria-haspopup': 'dialog',
     title: last ? `New task in ${last.name}` : 'New task', 'aria-label': last ? `New task in ${last.name}` : 'New task',
     onclick: () => last ? editLabel('tasks', {parent: last.id}) : editLabel('projects')}, '+');
   if (!last) return [pages.report, add];
@@ -188,7 +188,7 @@ function settingsPage() {
     section('Sources', 'What the scheduled import records on every machine using this config. Changes apply from the next import.', sourceList())];
 }
 
-const render = {report: reportPage, projects: labelPage, settings: settingsPage};
+const render = {report: reportPage, settings: settingsPage};
 
 function navLink(key, active, changes, target, ...content) {
   const node = link(changes, target, content);
@@ -208,10 +208,8 @@ function navigation(current) {
   const pageItem = (key, title = pages[key], ...extra) => navLink(key, key === current && !(key === 'report' && scoped), key === 'report' ? select() : {}, key, title, extra);
   const report = pageItem('report', pages.report, reviewCount(state.report?.review_count));
   if (current === 'report' && scoped) report.classList.add('nav-scoped');
-  const manage = pageItem('projects', [el('span', {class: 'nav-wide'}, 'Edit list'), el('span', {class: 'nav-narrow'}, pages.projects)]);
-  manage.classList.add('nav-manage');
   return [el('div', {class: 'nav-pages'}, report),
-    el('div', {class: 'sidebar-shortcuts'}, shortcuts(manage)),
+    el('div', {class: 'sidebar-shortcuts'}, shortcuts('nav')),
     el('div', {class: 'nav-settings'}, pageItem('settings'))];
 }
 
@@ -220,8 +218,11 @@ const collapsed = new Set(JSON.parse(localStorage.getItem(COLLAPSED) ?? '[]'));
 
 let showArchived = false;
 
-/** List projects with their tasks below them. `changed` renders the list again. */
-function shortcuts(manage, changed = show) {
+/**
+ * List projects with their tasks below them. `changed` renders the list again, and
+ * `prefix` tells apart what can be focused in the two places which show it.
+ */
+function shortcuts(prefix, changed = show) {
   const active = selectedShortcut();
   const {projects = [], tasks = [], project_seconds: projectTimes = {}, task_seconds: taskTimes = {}, review_counts: reviews = {}} = state.report ?? {};
   const all = [...projects, ...tasks];
@@ -232,37 +233,34 @@ function shortcuts(manage, changed = show) {
   const line = (key, id, changes, time, row, name) => {
     const parent = row && rows.some(other => other.parent === id);
     const open = parent && visible.some(other => other.parent === id);
-    const toggle = parent && el('button', {type: 'button', class: 'quiet nav-toggle', 'data-focus': `${manage ? 'nav' : 'jump'}-toggle-${id}`, 'aria-expanded': String(open),
+    const toggle = parent && el('button', {type: 'button', class: 'quiet nav-toggle', 'data-focus': `${prefix}-toggle-${id}`, 'aria-expanded': String(open),
       'aria-label': `Tasks of ${name}`, onclick: () => {
         if (!collapsed.delete(id)) collapsed.add(id);
         localStorage.setItem(COLLAPSED, JSON.stringify([...collapsed]));
         changed();
       }}, '›');
     const warning = key === 'project' && row && ambiguityButton(row);
-    if (warning && manage) warning.dataset.focus = `nav-${warning.dataset.focus}`;
+    if (warning) warning.dataset.focus = `${prefix}-${warning.dataset.focus}`;
     const node = el('div', {class: `nav-node ${warning ? 'nav-ambiguous' : ''} ${row && isArchived(row) ? 'nav-archived' : ''}`}, toggle || el('span', {class: 'nav-toggle'}),
       navLink(`${key}-${id}`, id === active, changes, 'report', row && dot(tint(row)), el('span', {class: 'nav-name'}, name),
         reviewCount(reviews[id]), time > 0 && el('span', {class: 'sum'}, hours(time))), warning);
     if (row) node.style.setProperty('--depth', pathOf(row).length - 1);
     return node;
   };
-  const add = (kind, name) => el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `nav-new-${name}`,
-    'aria-haspopup': 'dialog', disabled: !state.report, onclick: () => editLabel(kind)}, `+ ${name}`);
-  return el('section', {class: 'nav-group'}, el('h2', null, pages.projects),
+  return el('section', {class: 'nav-group'}, el('h2', null, 'Projects'),
     rows.length > 0 && line('project', 'none', {...select(), project: 'none'}, projectTimes.none, null, 'None'),
     visible.map(row => line('parent' in row ? 'task' : 'project', row.id, select(row), ('parent' in row ? taskTimes : projectTimes)[row.id], row, row.name)),
-    all.some(isArchived) && el('button', {type: 'button', class: 'quiet nav-archive', 'data-focus': `${manage ? 'nav' : 'jump'}-archived`, onclick: () => {
+    all.some(isArchived) && el('button', {type: 'button', class: 'quiet nav-archive', 'data-focus': `${prefix}-archived`, onclick: () => {
       showArchived = !showArchived;
       changed();
-    }}, showArchived ? 'Hide archived' : 'Show archived'),
-    el('div', {class: 'nav-list-actions'}, add('projects', 'Project'), projects.length > 0 && add('tasks', 'Task'), manage));
+    }}, showArchived ? 'Hide archived' : 'Show archived'));
 }
 
 function openShortcuts(event) {
   const anchor = event.currentTarget;
   if (anchor.getAttribute('aria-expanded') === 'true') return closePopover();
   const content = el('div', {class: 'quick-links'});
-  const fill = () => content.replaceChildren(shortcuts(null, fill));
+  const fill = () => content.replaceChildren(shortcuts('jump', fill));
   fill();
   content.addEventListener('click', event => {
     if (!event.target.closest('button, a') || event.target.closest('.nav-toggle, .nav-archive') || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -279,7 +277,7 @@ byId('quick-navigation').append(quickNavigation);
 
 function show() {
   postponed = false;
-  const name = Object.hasOwn(pages, page()) ? page() : 'report';
+  const name = page();
   const focus = document.activeElement?.closest?.('#content, #navigation') && document.activeElement.dataset.focus;
   const path = name === 'report' && state.report ? subject().map(row => row.name ?? row) : [];
   document.title = `${path.join(' › ') || pages[name]} · Worklog`;

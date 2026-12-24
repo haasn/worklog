@@ -383,30 +383,6 @@ export function ambiguityButton(row) {
     onclick: () => editLabel('projects', row)}, '⚠');
 }
 
-/** List projects with their tasks below them. */
-export function labelPage() {
-  const archived = row => pathOf(row)[0].archived;
-  const rows = sortTasks([...state.report.projects, ...state.report.tasks]).sort((a, b) => archived(a) - archived(b));
-  return [
-    el('header', {class: 'row label-page-header'},
-      el('h1', {class: 'spacer'}, 'Projects'), el('span', {class: 'count muted'}, rows.length.toLocaleString()),
-      action('+ Project', 'add', () => editLabel('projects'), {'data-focus': 'new', 'aria-haspopup': 'dialog'})),
-    rows.length ? el('ul', {class: 'card label-page-list'}, rows.map(row => {
-      const isTask = 'parent' in row;
-      const open = () => editLabel(isTask ? 'tasks' : 'projects', row);
-      const node = el('li', {class: 'label-page-row', onclick: event => { if (!event.target.closest('button')) open(); }},
-        el('div', {class: 'row'}, action([dot(tint(row)), row.name], 'quiet label-page-edit', open, {'data-focus': row.id, 'aria-haspopup': 'dialog'}),
-          !isTask && ambiguityButton(row), row.archived && el('span', {class: 'badge'}, 'Archived'),
-          !projectOf(row) && el('span', {class: 'badge'}, 'Without a project')),
-        el('div', {class: 'label-page-rules'}, listPatterns(row.patterns).map(item => el('span', null, patternText(item))),
-          projectOf(row) && action('+ Task', 'accent', () => editLabel('tasks', {parent: row.id}),
-            {'data-focus': `sub-${row.id}`, 'aria-haspopup': 'dialog', 'aria-label': `New task in ${row.name}`})));
-      node.style.setProperty('--depth', pathOf(row).length - 1);
-      return node;
-    })) : el('p', {class: 'card empty'}, 'No projects yet.'),
-  ];
-}
-
 /** Offer a branch as a new part of a project or task, or as a pattern of an existing one. */
 function pickBranchTask(anchor, row, parent) {
   const tasks = state.report.tasks.filter(task => !task.archived && task !== parent && isWithin(task, parent));
