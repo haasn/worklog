@@ -178,7 +178,7 @@ function shortcuts(prefix, changed = show) {
     if (row) node.style.setProperty('--depth', pathOf(row).length - 1);
     return node;
   };
-  return el('section', {class: 'nav-group'}, el('h2', null, 'Tasks'),
+  return el('section', {class: 'nav-group', 'aria-label': 'Tasks'},
     rows.length > 0 && line('project', 'none', {...select(), project: 'none'}, projectTimes.none, null, 'No task'),
     visible.map(row => line('parent' in row ? 'task' : 'project', row.id, select(row), ('parent' in row ? taskTimes : projectTimes)[row.id], row, row.name)),
     all.some(isArchived) && el('button', {type: 'button', class: 'quiet nav-archive', 'data-focus': `${prefix}-archived`, onclick: () => {

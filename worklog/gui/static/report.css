@@ -4,7 +4,6 @@
 .brand:hover { text-decoration: none; }
 .brand .accent { color: var(--text-2); }
 .nav-group { display: grid; align-content: start; gap: 2px; min-width: 0; }
-.nav-group h2 { margin: 5px 8px 4px; color: var(--text-2); font-size: .75rem; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
 .nav-item { display: flex; align-items: center; }
 .nav-item { gap: .45rem; width: 100%; min-height: 0; padding: 6px 8px; border: 0; border-radius: 7px; color: var(--text); text-align: start; }
 .nav-node { display: flex; align-items: center; min-width: 0; padding-inline-start: calc(var(--depth, 0) * .95rem); }
