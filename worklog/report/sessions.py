@@ -176,7 +176,8 @@ def _spans(items: list[Item], grace: int) -> list[Span]:
 
     Unmatched activity belongs to the match before it, unless it lasts long
     enough to stand on its own. It has to last longer between matches of the
-    same task or project, unless it is known to be about something else.
+    same task or project, or before the first or after the last match if there
+    is more than a focused window, unless it is known to be about something else.
     """
     start, end = items[0].start, max(item.end for item in items)
     boundaries: dict[int, tuple[list[Item], list[Item]]] = defaultdict(lambda: ([], []))
@@ -188,6 +189,7 @@ def _spans(items: list[Item], grace: int) -> list[Span]:
         return [Span(start, end, None, frozenset())]
     stamps = sorted(boundaries)
     elsewhere = [item.start for item in items if item.elsewhere]
+    unknown = [item.start for item in items if item.hard and not item.claimed and not item.elsewhere]
     active: list[Item] = []
     last = boundaries[stamps[0]][1][0]
     spans = []
@@ -201,8 +203,13 @@ def _spans(items: list[Item], grace: int) -> list[Span]:
             tasks = frozenset().union(owner.owners.tasks, *(item.owners.tasks for item in active))
             spans.append(Span(left, right, tasks, owner.owners.projects))
 
+    def adjacent(left: int, right: int) -> bool:
+        return right - left < MIN_SWITCH or right - left < MAX_GAP and (
+            bisect_left(elsewhere, left) == bisect_right(elsewhere, right)
+            and bisect_left(unknown, left) < bisect_right(unknown, right))
+
     lead = stamps[0]
-    add(start, lead, last if lead - start < MIN_SWITCH else None)
+    add(start, lead, last if adjacent(start, lead) else None)
     for number, stamp in enumerate(stamps):
         ended, started = boundaries[stamp]
         for item in started:
@@ -216,7 +223,7 @@ def _spans(items: list[Item], grace: int) -> list[Span]:
         idle = following - stamp
         if active:
             add(stamp, following, last if last in active else active[-1])
-        elif idle < MIN_SWITCH or (number + 1 < len(stamps) and (
+        elif idle < MIN_SWITCH or (adjacent(stamp, following) if number + 1 == len(stamps) else (
                 idle <= grace or idle < MAX_GAP and bisect_left(elsewhere, stamp) == bisect_left(elsewhere, following) and any(
                     not last.owners.projects.isdisjoint(item.owners.projects) or not last.owners.tasks.isdisjoint(item.owners.tasks)
                     for item in boundaries[following][1]))):

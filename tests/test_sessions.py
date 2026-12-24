@@ -132,6 +132,12 @@ class SessionsTest(unittest.TestCase):
                 events = [event(0, 'a'), between, event(20, 'ab')]
                 self.assertEqual([[part.project for part in session.parts] for session in self.build(events, over={'a': ['b']})], expected)
 
+    def test_commands_around_a_match_belong_to_it_for_longer_than_windows(self):
+        for name, kind, expected in (('commands', 'work', [['c']]), ('windows', 'window.focus', [[None]])):
+            with self.subTest(name):
+                events = [*(event(minute, kind=kind) for minute in (0, 8)), event(16, 'c')]
+                self.assertEqual([[part.project for part in session.parts] for session in self.build(events)], expected)
+
     def test_excluded_activity_is_separate_from_work(self):
         def window(start, end, project=None):
             return event(start, project, until=end, kind='window.focus')
