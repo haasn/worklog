@@ -1,5 +1,6 @@
 import {api, post} from './api.js';
 import {el} from './dom.js';
+import {byName} from './text.js';
 
 /** The report on screen. The query lives in the URL, so that it survives a reload. */
 export const state = {report: null, error: null, busy: false};
@@ -24,9 +25,26 @@ const find = (rows, id) => rows.find(row => row.id === id) ?? rows.find(row => r
 export const project = id => find(state.report.projects, id);
 export const task = id => find(state.report.tasks, id);
 
+export const subtasks = id => state.report.tasks.filter(row => row.parent === id);
+
+/** Name a task along with the one it belongs to. */
+export const taskName = row => row?.parent ? `${task(row.parent).name} › ${row.name}` : row?.name;
+
+/** Sort tasks by name, with subtasks below their parent. */
+export function sortTasks(rows) {
+  const top = row => row.parent ? task(row.parent) : row;
+  return [...rows].sort((a, b) => byName(top(a), top(b)) || !!a.parent - !!b.parent || byName(a, b));
+}
+
+/** Divide the report of a task with subtasks by those. */
+export const defaultGroup = () => {
+  const row = state.report && task(query().get('task'));
+  return row && subtasks(row.id).length ? 'subtask' : 'project';
+};
+
 function reportQuery() {
   const params = query();
-  if (!params.has('group_by')) params.set('group_by', 'project');
+  if (!params.has('group_by')) params.set('group_by', defaultGroup());
   return params;
 }
 
@@ -59,6 +77,7 @@ export function link(changes, target, ...content) {
 export async function load() {
   request?.abort();
   const controller = request = new AbortController();
+  const known = !!state.report;
   state.busy = true;
   update();
   try {
@@ -72,7 +91,9 @@ export async function load() {
   if (request === controller) {
     request = undefined;
     state.busy = false;
-    update();
+    // Only the report says whether the task has subtasks to group by.
+    if (!known && state.report && !query().has('group_by') && defaultGroup() !== state.report.summary.group_by.join()) load();
+    else update();
   }
 }
 

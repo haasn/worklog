@@ -12,7 +12,7 @@ from ..files import check_writable, replace_file, sync_dir
 from .patterns import validate_patterns
 
 _FIELDS = {
-    'tasks': {'name', 'color', 'archived', 'projects', 'patterns'},
+    'tasks': {'name', 'color', 'archived', 'projects', 'patterns', 'parent'},
     'sessions': {'start', 'end', 'cover_start', 'cover_end', 'task_id', 'tasks', 'ignored', 'excluded', 'merged_from'},
     'entries': {'ref', 'project_id'},
 }
@@ -57,6 +57,10 @@ def _validate_task(record: dict) -> None:
     _validate_display(record)
     record['patterns'] = validate_patterns(record.get('patterns', {}))
     _validate_ids(record, 'projects')
+    if record.get('parent') is None:
+        record.pop('parent', None)  # Older versions reject unknown fields.
+    elif not _id(record['parent']):
+        raise ValueError('expected a task ID or null for the parent')
 
 
 def _validate_session(record: dict) -> None:

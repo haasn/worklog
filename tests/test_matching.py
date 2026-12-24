@@ -161,6 +161,13 @@ class MatchingTest(unittest.TestCase):
             override = {'ref': ['pi', 'e'], 'project_id': chosen}
             self.assertEqual(self.classify(item, [a, b], overrides=[override])[0], expected)
 
+    def test_tasks_with_subtasks_only_get_what_nothing_else_matches_equally_well(self):
+        tasks = [record('top', ('branch', 'x.*')), record('sub', ('branch', 'xa'), ('text', '.*sub.*')) | {'parent': 'top'},
+                 record('other', ('branch', 'xb'))]
+        for branch, expected in (('x', 'top'), ('xa', 'sub'), ('xb', 'other')):
+            with self.subTest(branch=branch):
+                self.assertEqual(self.classify(event('e', branch=branch, data={'text': 'sub'}), tasks=tasks)[1], {expected})
+
     def test_tasks_only_match_inside_their_projects(self):
         projects = [record('p', ('project', 'x')), record('q', ('project', 'y'))]
         tasks = [record('linked', ('source', 'pi'), projects=['p', 'q']), record('free', ('source', 'pi')),

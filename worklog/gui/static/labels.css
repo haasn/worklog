@@ -157,6 +157,8 @@ dialog.label-editor {
 }
 .label-page-row:hover { background: var(--bg-2); }
 .label-page-row + .label-page-row { border-top: 1px solid var(--border); }
+.label-page-rules button { min-height: 0; padding-block: 0; }
+.label-page-row.subtask { padding-inline-start: 2.25rem; }
 .label-page-row > .row { flex: 0 1 14rem; max-width: 100%; }
 .label-page-list .label-page-edit {
   display: inline-flex;

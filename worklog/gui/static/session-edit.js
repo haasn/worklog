@@ -1,5 +1,5 @@
 import {el} from './dom.js';
-import {edit, project, state, task, timezone} from './state.js';
+import {edit, project, state, task, taskName, timezone} from './state.js';
 import {countSessions} from './text.js';
 import {formatDate, hours, localDate, localTime, sessionTimes, timeLabel} from './time.js';
 import {showSheet} from './ui.js';
@@ -13,7 +13,7 @@ const duration = value => hours(value / 1_000_000);
 const labelAt = (at, zone, day) => timeLabel(at / 1000, zone, day);
 const clock = (at, zone) => localTime(at / 1000, zone);
 const period = ([start, end], zone) => sessionTimes({start: stamp(start), end: stamp(end)}, zone);
-const context = session => task(session.task_id)?.name ?? session.tags?.find(tag => tag.branch)?.branch ?? session.hints?.[0] ?? 'Unassigned';
+const context = session => taskName(task(session.task_id)) ?? session.tags?.find(tag => tag.branch)?.branch ?? session.hints?.[0] ?? 'Unassigned';
 
 function save(dialog, message, body) {
   dialog.close();
@@ -193,7 +193,7 @@ function confirmation(sessions, merge) {
     const start = ticks(sessions[0].start);
     const end = ticks(sessions.at(-1).end);
     const gap = sessions.slice(1).reduce((sum, session, i) => sum + Math.max(0, ticks(session.start) - ticks(sessions[i].end)), 0);
-    const names = new Set(sessions.flatMap(session => session.parts.map(part => task(part.task_id)?.name).filter(Boolean)));
+    const names = new Set(sessions.flatMap(session => session.parts.map(part => taskName(task(part.task_id))).filter(Boolean)));
     preview = [el('strong', null, `${period([start, end], zone)} · ${duration(end - start)}`),
       el('small', null, `${names.size > 1 ? 'Multiple tasks' : [...names][0] ?? 'Unassigned'} · ${gap ? `Includes ${duration(gap)} between sessions` : 'No gaps'}`)];
   }

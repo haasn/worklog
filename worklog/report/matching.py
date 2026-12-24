@@ -362,6 +362,8 @@ def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup |
     links = {task['id']: projects.keys() & set(task['projects']) for task in records['tasks']}
     # A task whose projects were all deleted must not start matching everywhere.
     orphaned = {task['id'] for task in records['tasks'] if task['projects'] and not links[task['id']]}
+    # Tasks with subtasks only get what no other task matches equally well.
+    parents = {task['parent'] for task in records['tasks'] if task.get('parent')}
     overrides = {tuple(entry['ref']): entry['project_id'] for entry in records['entries']
                  if entry['project_id'] is None or entry['project_id'] in projects}
     if found is None:
@@ -389,7 +391,8 @@ def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup |
             owners = prefer(frozenset(ids['projects', True] or ids['projects', False]), projects)
         tasks = [frozenset(task for task in ids['tasks', strong] if not links[task] or links[task] & owners)
                  for strong in (True, False)]
-        return Owners(owners, tasks[0] or tasks[1])
+        found = tasks[0] or tasks[1]
+        return Owners(owners, found - parents or found)
 
     result = [Owners()] * len(items)
     known: dict[tuple, Owners] = {}

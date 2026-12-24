@@ -19,7 +19,7 @@ from .sessions import NONE, SEVERAL, Part, Session
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _RAW = ('source', 'machine', 'repository', 'branch')
-GROUPS = (*CALENDAR, 'project', 'task', *_RAW)
+GROUPS = (*CALENDAR, 'project', 'task', 'subtask', *_RAW)
 _HINTS = ('project', 'data.repository', 'data.title_matches', 'data.app')
 
 
@@ -50,6 +50,7 @@ class Query:
     # project can also be EXCLUDED.
     project: str | None
     task: str | None
+    own: bool  # Only work outside any subtasks.
     filters: tuple[Matcher, ...]
 
 
@@ -84,6 +85,9 @@ def parse(params: Mapping[str, str], records: dict[str, list[dict]], policy: dic
     if len(set(groups)) != len(groups) or not set(groups) <= set(GROUPS):
         raise ValueError(f'group by one or more of {", ".join(GROUPS)}')
     project, task = params.pop('project', None), params.pop('task', None)
+    subtask = params.pop('subtask', None)
+    if subtask not in (None, NONE):
+        raise ValueError(f'select a subtask with the task filter; the subtask filter can only be {NONE}')
     filters = []
     for key, value in params.items():
         if key not in SELECTORS and not (key.startswith('data.') and all(key.split('.'))):
@@ -91,7 +95,7 @@ def parse(params: Mapping[str, str], records: dict[str, list[dict]], policy: dic
         filters.append(Matcher([{'id': key, 'match': [{'field': key, 'value': value}]}]))
     return Query(zone, start, end, groups,
                  _find(records['projects'], 'project', project) if project is not None else None,
-                 _find(records['tasks'], 'task', task) if task is not None else None, tuple(filters))
+                 _find(records['tasks'], 'task', task) if task is not None else None, subtask is not None, tuple(filters))
 
 
 Rounded = list[tuple[Part, int]]  # The parts of a session with their rounded time.
@@ -163,11 +167,34 @@ def _round(value: int, increment: int) -> int:
     return (value + increment // 2) // increment * increment if increment else value
 
 
-def rounded(session: Session, increment: int) -> Rounded:
+def _lift(part: Part, parents: dict[str, str]) -> Part:
+    """Count a part for the parents of its tasks instead."""
+    return part._replace(tasks=frozenset(parents.get(task, task) for task in part.tasks))
+
+
+def _merged(session: Session, parents: dict[str, str]) -> list[Part]:
+    """Combine the parts with the same parent, so that parallel work on its subtasks counts once."""
+    groups: dict[tuple[str | None, frozenset[str]], list[Part]] = defaultdict(list)
+    for part in session.parts:
+        groups[part.project, _lift(part, parents).tasks].append(part)
+    matched = sum(share.end - share.start for share in session.shares)
+    result = []
+    for (_, tasks), parts in groups.items():
+        part = parts[0]._replace(tasks=tasks)
+        if len(parts) > 1:
+            works = {(part.project, part.tasks) for part in parts}
+            shared = sum(share.end - share.start for share in session.shares if works & share.works)
+            part = part._replace(elapsed=(session.end - session.start) * shared // matched)
+        result.append(part)
+    return sorted(result, key=lambda part: -part.elapsed)
+
+
+def rounded(session: Session, increment: int, parts: list[Part] | None = None) -> Rounded:
     """Round each part of a session. The longest gets everything if none of them would count."""
+    parts = session.parts if parts is None else parts
     if is_excluded(session):
-        return [(part, 0) for part in session.parts]
-    result = [(part, 0 if part.project == EXCLUDED else _round(part.elapsed, increment)) for part in session.parts]
+        return [(part, 0) for part in parts]
+    result = [(part, 0 if part.project == EXCLUDED else _round(part.elapsed, increment)) for part in parts]
     if not any(time for _, time in result):
         number, longest = next((number, part) for number, (part, _) in enumerate(result) if part.project != EXCLUDED)
         excluded = sum(part.elapsed for part in session.parts if part.project == EXCLUDED)
@@ -273,7 +300,7 @@ def _is_message(entry: Entry) -> bool:
     return bool(text) and (entry.event['type'] != 'agent.command' or len(text.split()) > 1)
 
 
-def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
+def _light(ledger: Ledger, session: Session, parts: Rounded, merged: Rounded) -> dict:
     owners = {item.index: item.owners for item in session.items}
     entries = [ledger.entries[index] for index in owners]
     tasks = {_task(part) for part in session.parts if part.project != EXCLUDED}
@@ -282,7 +309,7 @@ def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
     return {
         'id': session.id, 'start': stamp(session.start), 'end': stamp(session.end), 'joins': _session_joins(session),
         'actual_seconds': _seconds(session.end - session.start),
-        'rounded_seconds': _seconds(sum(time for _, time in parts)),
+        'rounded_seconds': _seconds(sum(time for _, time in merged)),
         'measured_seconds': _seconds(session.measured),
         'status': status(session, parts), 'task_id': tasks.pop() if len(tasks) == 1 else None,
         'parts': [{'project_id': part.project, 'task_id': _task(part),
@@ -325,6 +352,7 @@ def report(ledger: Ledger, query: Query) -> dict:
     groups by elapsed time, after rounding. Filters other than the project and
     task select whole sessions with a matching entry; those two select only
     matching parts. Unclaimed sessions only count when selected by project.
+    Subtasks count for their parent, unless selected themselves.
     """
     after = midnight(query.start, query.zone) if query.start is not None else None
     before = midnight(query.end, query.zone) if query.end is not None else None
@@ -332,6 +360,7 @@ def report(ledger: Ledger, query: Query) -> dict:
     names = {row['id']: row['name'] for kind in ('projects', 'tasks') for row in ledger.records[kind]}
     names[SEVERAL] = 'Several projects'
     increment = _increment(ledger.policy)
+    parents = {row['id']: row['parent'] for row in ledger.records['tasks'] if row.get('parent')}
     totals = dict.fromkeys(('actual', 'rounded', 'elapsed', 'unassigned', 'conflict', 'excluded', 'unclaimed'), 0.0)
     rows: dict[tuple, _Row] = {}
     # Rounded time regardless of any filters, except that unclaimed time is not rounded.
@@ -352,12 +381,16 @@ def report(ledger: Ledger, query: Query) -> dict:
         length = session.end - session.start
         overlap = (right - left) / (end - start) if length else 0
         everything = rounded(session, increment)
+        merged = rounded(session, increment, _merged(session, parents))
         review_count += needs_review(ledger, session, everything)
         review_counts.update(_to_review(ledger, session, everything))
         if session.unclaimed:
             by_project[NONE] += length * overlap
         else:
             for part, time in everything:
+                if (task := _task(part)) in parents and part.project != EXCLUDED:
+                    by_task[task] += time * overlap
+            for part, time in merged:
                 if part.project != EXCLUDED:
                     by_task[_task(part) or NONE] += time * overlap
                 if part.project not in (None, EXCLUDED):
@@ -368,12 +401,17 @@ def report(ledger: Ledger, query: Query) -> dict:
         if query.project == '' and not session.unclaimed:
             continue
         whole = query.project in (None, '') or query.project == EXCLUDED and session.excluded
-        parts = [(part, time) for part, time in everything
-                 if (whole or query.project == part.project) and query.task in (None, _task(part) or '')
+        single = query.own or query.task in parents
+        parts = [(part, time) for part, time in (everything if single else merged)
+                 if (whole or query.project == part.project)
+                 and query.task in (None, _task(part) if query.task in parents else _task(_lift(part, parents)) or '')
+                 and not (query.own and _task(part) in parents)
                  and (part.project != EXCLUDED or query.task is None)]
         if not parts:
             continue
-        sessions.append(_light(ledger, session, everything) | {'order': order})
+        sessions.append(_light(ledger, session, everything, merged) | {
+            'order': order, 'selected_actual_seconds': _seconds(sum(part.elapsed for part, _ in parts)),
+            'selected_rounded_seconds': _seconds(sum(time for _, time in parts))})
         if not length:
             continue
         if is_excluded(session) or session.unclaimed:
@@ -382,22 +420,30 @@ def report(ledger: Ledger, query: Query) -> dict:
                 continue
         totals['excluded'] += sum(part.elapsed for part, _ in parts if part.project == EXCLUDED) * overlap
         parts = [(part, time) for part, time in parts if part.project != EXCLUDED]
-        for projects, time in _together(session, (part for part, _ in parts)).items():
+        chosen = {(part.project, part.tasks) for part, _ in parts}
+        details = [part for part in session.parts if (part.project, (part if single else _lift(part, parents)).tasks) in chosen]
+        for part in details:
+            if not session.unclaimed and (state := part_status(part)) != 'assigned':
+                totals[state] += part.elapsed * overlap
+        for projects, time in _together(session, details).items():
             totals['elapsed'] += time * overlap
             for day, elapsed in calendar_slices(left, right, query.zone, unit):
                 together[day[:CALENDAR[unit]]][projects] += time * overlap * (elapsed / (right - left))
         labels = {name: _raw_label(ledger, session, name) for name in query.groups if name in _RAW}
         for part, time in parts:
             actual, billed = part.elapsed * overlap, time * overlap
-            if not session.unclaimed and (state := part_status(part)) != 'assigned':
-                totals[state] += actual
             totals['actual'] += actual
             totals['rounded'] += billed
             for day, elapsed in calendar_slices(left, right, query.zone, unit):
                 columns[day[:CALENDAR[unit]]][part.project or NONE] += billed * (elapsed / (right - left))
+        if 'subtask' in query.groups:
+            parts = [(part, time) for part, time in everything if part in details]
+        for part, time in parts:
+            actual, billed = part.elapsed * overlap, time * overlap
+            tasks = {'task': _task(_lift(part, parents)), 'subtask': task if (task := _task(part)) in parents else None}
             for day, elapsed in calendar_slices(left, right, query.zone, calendar):
                 key = tuple(day[:CALENDAR[name]] if name in CALENDAR else part.project if name == 'project'
-                            else _task(part) if name == 'task' else labels[name] for name in query.groups)
+                            else tasks[name] if name in tasks else labels[name] for name in query.groups)
                 share = elapsed / (right - left)
                 row = rows.setdefault(key, _Row())
                 row.actual += actual * share
@@ -405,12 +451,12 @@ def report(ledger: Ledger, query: Query) -> dict:
                 row.sessions.append(session.id)
 
     def label(name: str, value: str | None) -> str | None:
-        return names.get(value) if name in ('project', 'task') else value
+        return names.get(value) if name in ('project', 'task', 'subtask') else value
 
     result = []
     for key, row in rows.items():
         group = {name: label(name, value) for name, value in zip(query.groups, key)}
-        ids = {f'{name}_id': value for name, value in zip(query.groups, key) if name in ('project', 'task')}
+        ids = {f'{name}_id': value for name, value in zip(query.groups, key) if name in ('project', 'task', 'subtask')}
         count = len(set(row.sessions))
         result.append({'group': group, **ids, 'actual_seconds': _seconds(row.actual),
                        'rounded_seconds': _seconds(row.rounded), 'session_count': count})

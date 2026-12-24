@@ -106,6 +106,29 @@ class OverviewTest(unittest.TestCase):
                 self.assertEqual(self.report({'date': 'all', **params}, *work, tasks=[task])['task_seconds'],
                                  {'t': 3600, 'none': 3600})
 
+    def subtasks(self):
+        """One subtask takes 60 minutes, and another one 15 of them."""
+        tasks = [{'id': name, 'name': name.upper(), 'projects': [], 'patterns': {'source': [f'^{source}$']}} | parent
+                 for name, source, parent in (('t', 'fish', {}), ('x', 'pi', {'parent': 't'}), ('y', 'git', {'parent': 't'}))]
+        return [('01-01T10:00', 60, 'a', 'pi'), ('01-01T10:20', 14, 'a', 'git'), ('01-01T12:00', 30, 'a', 'fish')], tasks
+
+    def test_parallel_work_on_subtasks_counts_once_for_their_parent(self):
+        work, tasks = self.subtasks()
+        for params, rows in (({}, [('T', 90, 90)]), ({'task': 'T'}, [('T', 90, 90)]), ({'task': 'Y'}, [('T', 15, 30)]),
+                             ({'task': 'T', 'subtask': 'none'}, [('T', 30, 30)]),
+                             ({'group_by': 'subtask'}, [('X', 60, 60), ('Y', 15, 30), (None, 30, 30)]),
+                             ({'group_by': 'project'}, [('A', 90, 90)])):
+            with self.subTest(params=params):
+                result = self.report({'date': 'all', 'group_by': 'task'} | params, *work, tasks=tasks)
+                self.assertEqual([(*row['group'].values(), row['actual_seconds'] / 60, row['rounded_seconds'] / 60)
+                                  for row in result['summary']['rows']], rows)
+                totals = result['summary']['totals']
+                expected = (rows[0][1:] if len(rows) == 1 else (90, 90))
+                self.assertEqual((totals['elapsed_seconds'] / 60, totals['rounded_seconds'] / 60), expected)
+                self.assertEqual(sum(session['selected_rounded_seconds'] for session in result['sessions']) / 60, expected[1])
+                self.assertEqual(result['project_seconds'], {'a': 5400})
+                self.assertEqual(result['task_seconds'], {'t': 5400, 'x': 3600, 'y': 1800})
+
     def test_sessions_without_a_task_need_review_if_there_are_tasks(self):
         task = {'id': 't', 'name': 'T', 'projects': [], 'patterns': {'source': ['^git$']}}
         work = [('01-01T10:00', 60, 'a', 'git'), ('01-01T12:00', 30, 'a', 'pi'), ('01-01T14:00', 5, 'a', 'pi'),

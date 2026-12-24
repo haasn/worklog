@@ -13,7 +13,7 @@ from .patterns import EXCLUDED
 
 Change = tuple[str, dict]
 ConfigChange = tuple[tuple[str, ...], dict | None, dict | None]
-_FIELDS = ('name', 'color', 'archived', 'patterns', 'projects')
+_FIELDS = ('name', 'color', 'archived', 'patterns', 'projects', 'parent')
 
 
 def _identity(kind: str, *parts: str) -> str:
@@ -85,6 +85,12 @@ def edit_task(ledger: Ledger, body: dict) -> list[Change]:
         raise ValueError('enter a name')
     if any(row['name'].casefold() == name.casefold() and row['id'] != body.get('id') for row in ledger.records['tasks']):
         raise ValueError(f'{name} already exists')
+    if (parent := body.get('parent')) is not None:
+        parents = {row['id']: row['parent'] for row in ledger.records['tasks'] if row.get('parent')}
+        if parent == body.get('id') or all(row['id'] != parent for row in ledger.records['tasks']):
+            raise ValueError('expected another task as the parent')
+        if parent in parents or body.get('id') in parents.values():
+            raise ValueError('a subtask cannot have subtasks')
     return [('tasks', dict(body, name=name))]
 
 

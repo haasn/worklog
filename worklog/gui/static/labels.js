@@ -5,7 +5,7 @@ import {fieldName, nextColor, patternName} from './fields.js';
 import {addRegex, addValue, listPatterns, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
 import {pickRule, regexText} from './rule-picker.js';
-import {edit, keepFilter, link, project, state, timezone} from './state.js';
+import {edit, keepFilter, link, project, sortTasks, state, subtasks, task, taskName, timezone} from './state.js';
 import {byName, countSessions, plural} from './text.js';
 import {hours, timeLabel} from './time.js';
 import {dropdown, heading, showDialog} from './ui.js';
@@ -32,9 +32,9 @@ function ruleEvidence({key, regex, count, values, distinct}) {
 
 const trunks = ['master', 'main', 'trunk', 'develop'];
 
-/** The branches of projects which were last used and no task matches. */
-const freeBranches = async projects => (await api(`/api/branches?${new URLSearchParams({projects: projects.join()})}`)).branches
-  .filter(row => !row.task && row.projects.length && !trunks.includes(row.branch));
+/** The branches of projects which were last used and no task matches, except perhaps the parent of a new subtask. */
+const freeBranches = async (projects, parent) => (await api(`/api/branches?${new URLSearchParams({projects: projects.join()})}`)).branches
+  .filter(row => !row.task && row.parents.every(id => id === parent) && row.projects.length && !trunks.includes(row.branch));
 
 /** Unlike the server, this may not understand all of Python's regex syntax. */
 const matchesBranch = (patterns, branch) => (patterns.branch ?? []).some(regex => {
@@ -51,7 +51,7 @@ let overlapId = 0;
 export function editLabel(kind, record = {}) {
   const isTask = kind === 'tasks';
   const noun = isTask ? 'task' : 'project';
-  const title = `${record.id ? 'Edit' : 'New'} ${noun}`;
+  const title = `${record.id ? 'Edit' : 'New'} ${record.parent ? 'subtask' : noun}`;
   const draft = {name: '', color: nextColor(state.report[kind]), archived: false, patterns: {}, projects: [], ...record};
   const winners = new Map();
   const winner = id => {
@@ -75,7 +75,7 @@ export function editLabel(kind, record = {}) {
     el('summary', null, el('span', {class: 'spacer'}, 'Shared matches'), sharedStatus), sharedRows);
   review.addEventListener('toggle', () => { if (review.open) renderShared(); });
   const problem = el('p', {class: 'problem', role: 'alert', hidden: true});
-  const submit = el('button', {type: 'submit', class: 'primary'}, record.id ? 'Save changes' : `Create ${noun}`);
+  const submit = el('button', {type: 'submit', class: 'primary'}, record.id ? 'Save changes' : `Create ${record.parent ? 'subtask' : noun}`);
   const archive = record.id && action(record.archived ? 'Unarchive' : 'Archive', 'quiet', toggleArchived);
 
   const linked = el('div', {class: 'label-scope'});
@@ -86,6 +86,17 @@ export function editLabel(kind, record = {}) {
     })),
   }), {'aria-haspopup': 'listbox'});
   const projectHeading = heading('Only in projects', 0, addProject);
+
+  const family = isTask && !(record.id && subtasks(record.id).length) &&
+    sortTasks(state.report.tasks.filter(row => !row.parent && row.id !== record.id && (!row.archived || row.id === record.parent)));
+  const parentChoice = family && family.length > 0 && dropdown({label: 'Part of', value: draft.parent ?? '', items: [
+    {value: '', label: 'No other task'}, ...family.map(row => ({value: row.id, label: row.name, color: row.color})),
+  ], onchange: value => {
+    draft.parent = value || null;
+    // Its subtasks are usually about the same projects.
+    if (value && !draft.projects.length) setScope([...task(value).projects]);
+    else loadBranches();
+  }});
 
   const branchRows = el('div', {class: 'label-branch-rows'});
   const branchSearch = el('input', {class: 'label-branch-search', type: 'search', hidden: true,
@@ -132,7 +143,7 @@ export function editLabel(kind, record = {}) {
   function renderRecent() {
     const rows = free.filter(({branch}) => !matchesBranch(draft.patterns, branch)).slice(0, 8);
     recent.hidden = !rows.length;
-    recent.replaceChildren(el('small', null, 'Recent branches without a task'),
+    recent.replaceChildren(el('small', null, `Recent branches without a ${draft.parent ? 'subtask' : 'task'}`),
       el('div', {class: 'label-branch-offers'}, rows.map(({branch}) => action(`+ ${branch}`, 'quiet', () => {
         draft.patterns = addValue(draft.patterns, 'branch', branch);
         if (!name.value) name.value = suggestedName(branch);
@@ -147,7 +158,7 @@ export function editLabel(kind, record = {}) {
     free = [];
     renderRecent();
     try {
-      const rows = await freeBranches(draft.projects);
+      const rows = await freeBranches(draft.projects, draft.parent);
       if (request === branchRequest && dialog.open) {
         free = rows;
         renderRecent();
@@ -289,7 +300,7 @@ export function editLabel(kind, record = {}) {
     }
   }
 
-  const content = () => JSON.stringify([name.value.trim(), draft.color, draft.patterns, draft.projects, [...winners]]);
+  const content = () => JSON.stringify([name.value.trim(), draft.color, draft.patterns, draft.projects, draft.parent, [...winners]]);
   const saved = content();
 
   /** Applies at once, but leaves any other changes to be saved or cancelled. */
@@ -329,6 +340,7 @@ export function editLabel(kind, record = {}) {
   el('header', {class: 'dialog-header label-editor-header'}, color,
     el('div', {class: 'spacer'}, el('h2', null, title), name), metric),
   el('div', {class: 'dialog-body label-editor-body'},
+    parentChoice && el('section', null, heading('Part of'), parentChoice),
     isTask && el('section', null, projectHeading, linked),
     isTask && el('section', null, branchHeading, branchSearch, branchRows, branchToggle, recent),
     el('section', null, ruleHeading, ruleRows),
@@ -357,7 +369,9 @@ export function ambiguityButton(row) {
 
 export function labelPage(kind) {
   const isTask = kind === 'tasks';
-  const rows = [...state.report[kind]].sort((a, b) => a.archived - b.archived || byName(a, b));
+  // Subtasks stay below their parent, even if only one of them is archived.
+  const archived = row => (row.parent ? task(row.parent) : row).archived;
+  const rows = (isTask ? sortTasks(state.report[kind]) : [...state.report[kind]].sort(byName)).sort((a, b) => archived(a) - archived(b));
   return [
     el('header', {class: 'row label-page-header'},
       el('h1', {class: 'spacer'}, isTask ? 'Tasks' : 'Projects'), el('span', {class: 'count muted'}, rows.length.toLocaleString()),
@@ -365,11 +379,13 @@ export function labelPage(kind) {
     rows.length ? el('ul', {class: 'card label-page-list'}, rows.map(row => {
       const open = () => editLabel(kind, row);
       const owners = isTask ? row.projects.map(id => project(id)).filter(Boolean) : [];
-      return el('li', {class: 'label-page-row', onclick: event => { if (!event.target.closest('button')) open(); }},
+      return el('li', {class: `label-page-row ${row.parent ? 'subtask' : ''}`, onclick: event => { if (!event.target.closest('button')) open(); }},
         el('div', {class: 'row'}, action([dot(row.color), row.name], 'quiet label-page-edit', open, {'data-focus': row.id, 'aria-haspopup': 'dialog'}),
           !isTask && ambiguityButton(row), row.archived && el('span', {class: 'badge'}, 'Archived')),
         el('div', {class: 'label-page-rules'}, owners.map(owner => el('span', {class: 'row'}, dot(owner.color), owner.name)),
-          listPatterns(row.patterns).map(item => el('span', null, patternText(item)))));
+          listPatterns(row.patterns).map(item => el('span', null, patternText(item))),
+          isTask && !row.parent && action('+ Subtask', 'accent', () => editLabel(kind, {parent: row.id, projects: [...row.projects]}),
+            {'data-focus': `sub-${row.id}`, 'aria-haspopup': 'dialog', 'aria-label': `New subtask of ${row.name}`})));
     })) : el('p', {class: 'card empty'}, `No ${kind} yet.`),
   ];
 }
@@ -381,7 +397,7 @@ function pickBranchTask(anchor, row) {
     label: 'Task', placeholder: 'Add to task…',
     items: [
       {label: 'New task…', pick: () => editLabel('tasks', {name: row.branch, patterns: addValue({}, 'branch', row.branch), projects: row.projects.length === 1 ? row.projects : []})},
-      ...tasks.sort(byName).map(task => ({label: task.name, color: task.color, heading: 'Add to',
+      ...sortTasks(tasks).map(task => ({label: taskName(task), color: task.color, heading: 'Add to',
         pick: () => edit(`Added to ${task.name}`, saveTask({...task, patterns: addValue(task.patterns, 'branch', row.branch)})).catch(() => {})})),
     ],
   });

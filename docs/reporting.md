@@ -14,6 +14,7 @@ Tasks have the same patterns, but the dashboard stores them as records.
 - A prompt without a task gets the one of the closest prompt in the same conversation and project, up to 8 hours before or after it. That also wins over a task which only its text matches, but not over its branch, worktree or directory. Choosing a task for a session does the same for the conversations in it, so one choice is often enough for all of a conversation, except for other sessions which you edited. A prompt from outside any project, such as your home directory, gets the project in the same way, unless that is excluded.
 - An entry belongs to one project. If several match equally well, choose which one wins, either always (`over`) or only for some entries. With `over`, it also gets all of the time which both share, see [Accounting](#accounting).
 - A session is divided into parts, one for each task within a project. A task can be linked to any number of projects, and then only matches within them. Deleting a project unlinks it. A task with no other project keeps the link and stops matching until you choose another one.
+- A task can be a subtask of another one, but not have subtasks itself then. A task with subtasks only gets what no other task matches equally well, so it can match branches in general while its subtasks match single ones. Deleting a task turns its subtasks into tasks of their own. Versions of Worklog without subtasks reject them, so update every machine which shares the records.
 - The ID of a project identifies it in tasks and edits. Change the `name` instead of the ID to rename one.
 - Archived projects and tasks still match, but the sidebar and **Jump to…** hide them unless already selected.
 
@@ -40,18 +41,19 @@ The detected project (`project`) is the one recorded with the observation. Other
 - Work in the background only counts where something was recorded.
 - Entries matching several projects or tasks only count as such in blocks without a clear match.
 - Each part is rounded to the nearest increment, halves rounding up. If all parts of a session round to zero, the longest gets the rounded time of the whole session. `0m` disables rounding. The defaults are `5m` blocks (`block`), `15m` rounding, a `10m` grace, no `lead_in` and the system timezone.
+- Subtasks count for their parent. Parallel work on several of them counts once for it, and is rounded once, so they can add up to more or less than their parent, project or the total.
 - Rounded time is divided by elapsed time between local dates. Parts of a session therefore need not be multiples of the increment.
 - Totals include sessions without a task or with conflicting ones. They leave out excluded sessions and activity, and unclaimed sessions unless filtered for.
-- The project and task filters select matching parts. Any other filter selects whole sessions with a matching entry. Its value is exact, except that a directory includes everything below it and `*` matches anything. Different filters must match the same entry.
+- The project and task filters select matching parts, and those of a task include its subtasks. `subtask=none` leaves out the work on any subtask. Any other filter selects whole sessions with a matching entry. Its value is exact, except that a directory includes everything below it and `*` matches anything. Different filters must match the same entry.
 
 ## JSON summaries
 
-`worklog report --json` defaults to the current month grouped by project and task. Use `--date YYYY`, `YYYY-MM`, `YYYY-MM-DD` or `all`, or `--after` (inclusive) and `--before` (exclusive). Group by any of `year`, `month`, `day`, `project`, `task`, `source`, `machine`, `repository` and `branch`. Use `--task` and `--where project=` with a name, an ID or `none`, `--where project=excluded` for what is excluded, and `--where FIELD=VALUE` for other attributes.
+`worklog report --json` defaults to the current month grouped by project and task. Use `--date YYYY`, `YYYY-MM`, `YYYY-MM-DD` or `all`, or `--after` (inclusive) and `--before` (exclusive). Group by any of `year`, `month`, `day`, `project`, `task`, `subtask`, `source`, `machine`, `repository` and `branch`. A subtask is grouped by `task` as its parent. Use `--task` and `--where project=` with a name, an ID or `none`, `--where project=excluded` for what is excluded, and `--where FIELD=VALUE` for other attributes.
 
 In version 3:
 
 - `period` contains `start`, `end_exclusive` and `timezone`; an open bound is `null`. `policy` contains the settings used, and `group_by` the grouping.
-- Each of the `rows` contains its `group` labels, `actual_seconds`, `rounded_seconds` and `session_count`, along with `project_id` and `task_id` when grouped by those. Rows can add up to more than the elapsed time. Missing labels are `null`, and several repositories, sources or machines in one session are `(multiple)`. Time matching several projects has the `project_id` `several`. A session can count in several rows.
+- Each of the `rows` contains its `group` labels, `actual_seconds`, `rounded_seconds` and `session_count`, along with `project_id`, `task_id` and `subtask_id` when grouped by those. Rows can add up to more than the elapsed time. Missing labels are `null`, and several repositories, sources or machines in one session are `(multiple)`. Time matching several projects has the `project_id` `several`. A session can count in several rows.
 - `totals` contains `actual_seconds` and `rounded_seconds`, `elapsed_seconds` which counts parallel work once, and the actual `unassigned_seconds` and `conflict_seconds` they include. `excluded_seconds` and `unclaimed_seconds` are separate.
 
 ## Storage and sync

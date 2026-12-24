@@ -8,14 +8,14 @@ import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {sessionDays} from './sessions.js';
 import {sourceList} from './sources.js';
-import {currentToast, dismiss, edit, link, load, navigate, onChange, page, project, query, refresh, state, task} from './state.js';
+import {currentToast, defaultGroup, dismiss, edit, link, load, navigate, onChange, page, project, query, refresh, sortTasks, state, subtasks, task, taskName} from './state.js';
 import {byName, countSessions} from './text.js';
 import {formatDate, hours} from './time.js';
 
 const pages = {report: 'Overview', projects: 'Projects', tasks: 'Tasks', settings: 'Settings'};
-const groupings = {project: 'Project', task: 'Task', day: 'Day', month: 'Month', year: 'Year', source: 'Source', machine: 'Machine', repository: 'Repository', branch: 'Branch'};
+const groupings = {project: 'Project', task: 'Task', subtask: 'Subtask', day: 'Day', month: 'Month', year: 'Year', source: 'Source', machine: 'Machine', repository: 'Repository', branch: 'Branch'};
 const kept = ['date', 'after', 'before', 'group_by'];
-const reserved = [...kept, 'project', 'task'];
+const reserved = [...kept, 'project', 'task', 'subtask'];
 const filters = () => [...query().keys()].filter(key => !kept.includes(key));
 const unfiltered = () => Object.fromEntries(filters().map(key => [key, null]));
 const byId = id => document.getElementById(id);
@@ -29,14 +29,15 @@ function filterBar() {
   const find = {project, task};
   const named = (key, value, none) => {
     const row = find[key](value);
-    const text = value === 'none' ? none : row?.name ?? value;
+    const text = value === 'none' ? none : (key === 'task' ? taskName(row) : row?.name) ?? value;
     return chip(key, [row && dot(row.color), text], text);
   };
   const choose = (anchor, key, none, ...others) => openPicker(anchor, {label: groupings[key], placeholder: `${groupings[key]}…`, items: [
-    ...[...state.report[`${key}s`]].sort(byName).map(row => ({label: row.name, color: row.color, checked: row.id === query().get(key), pick: () => navigate({[key]: row.id})})),
+    ...(key === 'task' ? sortTasks(state.report.tasks) : [...state.report.projects].sort(byName)).map(row => ({label: key === 'task' ? taskName(row) : row.name, color: row.color, checked: row.id === query().get(key), pick: () => navigate({[key]: row.id})})),
     {label: none, pick: () => navigate({[key]: 'none'})}, ...others]});
   return el('div', {class: 'filters'},
     owner && (owner === 'excluded' ? chip('project', 'Excluded', 'Excluded') : named('project', owner, 'Outside your projects')), label && named('task', label, 'No task'),
+    params.has('subtask') && chip('subtask', 'No subtask', 'No subtask'),
     [...params].filter(([key]) => !reserved.includes(key)).map(([key, value]) =>
       chip(key, [el('span', {class: 'muted'}, fieldName(key)), ` ${value}`], `${fieldName(key)} ${value}`)),
     el('button', {type: 'button', class: 'add', 'data-focus': 'filter', 'aria-haspopup': 'listbox', onclick: event => {
@@ -83,7 +84,7 @@ function breakdown() {
       const next = [...groups];
       if (name) next[position] = name;
       else next.splice(position, 1);
-      navigate({group_by: next.join() === 'project' ? null : next.join()});
+      navigate({group_by: next.join() === defaultGroup() ? null : next.join()});
     };
     openPicker(event.currentTarget, {label: 'Group by', placeholder: 'Group by…', items: [
       ...Object.entries(groupings).filter(([key]) => key === groups[position] || !groups.includes(key))
@@ -92,23 +93,28 @@ function breakdown() {
   }}, groupings[groups[position]] ?? 'Then by…');
   const cell = (row, key) => {
     const value = row.group[key];
-    const record = {project, task}[key]?.(row[`${key}_id`]);
+    const record = {project, task, subtask: task}[key]?.(row[`${key}_id`]);
+    if (key === 'subtask') {
+      if (value != null) return link({task: record?.id ?? value, subtask: null}, 'report', record && dot(record.color), value);
+      const divided = 'task_id' in row ? row.task_id && subtasks(row.task_id).length : state.report.tasks.some(item => item.parent);
+      return divided ? link({subtask: 'none', ...(row.task_id && {task: row.task_id})}, 'report', 'No subtask') : el('span', {class: 'muted'}, '—');
+    }
     if (row.project_id === 'several' && key === 'project') return el('span', null, value);
     if (key === 'day') return link({date: value, after: null, before: null}, 'report', formatDate(value, {weekday: 'short', day: 'numeric', month: 'short'}));
     if (key === 'month' || key === 'year') return link({date: value, after: null, before: null}, 'report', key === 'year' ? value : formatDate(value, {month: 'long', year: 'numeric'}));
-    if (value == null) return key === 'task' ? link({task: 'none'}, 'report', 'No task') : el('span', {class: 'muted'}, key === 'project' ? 'No project' : '—');
+    if (value == null) return key === 'task' ? link({task: 'none', subtask: null}, 'report', 'No task') : el('span', {class: 'muted'}, key === 'project' ? 'No project' : '—');
     if (value === '(multiple)') return el('span', {class: 'muted'}, 'Several');
-    return link({[key]: record?.id ?? value}, 'report', record && dot(record.color), value);
+    return link({[key]: record?.id ?? value, ...(key === 'task' && {subtask: null})}, 'report', record && dot(record.color), value);
   };
   const calendar = groups.some(key => ['day', 'month', 'year'].includes(key));
   const rows = calendar ? summary.rows : [...summary.rows].sort((a, b) => b.rounded_seconds - a.rounded_seconds);
   const longest = rows.reduce((max, row) => Math.max(max, row.rounded_seconds), 1);
-  const colorBy = groups.findLast(key => key === 'project' || key === 'task');
+  const colorBy = groups.findLast(key => ['project', 'task', 'subtask'].includes(key));
   const bar = row => {
     if (!row.rounded_seconds) return null;
     const node = el('span', {class: 'bar'});
     node.style.width = `${100 * row.rounded_seconds / longest}%`;
-    const color = {project, task}[colorBy]?.(row[`${colorBy}_id`])?.color;
+    const color = colorBy === 'subtask' ? task(row.subtask_id ?? row.task_id ?? query().get('task'))?.color : {project, task}[colorBy]?.(row[`${colorBy}_id`])?.color;
     node.style.background = color ? shade(color) : 'var(--primary)';
     return node;
   };
@@ -145,7 +151,7 @@ function reportSubjects() {
   return Object.entries({project, task}).filter(([key]) => query().get(key)).map(([key, find]) => {
     const value = query().get(key);
     const row = find(value);
-    const name = row?.name ?? (value === 'none' ? none[key] : key === 'project' && value === 'excluded' ? 'Excluded' : value);
+    const name = (key === 'task' ? taskName(row) : row?.name) ?? (value === 'none' ? none[key] : key === 'project' && value === 'excluded' ? 'Excluded' : value);
     return {key, row, name};
   });
 }
@@ -238,10 +244,13 @@ function shortcutGroups(manage) {
   const section = (kind, key, none) => {
     const active = selectedShortcut(key, {project, task}[key]);
     const times = state.report?.[`${key}_seconds`] ?? {};
-    const rows = (state.report?.[kind] ?? []).filter(row => row.id === active || !row.archived).sort(byName);
+    const shown = row => row.id === active || !row.archived;
+    const all = state.report?.[kind] ?? [];
+    const rows = key === 'task' ? sortTasks(all.filter(row => shown(row) || subtasks(row.id).some(shown))) : all.filter(shown).sort(byName);
     const item = (id, row) => {
       const node = navLink(`${key}-${id}`, id === active, {[key]: id}, 'report', row && dot(row.color),
         el('span', {class: 'nav-name'}, row?.name ?? none), key === 'project' && row && reviewCount(state.report.review_counts[id]), times[id] > 0 && el('span', {class: 'sum'}, hours(times[id])));
+      if (row?.parent) node.classList.add('nav-sub');
       const warning = key === 'project' && row && ambiguityButton(row);
       if (!warning) return node;
       if (manage) warning.dataset.focus = `nav-${warning.dataset.focus}`;

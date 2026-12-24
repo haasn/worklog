@@ -5,6 +5,7 @@
 .nav-group h2 { margin: 5px 8px 4px; color: var(--text-2); font-size: .75rem; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
 .nav-item, .nav-ambiguous { display: flex; align-items: center; }
 .nav-item { gap: .45rem; width: 100%; min-height: 0; padding: 6px 8px; border: 0; border-radius: 7px; color: var(--text); text-align: start; }
+.nav-item.nav-sub { padding-inline-start: 1.6rem; }
 .nav-item:not([aria-current]):hover:not(:disabled) { background: var(--bg-3); text-decoration: none; }
 .nav-item[aria-current] { background: var(--primary); color: var(--bg); }
 .nav-item[aria-current] .dot { box-shadow: 0 0 0 1.5px var(--bg); }

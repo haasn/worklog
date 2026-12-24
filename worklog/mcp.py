@@ -14,7 +14,7 @@ Limit = Annotated[int, Field(ge=1, le=100)]
 Offset = Annotated[int, Field(ge=0)]
 Kind = Literal['tasks', 'projects']
 Status = Literal['assigned', 'unassigned', 'conflict', 'unclaimed', 'excluded']
-Group = Literal['year', 'month', 'day', 'project', 'task', 'source', 'machine', 'repository', 'branch']
+Group = Literal['year', 'month', 'day', 'project', 'task', 'subtask', 'source', 'machine', 'repository', 'branch']
 Patterns = dict[str, str | list[str]]
 _READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 _WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
@@ -29,12 +29,13 @@ class Query(ToolInput):
     after: str | None = Field(None, description='Inclusive local YYYY-MM-DD')
     before: str | None = Field(None, description='Exclusive local YYYY-MM-DD')
     project: str | None = Field(None, description='Project ID, name or none')
-    task: str | None = Field(None, description='Task ID, name or none')
+    task: str | None = Field(None, description='Task ID, name or none; includes its subtasks')
+    subtask: Literal['none'] | None = Field(None, description='Set to none for only work outside any subtasks')
     filters: dict[str, str] = Field(default_factory=dict, description='Entry selectors, e.g. branch or data.cwd')
 
     def params(self) -> dict[str, str]:
-        if self.filters.keys() & {'date', 'after', 'before', 'project', 'task', 'group_by'}:
-            raise ValueError('use the dedicated query options for date, project, task and grouping')
+        if self.filters.keys() & {'date', 'after', 'before', 'project', 'task', 'subtask', 'group_by'}:
+            raise ValueError('use the dedicated query options for date, project, task, subtask and grouping')
         return self.filters | self.model_dump(exclude={'filters'}, exclude_none=True)
 
 
@@ -135,6 +136,7 @@ class Definition(ToolInput):
 
 class TaskDefinition(Definition):
     projects: list[str] = Field(default_factory=list)
+    parent: str | None = Field(None, description='ID of the task which this is a subtask of')
 
 
 class ProjectDefinition(Definition):
