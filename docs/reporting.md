@@ -41,7 +41,7 @@ The detected project (`project`) is the one recorded with the observation. Other
 - Work in the background only counts where something was recorded.
 - Entries matching several projects or tasks only count as such in blocks without a clear match.
 - Each part is rounded to the nearest increment, halves rounding up. If all parts of a session round to zero, the longest gets the rounded time of the whole session. `0m` disables rounding. The defaults are `5m` blocks (`block`), `15m` rounding, a `10m` grace, no `lead_in` and the system timezone.
-- Subtasks count for their parent. Parallel work on several of them counts once for it, and is rounded once, so they can add up to more or less than their parent, project or the total.
+- The time of a task is that of its subtasks and of the work on none of them. Parallel work on several subtasks counts for each, as it does for tasks and projects.
 - Rounded time is divided by elapsed time between local dates. Parts of a session therefore need not be multiples of the increment.
 - Totals include sessions without a task or with conflicting ones. They leave out excluded sessions and activity, and unclaimed sessions unless filtered for.
 - The project and task filters select matching parts, and those of a task include its subtasks. `subtask=none` leaves out the work on any subtask. Any other filter selects whole sessions with a matching entry. Its value is exact, except that a directory includes everything below it and `*` matches anything. Different filters must match the same entry.
