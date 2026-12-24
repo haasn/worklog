@@ -38,6 +38,7 @@ class Item(NamedTuple):
     end: int
     index: int
     owners: Owners
+    hard: bool = True
 
     @property
     def claimed(self) -> bool:
@@ -132,7 +133,7 @@ def _idle(entries: list[Entry]) -> dict[str, list[Window]]:
     return {machine: _union(windows) for machine, windows in idle.items()}
 
 
-def _activity(entries: list[Entry], owners: list[Owners]) -> list[Item]:
+def _activity(entries: list[Entry], owners: list[Owners], soft: set[int]) -> list[Item]:
     idle = _idle(entries)
     ends = {machine: [end for _, end in windows] for machine, windows in idle.items()}
     result = []
@@ -143,9 +144,9 @@ def _activity(entries: list[Entry], owners: list[Owners]) -> list[Item]:
         # A point is a deliberate action, even if the desktop seemed idle. The
         # poller's machine says nothing about where a forge action happened.
         if entry.start == entry.end or machine not in idle or entry.event['source'] in FORGES:
-            result.append(Item(entry.start, entry.end, index, owner))
+            result.append(Item(entry.start, entry.end, index, owner, index not in soft))
         else:
-            result.extend(Item(*window, index, owner)
+            result.extend(Item(*window, index, owner, index not in soft)
                           for window in _subtract(entry.start, entry.end, idle[machine], ends[machine]))
     return sorted(result)
 
@@ -473,8 +474,8 @@ def _manual_merge_parts(session: Session, record: dict, links: dict[str, set[str
 def _divide(session: Session, links: dict[str, set[str]], block: int, over: dict[str, set[str]]) -> tuple[list[Part], list[Share]]:
     """Divide a session between everything worked on, which can add up to more than its length.
 
-    Whatever matches during a block gets all of it, except projects which another one wins over. Blocks without a match are
-    divided in proportion to the others.
+    Whatever matches during a block gets all of it, except projects which another one wins over. That takes more than soft
+    evidence. Blocks without a match are divided in proportion to the others.
     """
     length = session.end - session.start
     record = session.record or {}
@@ -507,11 +508,14 @@ def _divide(session: Session, links: dict[str, set[str]], block: int, over: dict
             else:
                 tasks[number] = latest.get(projects[number], frozenset())
     blocks = [set() for _ in range(max(-(-length // block), 1))]
+    winners: list[set[str | None]] = [set() for _ in blocks]
     for item, project, found in zip(items, projects, tasks):
         first = min((max(item.start, session.start) - session.start) // block, len(blocks) - 1)
         last = (min(item.end, session.end) - session.start - 1) // block
         for number in range(first, max(first, last) + 1):
             blocks[number].add((project, choice.get(project, found)))
+            if item.hard or project in choice:
+                winners[number].add(project)
     elapsed: dict[tuple[str | None, frozenset[str]], int] = defaultdict(int)
     matched = 0
     shares: list[Share] = []
@@ -519,7 +523,8 @@ def _divide(session: Session, links: dict[str, set[str]], block: int, over: dict
         if works:
             size = min(block, length - number * block)
             matched += size
-            clear = frozenset(_clear(works, over))
+            clear = frozenset(_clear(works, {
+                project: others if project in winners[number] else set() for project, others in over.items()}))
             for work in clear:
                 elapsed[work] += size
             start = session.start + number * block
@@ -531,7 +536,7 @@ def _divide(session: Session, links: dict[str, set[str]], block: int, over: dict
     return sorted(parts, key=lambda part: (-part.elapsed, part.project or '', sorted(part.tasks))), shares
 
 
-def _sessions(entries: list[Entry], owners: list[Owners], records: list[dict],
+def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], records: list[dict],
               links: dict[str, set[str]], grace: int, block: int, over: dict[str, set[str]]) -> list[Session]:
     covers = _covers(record for record in records
                      if record.get('task_id') is None or record['task_id'] in links)
@@ -539,7 +544,7 @@ def _sessions(entries: list[Entry], owners: list[Owners], records: list[dict],
     ends = [end for _, end in windows]
     covered: list[list[Item]] = [[] for _ in covers]
     free = []
-    for item in _activity(entries, owners):
+    for item in _activity(entries, owners, soft):
         if not windows:
             free.append(item)
             continue
@@ -755,7 +760,7 @@ def _build(segment: _Segment, grace: int, block: int, lead: int, over: dict[str,
     _, entries, owners, edits, links, overridden = segment
     soft = {index for index, entry in enumerate(entries) if _is_soft(entry.event)}.difference(overridden)
     while True:
-        sessions = _sessions(entries, owners, edits, links, grace, block, over)
+        sessions = _sessions(entries, owners, soft, edits, links, grace, block, over)
         confirmed = _confirm(sessions, owners, soft, links, grace)
         if confirmed == owners:
             # Only now, as it does not shorten the gaps between sessions.

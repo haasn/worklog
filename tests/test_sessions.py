@@ -66,6 +66,11 @@ class SessionsTest(unittest.TestCase):
                 session, = self.build(events, cache=cache, over=over)
                 self.assertEqual({part.project: part.elapsed / MINUTE for part in session.parts}, expected)
 
+    def test_only_hard_evidence_wins_over_other_projects(self):
+        tab = event(20, 'b', until=30, kind='window.focus')
+        session, = self.build([*points(0, 60, 'a'), tab, event(50, 'b')], over={'b': ['a']})
+        self.assertEqual({part.project: part.elapsed / MINUTE for part in session.parts}, {'a': 55, 'b': 15})
+
     def test_cached_sessions_follow_changes_elsewhere(self):
         late = [event(1000, 'a'), event(1005, 'a')]
         cache = Cache()
