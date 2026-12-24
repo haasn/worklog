@@ -198,6 +198,28 @@ def _surrounding(items: list[Entry], field: str) -> list[Entry]:
     return result
 
 
+def name_branches(items: list[Entry]) -> list[Entry]:
+    """Add the branch to commits without one, from the closest commit of the project with the same subject.
+
+    Most were made with a detached HEAD, such as by an agent, or are only known by their author date.
+    """
+    def subject(entry: Entry) -> tuple[str | None, str] | None:
+        found = _value(entry, 'data.subject') if entry.event['source'] == 'git' else None
+        return (_value(entry, 'project'), _REWRITE.sub('', found)) if found and not found.startswith(_SQUASHING) else None
+    known: dict[tuple, list[tuple[int, str]]] = defaultdict(list)
+    for entry in items:
+        branch = entry.event.get('branch')
+        if branch and branch not in TRUNKS and (key := subject(entry)):
+            known[key].append((entry.start, branch))
+    result = []
+    for entry in items:
+        if 'branch' not in entry.event and (commits := known.get(subject(entry) or ())):
+            _, branch = min(commits, key=lambda commit: abs(commit[0] - entry.start))
+            entry = entry._replace(event=entry.event | {'branch': branch}, attributes=(*entry.attributes, ('branch', branch)))
+        result.append(entry)
+    return result
+
+
 def inherit(items: list[Entry], trailers: Iterable[str]) -> list[Entry]:
     """Add trailers to work on a commit from before it had them.
 

@@ -1,6 +1,6 @@
 import unittest
 
-from worklog.report.matching import Matcher, classify, entries, inherit, link_visits, locate, reveal
+from worklog.report.matching import Matcher, classify, entries, inherit, link_visits, locate, name_branches, reveal
 from worklog.report.patterns import Titles
 
 
@@ -65,6 +65,15 @@ class MatchingTest(unittest.TestCase):
         prompts = [at(hour, f'at {hour}', branch='stale', data={'cwd': '/src/p/.work/wt'}) for hour in (10, 12)]
         found = [dict(item.attributes)['branch'] for item in locate(entries([log, *prompts])) if item.event['id'] != 'log']
         self.assertEqual(found, ['stale', 'topic'])
+
+    def test_commits_without_a_branch_get_that_of_their_closest_copy(self):
+        rows = [('one', 'a'), (None, 'fixup! a'), (None, 'a'), ('two', 'a'), (None, 'b'), ('master', 'b'),
+                (None, '# This is a combination of 2 commits.'), ('one', '# This is a combination of 2 commits.'), (None, None)]
+        events = [event(f'{number}', source='git', type='git.commit', project='p', ts=f'2026-01-01T10:00:{number ** 2 // 2:02d}Z',
+                        **({'branch': branch} if branch else {}), data={'subject': subject} if subject else {})
+                  for number, (branch, subject) in enumerate(rows)]
+        found = [dict(item.attributes).get('branch') for item in name_branches(entries(events))]
+        self.assertEqual(found, ['one', 'one', 'one', 'two', None, 'master', None, 'one', None])
 
     def test_trailers_are_inherited_by_commits_and_typical_branches(self):
         rows = [('topic', 'fixup! a', None, 'X'), ('topic', 'a', 'X', 'X'), ('topic', 'b', None, 'X'),
