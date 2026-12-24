@@ -15,7 +15,8 @@ from .edits import (config_changes, edit_entries, edit_session, edit_task, find_
                     save_records, session_revision, undo_edit)
 from .matching import SECOND, Entry, Owners
 from .overview import Ledger, stamp
-from .patterns import EXCLUDED, TITLE, UNSPECIFIC, Lookup, Patterns, Reason, Titles, parse_exclude, parse_projects
+from .patterns import (EXCLUDED, RELATIVE, TITLE, UNSPECIFIC, Lookup, Patterns, Reason, Titles, claiming, parse_exclude,
+                       parse_projects)
 from .projects import git_projects
 from .tree import Tree
 
@@ -280,7 +281,7 @@ class Workspace:
         """Count what a draft would match, and which other projects also match.
 
         Also count what now belongs to projects, and would not if it were excluded.
-        A draft with a `parent` is a task, which only matches within its projects.
+        A draft with a `parent` is a task, which matches within its projects and what belongs to none.
         """
         draft = _draft(body, 'id')
         matcher = Patterns([dict(draft, id='draft')])
@@ -291,14 +292,16 @@ class Workspace:
             own = lookup.search(draft['patterns'])
             rows = [row for row in ledger.records['projects'] if row['id'] != body.get('id')]
             others = Patterns(rows)
+            overridden = {tuple(row['ref']) for row in ledger.records['entries']}
+            claims = set().union(*lookup.search(claiming(draft['patterns'])))
             matched = sorted(number for number in own.strong | own.weak if not scope or scope & owners[number].projects
-                             or number in own.strong and over & owners[number].projects)
+                             or number in own.strong and over & owners[number].projects
+                             or number in claims and not owners[number].projects and entries[number].ref not in overridden)
             found = {row['id']: lookup.search(row['patterns']) for row in rows}
             certain = set().union(*(strong for strong, _ in found.values()))
             shared: Counter[str] = Counter()
             reasons: dict[str, _Rules] = defaultdict(_Rules)
             claimed: Counter[str] = Counter()
-            overridden = {tuple(row['ref']) for row in ledger.records['entries']}
             for number in matched:
                 entry = entries[number]
                 # Matching only free text gives way to any other match.
@@ -333,7 +336,6 @@ class Workspace:
         if part is not None and not isinstance(part, str):
             raise ValueError('expected a project ID')
         matcher = Patterns([dict(draft, id='draft')])
-        skipped = UNSPECIFIC | ({'project', 'repository'} if draft['parent'] else set())
         counts: dict[str, Counter[str]] = {}
         links: dict[matching.Attribute, dict[str, str]] = {}
         with self._lock:
@@ -341,9 +343,10 @@ class Workspace:
             scope = frozenset().union(*_scope(ledger, draft))
             found = {item.index: item.owners for identity in body['ids'] for item in find_session(ledger, identity).items}
             for index, owner in found.items():
-                if scope and not scope & owner.projects or part is not None and part not in (owner.projects or {sessions.NONE}):
+                if scope and owner.projects and not scope & owner.projects or part is not None and part not in (owner.projects or {sessions.NONE}):
                     continue
                 entry = ledger.entries[index]
+                skipped = UNSPECIFIC | (({'project', 'repository'} if owner.projects else RELATIVE) if scope else set())
                 for field, value in entry.attributes:
                     name = TITLE if field == 'data.title_matches' else field
                     if field == 'data.page' and entry.event.get('branch', 'master') not in TRUNKS:

@@ -10,7 +10,7 @@ from pathlib import PurePosixPath
 from typing import NamedTuple
 
 from ..model import TRUNKS, Event
-from .patterns import EXCLUDED, TITLE, Lookup, Titles
+from .patterns import EXCLUDED, TITLE, Lookup, Titles, claiming
 from .projects import SELECTORS, data_values, git_projects, resolve_project, scalar_values, selector_path, selector_value
 from .tree import Tree
 
@@ -367,6 +367,7 @@ def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup |
         found = index(items)
     rows = [(kind, record) for kind in ('projects', 'exclude', 'tasks') for record in records[kind]
             if kind != 'tasks' or record['id'] in tree]
+    rows += [('claims', {'id': ('claims', record['id']), 'patterns': claiming(record['patterns'])}) for kind, record in rows if kind == 'tasks']
     matches = found.find(record for _, record in rows)
     # Which records match each entry. Many entries have the same matches, so only decide once for those.
     groups: dict[int, list[tuple[int, bool]]] = defaultdict(list)
@@ -382,10 +383,12 @@ def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup |
             ids[kind, strong].add(record['id'])
         if override:
             owners = frozenset(override) - {None}
-        elif ids['exclude', True] or ids['exclude', False] and not ids['projects', True]:
+        elif ids['exclude', True] or ids['exclude', False] and not (ids['projects', True] or ids['claims', True]):
             return Owners(frozenset((EXCLUDED,)))
         else:
-            owners = prefer(frozenset(ids['projects', True] or ids['projects', False]), projects)
+            known = ids['projects', True] or ids['projects', False] or {
+                tree.root(task) for _, task in ids['claims', True] or ids['claims', False]}
+            owners = prefer(frozenset(known), projects)
         inside = [{task for task in ids['tasks', strong] if tree.root(task) in owners} for strong in (True, False)]
         # A project chosen by hand stays, and so does one with more than a mention of a task elsewhere.
         claimed = set() if override else {task for task in ids['tasks', True] if tree.over(task) & owners}

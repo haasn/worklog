@@ -481,7 +481,7 @@ class WorkspaceTest(unittest.TestCase):
         ids = [row['id'] for row in self.workspace.report({'date': '2026-03-04'})['sessions']]
         def values(**body):
             return [(row['field'], row['value']) for row in self.workspace.evidence({'ids': ids, **body})['attributes']]
-        self.assertEqual(values(patterns={'branch': ['^one$']}, parent='work'), [('branch', 'two')])
+        self.assertEqual(values(patterns={'branch': ['^one$']}, parent='work'), [('branch', 'two'), ('project', 'other')])
         self.assertEqual(values(patterns={}), [('project', 'work'), ('project', 'other'), ('branch', 'one'),
                                                ('branch', 'two'), ('branch', 'three')])
 

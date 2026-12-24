@@ -180,8 +180,15 @@ class MatchingTest(unittest.TestCase):
             with self.subTest(project=project, branch=branch, overrides=overrides):
                 owners, found = self.classify(event('e', project=project, branch=branch), projects, tasks, overrides)
                 self.assertEqual(''.join(sorted(owners) + sorted(found)), expected)
+        # Other attributes than a branch also claim what no project matches.
+        tasks = [record('C', ('cwd', '/c'), ('branch', 'one'), parent='T'), *tasks]
+        for project, attributes, expected in (('z', {'data': {'cwd': '/c'}}, 'pC'), ('y', {'data': {'cwd': '/c'}}, 'pC'),
+                                              ('z', {'branch': 'one'}, ''), ('x', {'branch': 'one'}, 'pC')):
+            with self.subTest(project=project, attributes=attributes):
+                owners, found = self.classify(event('e', project=project, **attributes), projects, tasks)
+                self.assertEqual(''.join(sorted(owners) + sorted(found)), expected)
         # Only mentioning it is not enough.
-        self.assertEqual(self.classify(event('e', project='y', data={'text': 'one'}), projects, tasks[:2]), ({'q'}, set()))
+        self.assertEqual(self.classify(event('e', project='y', data={'text': 'one'}), projects, tasks[1:3]), ({'q'}, set()))
 
     def test_visited_issues_and_pull_requests(self):
         for page, expected in (

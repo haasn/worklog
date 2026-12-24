@@ -18,6 +18,8 @@ _EXPLICIT = {'source', 'type', 'machine', 'data.repository', 'data.repository_id
              'data.item_kind', 'data.item_number', 'data.url'}
 # Says too little about an entry, or is different for each, to suggest as a pattern.
 UNSPECIFIC = _EXPLICIT | FREE_TEXT - {'data.title_matches'}
+# Names which repeat across repositories, so they do not tell which project it is.
+RELATIVE = {'branch', 'data.worktree', 'data.file', 'data.files'}
 _NAMES = {'title': TITLE, 'window_title': TITLE, 'window_id': 'data.app'}
 _PROJECT = {'name': str, 'color': str, 'archived': bool, 'over': list}
 _SLUG = re.compile(r'[A-Za-z0-9_-]+')
@@ -65,14 +67,24 @@ def validate_patterns(patterns: object) -> dict[str, list[str]]:
     return result
 
 
+def _target(key: str) -> tuple[str | None, str | None]:
+    """Return the source and field which a pattern is for."""
+    source, dot, name = key.partition('.')
+    if not dot:
+        source, name = '', key
+    return source or None, None if key == 'match' else _NAMES.get(name) or (name if name in SELECTORS else f'data.{name}')
+
+
 def compile_patterns(patterns: dict[str, list[str]]) -> Iterator[Pattern]:
     for key, regexes in patterns.items():
-        source, dot, name = key.partition('.')
-        if not dot:
-            source, name = '', key
-        field = None if key == 'match' else _NAMES.get(name) or (name if name in SELECTORS else f'data.{name}')
+        source, field = _target(key)
         for regex in regexes:
-            yield Pattern(source or None, field, re.compile(regex, re.IGNORECASE), key)
+            yield Pattern(source, field, re.compile(regex, re.IGNORECASE), key)
+
+
+def claiming(patterns: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Leave out the patterns of a task which only apply to work already known to be on its project."""
+    return {key: regexes for key, regexes in patterns.items() if _target(key)[1] not in RELATIVE}
 
 
 class Matches(NamedTuple):
