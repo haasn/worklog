@@ -21,7 +21,7 @@ _PRESENCE = {'desktop.idle', 'desktop.active'}
 # Focus can be accidental, so it only extends work which something else proves.
 _SOFT = {'window.focus'}
 # So can visits to a chat, which often shows another channel first.
-_CHAT = re.compile(r'www\.irccloud\.com(?:/|$)')
+_CHAT = re.compile(r'(?:www\.irccloud\.com|app\.slack\.com)(?:/|$)')
 # Stands in for a project where several match.
 SEVERAL = 'several'
 NONE = 'none'
