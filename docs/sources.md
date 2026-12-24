@@ -36,7 +36,7 @@ Each entry records its local ref update time, the main repository directory name
 - To record other trailers, list all of them with `worklog config git trailers=fixes,reviewed-by`. Commits which are already imported only get the new ones with `worklog import git --rescan`, and keep any others.
 
 - With `identities`, your commits in any ref are also recorded as `git.authored`, at their author date. Unlike reflogs, these don't expire. All copies of a commit count once.
-- Trailers are often only added in the end. With `worklog config git inherit=sponsored-by`, reports apply that trailer to earlier versions of a commit with the same subject, and to branches where it is typical, but never to `master` or `main`. This doesn't change the journal.
+- Trailers are often only added in the end. With `worklog config git inherit=sponsored-by`, reports apply that trailer to earlier versions of a commit with the same subject, and to branches where it is typical, but never to `master` or `main`. Agent prompts get it if the closest commits of the project within 30 minutes before and after them have it. This doesn't change the journal.
 
 Each worktree resumes independently. Rewritten logs are replayed; expired entries cannot be recovered unless previously imported. Identical transitions of the same kind within a second are distinguished by occurrence. Moving the main repository changes the log identities and can cause reimports.
 

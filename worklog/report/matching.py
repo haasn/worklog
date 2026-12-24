@@ -1,6 +1,7 @@
 """Attribute observations to user-defined projects and tasks."""
 
 import re
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from datetime import datetime
@@ -171,11 +172,36 @@ def _value(entry: Entry, field: str) -> str | None:
 _SQUASHING = '# This is a combination of '
 
 
+# How far a prompt can be from a commit it is about.
+_NEARBY = 30 * 60 * SECOND
+
+
+def _surrounding(items: list[Entry], field: str) -> list[Entry]:
+    """Add a trailer to agent prompts if the closest commits of the project before and after them agree on it."""
+    commits: dict[str, list[tuple[int, tuple[str, ...]]]] = defaultdict(list)
+    for entry in items:
+        project, branch, subject = (_value(entry, key) for key in ('project', 'branch', 'data.subject'))
+        if project and entry.event['source'] == 'git' and (
+                branch not in TRUNKS | {None} or subject and not subject.startswith(_SQUASHING)):
+            commits[project].append((entry.start, tuple(value for key, value in entry.attributes if key == field)))
+    result = []
+    for entry in items:
+        if entry.event['type'].startswith('agent.') and (known := commits.get(_value(entry, 'project') or '')):
+            number = bisect_right(known, entry.start, key=lambda commit: commit[0])
+            near = {values for start, values in known[max(number - 1, 0):number + 1]
+                    if abs(start - entry.start) <= _NEARBY}
+            if len(near) == 1:
+                entry = entry._replace(attributes=entry.attributes + tuple((field, value) for value in near.pop()))
+        result.append(entry)
+    return result
+
+
 def inherit(items: list[Entry], trailers: Iterable[str]) -> list[Entry]:
     """Add trailers to work on a commit from before it had them.
 
     They come from commits of the same project with the same subject, or else
-    from the branch, if they are typical of its commits.
+    from the branch, if they are typical of its commits. Agent prompts get those
+    of the commits around them.
     """
     for name in trailers:
         field = f'data.{name}'
@@ -203,6 +229,7 @@ def inherit(items: list[Entry], trailers: Iterable[str]) -> list[Entry]:
         items = [entry if own else entry._replace(attributes=entry.attributes + tuple(
                      (field, value) for value in subjects.get((project, subject)) or typical.get((project, branch), ())))
                  for entry, (project, branch, subject, own) in zip(items, works)]
+        items = _surrounding(items, field)
     return items
 
 

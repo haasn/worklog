@@ -48,6 +48,18 @@ class MatchingTest(unittest.TestCase):
         found = [dict(entry.attributes).get('data.by') for entry in inherit(entries(events), ['by'])]
         self.assertEqual(found, [expected for *_, expected in rows])
 
+    def test_prompts_inherit_trailers_which_the_commits_around_them_agree_on(self):
+        def commit(minute, by=None, project='p'):
+            return event(f'{minute}', source='git', type='git.commit', project=project, ts=f'2026-01-01T0{minute // 60}:{minute % 60:02d}:00Z',
+                         data={'subject': str(minute)} | ({'by': by} if by else {}))
+        prompt = event('prompt', project='p', ts='2026-01-01T01:00:00Z')
+        for commits, expected in (([commit(50, 'X'), commit(70, 'X')], 'X'), ([commit(70, 'X')], 'X'),
+                                  ([commit(50, 'X'), commit(70)], None), ([commit(50, 'X'), commit(70, 'Y')], None),
+                                  ([commit(20, 'X')], None), ([commit(50, 'X', 'q')], None)):
+            with self.subTest(commits=[item['ts'] for item in commits]):
+                found = {item.event['id']: dict(item.attributes).get('data.by') for item in inherit(entries([prompt, *commits]), ['by'])}
+                self.assertEqual(found['prompt'], expected)
+
     def test_precedence_and_overrides_settle_ambiguous_projects(self):
         a, b = record('a', ('project', 'x')), record('b', ('source', 'pi'))
         item = event('e', project='x')
