@@ -3,7 +3,7 @@
 import re
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from typing import NamedTuple
@@ -19,9 +19,12 @@ MIN_SWITCH = 15 * 60 * SECOND
 MAX_GAP = 30 * 60 * SECOND
 _PRESENCE = {'desktop.idle', 'desktop.active'}
 # Focus can be accidental, so it only extends work which something else proves.
-_SOFT = {'window.focus'}
-# So can visits to a chat, which often shows another channel first.
+# So can a single visit to a page.
+_SOFT = {'window.focus', 'web.visit'}
+# A chat often shows another channel first, so not even many visits prove anything.
 _CHAT = re.compile(r'(?:www\.irccloud\.com|app\.slack\.com)(?:/|$)')
+# Reading in this many separate minutes is work without other evidence.
+MIN_VISITS = 3
 # Stands in for a project where several match.
 SEVERAL = 'several'
 NONE = 'none'
@@ -629,20 +632,35 @@ def _stretches(sessions: list[Session], grace: int) -> Iterator[list[Session]]:
         yield group
 
 
+def _is_visit(event: Event) -> bool:
+    return event['type'] == 'web.visit' and not _CHAT.match(str(event.get('data', {}).get('page', '')))
+
+
 def _is_soft(event: Event) -> bool:
-    return event['type'] in _SOFT or (
-        event['type'] == 'web.visit' and _CHAT.match(str(event.get('data', {}).get('page', ''))) is not None)
+    return event['type'] in _SOFT
 
 
-def _confirm(sessions: list[Session], owners: list[Owners], soft: set[int],
+def _often(items: Iterable[Item], of: Callable[[Owners], frozenset[str]]) -> set[str]:
+    """Return what was visited often enough to prove work on it."""
+    minutes: dict[str, set[int]] = defaultdict(set)
+    for item in items:
+        for owner in of(item.owners):
+            minutes[owner].add(item.start // (60 * SECOND))
+    return {owner for owner, found in minutes.items() if len(found) >= MIN_VISITS}
+
+
+def _confirm(sessions: list[Session], owners: list[Owners], soft: set[int], visits: set[int],
              links: dict[str, set[str]], grace: int) -> list[Owners]:
-    """Limit soft evidence to the projects and tasks which have other evidence in the same stretch."""
+    """Limit soft evidence to the projects and tasks which something proves in the same stretch."""
     kept: dict[int, Owners] = {}
     for stretch in _stretches(sessions, grace):
         items = [item for session in stretch for item in session.items]
         # Excluding a window needs no other evidence.
         projects = {EXCLUDED}.union(*(item.owners.projects for item in items if item.index not in soft))
         tasks = set().union(*(item.owners.tasks for item in items if item.index not in soft))
+        read = [item for item in items if item.index in visits]
+        projects |= _often(read, lambda owner: owner.projects)
+        tasks |= _often(read, lambda owner: owner.tasks)
         for record in (session.record for session in stretch if session.record is not None):
             chosen = {record.get('task_id'), *record.get('tasks', {}).values()} & links.keys()
             tasks |= chosen
@@ -717,8 +735,8 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
     another project without a task. Several tasks which overlap or alternate
     for that long stay in one session.
 
-    Focused windows and chats only count for what has other evidence in the same
-    stretch of work.
+    Focused windows, chats and other pages only count for what has other evidence
+    in the same stretch of work, or enough visits to pages other than chats.
 
     An edited session keeps growing with matching activity, unless that edge
     was moved or the session was added by hand.
@@ -759,9 +777,10 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
 def _build(segment: _Segment, grace: int, block: int, lead: int, over: dict[str, set[str]]) -> list[Session]:
     _, entries, owners, edits, links, overridden = segment
     soft = {index for index, entry in enumerate(entries) if _is_soft(entry.event)}.difference(overridden)
+    visits = {index for index in soft if _is_visit(entries[index].event)}
     while True:
         sessions = _sessions(entries, owners, soft, edits, links, grace, block, over)
-        confirmed = _confirm(sessions, owners, soft, links, grace)
+        confirmed = _confirm(sessions, owners, soft, visits, links, grace)
         if confirmed == owners:
             # Only now, as it does not shorten the gaps between sessions.
             _lead_in(sessions, entries, links, lead, block, over)

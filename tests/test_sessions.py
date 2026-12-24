@@ -112,6 +112,14 @@ class SessionsTest(unittest.TestCase):
         session, = self.build([tab], assigned=[(tab, 'a')])
         self.assertEqual([part.project for part in session.parts], ['a'])
 
+    def test_a_few_visits_do_not_prove_work(self):
+        def visits(*minutes):
+            return [event(minute, 'b', source='firefox', kind='web.visit', data={'page': 'git.example'}) for minute in minutes]
+        for name, events, expected in (('twice', visits(0, 5), None), ('in one minute', visits(0, .2, .4, .6), None),
+                                       ('reading', visits(0, 5, 10), 'b'), ('supported', [*visits(0), event(5, 'b')], 'b')):
+            with self.subTest(name):
+                self.assertEqual([part.project for session in self.build(events) for part in session.parts], [expected])
+
     def test_excluded_activity_is_separate_from_work(self):
         def window(start, end, project=None):
             return event(start, project, until=end, kind='window.focus')
