@@ -5,6 +5,10 @@ import re
 import tomllib
 
 
+class LayoutError(ValueError):
+    """A table which cannot be edited safely."""
+
+
 def add_table(text: str, table: tuple[str, ...]) -> str:
     return text + ('' if not text or text.endswith('\n') else '\n') + ('\n' if text.strip() else '') + f'[{".".join(table)}]\n'
 
@@ -66,7 +70,7 @@ def update_table(text: str, table: tuple[str, ...], changes: dict) -> str:
         options = options[part]
     current = flatten(options)
     lines = text.splitlines(keepends=True)
-    problem = ValueError(f'edit [{".".join(table)}] manually in config.toml')
+    problem = LayoutError(f'[{".".join(table)}]')
     header = _header(*table)
     start = next((i + 1 for i, line in enumerate(lines) if header.match(line)), None)
     if start is None:
@@ -94,13 +98,13 @@ def update_table(text: str, table: tuple[str, ...], changes: dict) -> str:
         else:
             target[name] = value
     result = ''.join(lines)
-    if prune(tomllib.loads(result)) != prune(expected):
+    if prune(tomllib.loads(result), len(table)) != prune(expected, len(table)):
         raise problem
     return result
 
 
-def prune(config: dict, depth: int = 2) -> dict:
-    """Drop the empty tables left by removing their last dotted key."""
+def prune(config: dict, depth: int) -> dict:
+    """Drop the empty tables left by removing their last dotted key, below those with a header."""
     tables = {key: prune(value, depth - 1) if isinstance(value, dict) else value for key, value in config.items()}
     return {key: value for key, value in tables.items() if value != {} or depth > 0}
 
@@ -135,5 +139,5 @@ def remove_table(text: str, table: tuple[str, ...]) -> str:
     if len(table) > 1 and not parent:
         remaining.setdefault(table[0], {})
     if remaining != expected:
-        raise ValueError(f'edit [{".".join(table)}] manually in config.toml')
+        raise LayoutError(f'[{".".join(table)}]')
     return result

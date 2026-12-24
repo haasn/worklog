@@ -9,10 +9,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from ..files import check_writable, replace_file, sync_dir
-from .patterns import validate_patterns
 
 _FIELDS = {
-    'tasks': {'name', 'color', 'archived', 'over', 'patterns', 'parent'},
     'sessions': {'start', 'end', 'cover_start', 'cover_end', 'task_id', 'tasks', 'ignored', 'excluded', 'merged_from'},
     'entries': {'ref', 'project_id'},
 }
@@ -36,29 +34,11 @@ def _timestamp(value: object) -> str:
     return datetime.fromisoformat(value).isoformat(timespec='microseconds').removesuffix('+00:00') + 'Z'
 
 
-def _validate_display(record: dict) -> None:
-    color = record.setdefault('color', None)
-    if color is not None and (not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color)):
-        raise ValueError('color must be a #RRGGBB color or null')
-    if type(record.setdefault('archived', False)) is not bool:
-        raise ValueError('archived must be boolean')
-
-
 def _validate_ids(record: dict, key: str) -> None:
     ids = record.setdefault(key, [])
     if not isinstance(ids, list) or not all(map(_text, ids)):
         raise ValueError(f'{key} must be a list of project IDs')
     record[key] = list(dict.fromkeys(ids))
-
-
-def _validate_task(record: dict) -> None:
-    if not _text(record.get('name')):
-        raise ValueError('expected a task name')
-    _validate_display(record)
-    record['patterns'] = validate_patterns(record.get('patterns', {}))
-    _validate_ids(record, 'over')
-    if record.setdefault('parent', None) is not None and not _text(record['parent']):
-        raise ValueError('expected the ID of a project or task for the parent')
 
 
 def _validate_session(record: dict) -> None:
@@ -118,7 +98,7 @@ def _validate_entry(record: dict) -> None:
 def validate_record(kind: str, record: dict) -> dict:
     """Validate and normalize a record without reading or writing storage."""
     if not isinstance(kind, str) or kind not in _FIELDS:
-        raise ValueError('expected tasks, sessions or entries')
+        raise ValueError('expected sessions or entries')
     if not isinstance(record, dict) or record.keys() - (_FIELDS[kind] | _METADATA):
         raise ValueError(f'invalid fields for {kind} record')
     result = {'v': 1, **record}
@@ -132,7 +112,7 @@ def validate_record(kind: str, record: dict) -> dict:
         raise ValueError('deleted must be boolean')
     if {'id', 'revision', 'deleted'} <= result.keys() <= _METADATA:
         return result  # A delete or restore can keep the currently stored fields.
-    validators = {'tasks': _validate_task, 'sessions': _validate_session, 'entries': _validate_entry}
+    validators = {'sessions': _validate_session, 'entries': _validate_entry}
     validators[kind](result)
     return result
 
@@ -146,24 +126,13 @@ def _record_paths(directory: Path) -> list[Path]:
     return paths
 
 
-def _upgrade_task(record: dict) -> dict:
-    """Read a task from before it had a single parent. The first of its projects becomes that, unless it was a subtask."""
-    if 'projects' not in record:
-        return record
-    result = {key: value for key, value in record.items() if key != 'projects'}
-    # Subtasks were linked to the projects of their parent, and now get those from it.
-    if result.get('parent') is None and isinstance(projects := record['projects'], list) and projects:
-        result |= {'parent': projects[0], 'over': projects[1:]}
-    return result
-
-
 def _read_record(path: Path, kind: str) -> dict:
     try:
         record = json.loads(path.read_bytes())
         if (not isinstance(record, dict) or not {'v', 'id', 'revision'} <= record.keys()
                 or record['id'] != path.stem or not (_FIELDS[kind] & record.keys())):
             raise ValueError('missing record fields or ID does not match filename')
-        return validate_record(kind, _upgrade_task(record) if kind == 'tasks' else record)
+        return validate_record(kind, record)
     except ValueError as exc:
         raise ValueError(f'{path}: {exc}') from exc
 

@@ -7,16 +7,16 @@ from pathlib import Path, PurePosixPath
 from stat import S_ISREG
 from threading import Lock
 
-from ..config import data_path, inherited, load_config, seconds, sources
+from ..config import data_path, inherited, load_config, load_tasks, seconds, sources
 from ..journal import Index, day_files, load
 from ..model import TRUNKS, Event
 from . import matching, overview, sessions, settings, store
-from .edits import (config_changes, edit_entries, edit_session, edit_task, find_session, prefer_project, save_config,
-                    save_records, session_revision, undo_edit)
+from .edits import (edit_config, edit_entries, edit_session, edit_tasks, find_session, prefer_project, save, session_revision,
+                    undo_edit)
 from .matching import SECOND, Entry, Owners
 from .overview import Ledger, stamp
 from .patterns import (EXCLUDED, RELATIVE, TITLE, UNSPECIFIC, Lookup, Patterns, Reason, Titles, claiming, parse_exclude,
-                       parse_projects)
+                       parse_tasks, validate_patterns)
 from .projects import git_projects
 from .tree import Tree
 
@@ -115,10 +115,6 @@ def _ambiguous(owners: Iterable[Owners]) -> dict[str, list[str]]:
     return {project: sorted(others) for project, others in found.items()}
 
 
-def _load_records(config: dict) -> dict[str, list[dict]]:
-    return {'projects': parse_projects(config), **store.load_records(data_path())}
-
-
 class Workspace:
     def __init__(self) -> None:
         self._lock = Lock()
@@ -135,16 +131,16 @@ class Workspace:
         config = load_config()
         policy = settings.validate_policy(config.get('report', {}))
         root = data_path()
-        records = {'exclude': [{'id': EXCLUDED, 'patterns': parse_exclude(config)}], **_load_records(config)}
+        records = {'exclude': [{'id': EXCLUDED, 'patterns': parse_exclude(config)}], 'tasks': parse_tasks(load_tasks()),
+                   **store.load_records(root)}
         self._journal.refresh((root / 'activity').resolve())
         # Names and colors do not affect accounting.
         trailers = inherited(config)
         key: object = (self._journal.revision, sources(config).get('activitywatch'), trailers,
-                       [(row['id'], row['patterns'], row['over']) for row in records['projects']],
                        [(row['id'], row['patterns'], row['parent'], row['over']) for row in records['tasks']],
                        records['exclude'], records['entries'])
         if self._matches[0] != key:
-            self._reveal(trailers, Titles(config, records['projects'] + records['tasks'] + records['exclude']))
+            self._reveal(trailers, Titles(config, records['tasks'] + records['exclude']))
             _, entries, index = self._revealed
             self._matches = key, matching.classify(entries, records, index)
         _, entries, index = self._revealed
@@ -159,7 +155,7 @@ class Workspace:
         key = key, grace, block, lead, records['sessions']
         if self._sessions[0] != key:
             self._sessions = key, sessions.build(entries, owners, records, grace, block, lead, self._segments)
-        return Ledger(entries, owners, self._sessions[1], records, policy, Tree(records['projects'], records['tasks']))
+        return Ledger(entries, owners, self._sessions[1], records, policy, Tree(records['tasks']))
 
     def _reveal(self, trailers: Iterable[str], titles: Titles) -> None:
         """Update the entries, unless only rules which cannot affect them have changed."""
@@ -183,10 +179,9 @@ class Workspace:
         with self._lock:
             return self._review(self._ledger(), params)
 
-    def catalog(self) -> dict:
-        """Read task and project definitions without scanning the journal."""
-        records = _load_records(load_config())
-        return {kind: records[kind] for kind in ('projects', 'tasks')}
+    def tasks(self) -> list[dict]:
+        """Read the definitions of tasks without scanning the journal."""
+        return parse_tasks(load_tasks())
 
     def _review(self, ledger: Ledger, params: Mapping[str, str]) -> dict:
         return overview.report(ledger, overview.parse(params, ledger.records, ledger.policy))
@@ -194,10 +189,9 @@ class Workspace:
     def _report(self, params: Mapping[str, str]) -> dict:
         ledger = self._ledger()
         result = self._review(ledger, params)
-        return result | {'config': settings.describe(load_config()),
-                         'ambiguous': _ambiguous(ledger.owners),
-                         'policy': ledger.policy, 'projects': ledger.records['projects'],
-                         'tasks': ledger.records['tasks'], 'exclude': ledger.records['exclude'][0]['patterns']}
+        return result | {
+            'tasks': ledger.records['tasks'], 'config': settings.describe(load_config()), 'ambiguous': _ambiguous(ledger.owners),
+            'policy': ledger.policy, 'exclude': ledger.records['exclude'][0]['patterns']}
 
     def session(self, identity: str, *, reviewed: bool = False) -> dict:
         with self._lock:
@@ -260,8 +254,8 @@ class Workspace:
         found: dict[str, dict] = {}
         with self._lock:
             ledger = self._ledger()
-            matcher = Patterns(ledger.records['tasks'])
             tree = ledger.tree
+            matcher = Patterns(tree.tasks)
             if task and task not in tree:
                 raise ValueError('task no longer exists')
             path = tree.path(task)
@@ -275,7 +269,7 @@ class Workspace:
                 row['last'] = entry.start
                 row['projects'] |= owner.projects
                 row['task'] = row['task'] or any(
-                    other in tree and other not in path and {tree.root(other), *tree.over(other)} & owner.projects
+                    other not in path and {tree.root(other), *tree.over(other)} & owner.projects
                     for other in matcher(entry.event['source'], (('branch', name),)).best)
         rows = sorted((row for row in found.values() if pattern.search(row['branch'])), key=lambda row: -row['last'])
         return {'branches': [dict(row, last=stamp(row['last']), projects=sorted(row['projects'])) for row in rows]}
@@ -293,7 +287,7 @@ class Workspace:
             scope, over = _scope(ledger, draft)
             entries, owners, lookup = ledger.entries, ledger.owners, self._revealed[2]
             own = lookup.search(draft['patterns'])
-            rows = [row for row in ledger.records['projects'] if row['id'] != body.get('id')]
+            rows = [row for row in ledger.tree.projects if row['id'] != body.get('id')]
             others = Patterns(rows)
             overridden = {tuple(row['ref']) for row in ledger.records['entries']}
             claims = set().union(*lookup.search(claiming(draft['patterns'])))
@@ -401,24 +395,22 @@ class Workspace:
                     session = find_session(ledger, identity)
                     if revision != session_revision(ledger, session, overview.detail(ledger, session)):
                         raise ValueError('this session has changed; review it again before editing')
-            if action == 'config':
-                result = save_config(config_changes(ledger, body))
-            elif action == 'prefer':
-                result = save_config(prefer_project(ledger, body))
-            else:
-                edits = {'tasks': edit_task, 'session': edit_session, 'entries': edit_entries, 'undo': undo_edit}
-                if action not in edits:
-                    raise ValueError('unknown report endpoint')
-                saved, undo = save_records(edits[action](ledger, body))
-                result = {'saved': saved, 'undo': {'action': 'undo', 'body': {'changes': undo}}}
+            edits = {'config': edit_config, 'tasks': edit_tasks, 'prefer': prefer_project, 'session': edit_session,
+                     'entries': edit_entries, 'undo': undo_edit}
+            if action not in edits:
+                raise ValueError('unknown report endpoint')
+            saved, undo = save(edits[action](ledger, body))
+            result = {'saved': saved, 'undo': {'action': 'undo', 'body': {'changes': undo}}}
             return result if params is None else result | {'report': self._report(params)}
 
 
 def _draft(body: dict, *others: str) -> dict:
     if body.keys() - {'patterns', 'parent', 'over', *others}:
         raise ValueError('expected patterns, and an optional parent')
-    return store.validate_record('tasks', {'name': 'draft', 'patterns': body.get('patterns'),
-                                           'parent': body.get('parent'), 'over': body.get('over', [])})
+    parent, over = body.get('parent'), body.get('over', [])
+    if not isinstance(over, list) or not all(isinstance(value, str) for value in (*over, parent or '')):
+        raise ValueError('expected the ID of a task for the parent, and a list of others')
+    return {'patterns': validate_patterns(body.get('patterns')), 'parent': parent, 'over': over}
 
 
 def _scope(ledger: Ledger, draft: dict) -> tuple[frozenset[str], frozenset[str]]:

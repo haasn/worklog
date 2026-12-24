@@ -8,51 +8,45 @@ from threading import Barrier
 from worklog.report.store import load_records, save_record, validate_record
 
 
+SESSION = {'start': '2025-01-01T10:00:00.000000Z', 'end': '2025-01-01T11:00:00.000000Z'}
+
+
 class ReportStoreTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.reporting = self.root / 'reporting'
 
     def test_round_trip(self):
-        self.assertEqual(load_records(self.root), {'tasks': [], 'sessions': [], 'entries': []})
+        self.assertEqual(load_records(self.root), {'sessions': [], 'entries': []})
         self.assertFalse(self.reporting.exists())
-        task = save_record(self.root, 'tasks', {'name': 'Maintenance', 'color': '#a0B1c2', 'parent': 'work', 'patterns': {'git': {'branch': 'x'}, 'match': ['y']}})
-        self.assertEqual(task['patterns'], {'git.branch': ['x'], 'match': ['y']})
+        entry = save_record(self.root, 'entries', {'ref': ['git', 'item'], 'project_id': 'work'})
         session = save_record(self.root, 'sessions', {
-            'start': '2025-01-01T10:00:00+00:00', 'end': '2025-01-01T11:00:00Z', 'task_id': task['id'],
+            'start': '2025-01-01T10:00:00+00:00', 'end': '2025-01-01T11:00:00Z', 'task_id': 'task',
         })
         self.assertEqual(session['start'], '2025-01-01T10:00:00.000000Z')
-        self.assertEqual(load_records(self.root), {'tasks': [task], 'sessions': [session], 'entries': []})
-        for kind, record in zip(('tasks', 'sessions'), (task, session)):
+        self.assertEqual(load_records(self.root), {'sessions': [session], 'entries': [entry]})
+        for kind, record in zip(('entries', 'sessions'), (entry, session)):
             self.assertRegex(record['id'], r'^[0-9a-f]{32}$')
             path = self.reporting / kind / f'{record["id"]}.json'
             self.assertEqual(json.loads(path.read_bytes()), record)
             self.assertEqual(record['v'], 1)
 
-    def test_tasks_linked_to_several_projects_belong_to_the_first(self):
-        top, sub = (save_record(self.root, 'tasks', {'name': name, 'parent': 'work'}) for name in ('Top', 'Sub'))
-        for task, fields in ((top, {'projects': ['b', 'a']}), (sub, {'projects': ['b', 'a'], 'parent': top['id']})):
-            old = {key: value for key, value in task.items() if key not in ('parent', 'over')} | fields
-            (self.reporting / 'tasks' / f'{task["id"]}.json').write_text(json.dumps(old))
-        self.assertEqual({row['name']: (row['parent'], row['over']) for row in load_records(self.root)['tasks']},
-                         {'Top': ('b', ['a']), 'Sub': (top['id'], [])})
-
     def test_save_record_does_not_overwrite_a_supplied_creation_id(self):
         identity = 'a' * 32
-        task = save_record(self.root, 'tasks', {'name': 'First'}, new_id=identity)
-        self.assertEqual(task['id'], identity)
+        session = save_record(self.root, 'sessions', SESSION, new_id=identity)
+        self.assertEqual(session['id'], identity)
         with self.assertRaisesRegex(ValueError, 'already in use'):
-            save_record(self.root, 'tasks', {'name': 'Other'}, new_id=identity)
-        self.assertEqual(load_records(self.root)['tasks'], [task])
+            save_record(self.root, 'sessions', SESSION, new_id=identity)
+        self.assertEqual(load_records(self.root)['sessions'], [session])
 
     def test_concurrent_edits_require_the_current_revision(self):
-        task = save_record(self.root, 'tasks', {'name': 'Before'})
+        session = save_record(self.root, 'sessions', SESSION)
         start = Barrier(2)
 
         def edit(name):
             start.wait(timeout=5)
             try:
-                return save_record(self.root, 'tasks', dict(task, name=name))
+                return save_record(self.root, 'sessions', dict(session, task_id=name))
             except ValueError as exc:
                 self.assertIn('has changed', str(exc))
                 return None
@@ -60,31 +54,31 @@ class ReportStoreTest(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             saved = [record for record in pool.map(edit, ['One', 'Two']) if record is not None]
         self.assertEqual(len(saved), 1)
-        self.assertNotEqual(saved[0]['revision'], task['revision'])
-        self.assertEqual(load_records(self.root)['tasks'], saved)
+        self.assertNotEqual(saved[0]['revision'], session['revision'])
+        self.assertEqual(load_records(self.root)['sessions'], saved)
 
     def test_tombstone_retains_fields_and_can_be_undone(self):
-        task = save_record(self.root, 'tasks', {'name': 'Before', 'archived': True})
-        toggle = {'id': task['id'], 'revision': task['revision'], 'deleted': True}
-        deleted = save_record(self.root, 'tasks', toggle)
-        self.assertEqual(load_records(self.root)['tasks'], [])
-        self.assertEqual(load_records(self.root, include_deleted=True)['tasks'], [deleted])
-        self.assertEqual(deleted['name'], task['name'])
+        session = save_record(self.root, 'sessions', SESSION | {'task_id': 'task'})
+        toggle = {'id': session['id'], 'revision': session['revision'], 'deleted': True}
+        deleted = save_record(self.root, 'sessions', toggle)
+        self.assertEqual(load_records(self.root)['sessions'], [])
+        self.assertEqual(load_records(self.root, include_deleted=True)['sessions'], [deleted])
+        self.assertEqual(deleted['task_id'], 'task')
         with self.assertRaisesRegex(ValueError, 'has changed'):
-            save_record(self.root, 'tasks', task)
-        restored = save_record(self.root, 'tasks', dict(toggle, revision=deleted['revision'], deleted=False))
-        self.assertEqual(load_records(self.root)['tasks'], [restored])
-        self.assertEqual(restored['id'], task['id'])
-        self.assertTrue(restored['archived'])
+            save_record(self.root, 'sessions', session)
+        restored = save_record(self.root, 'sessions', dict(toggle, revision=deleted['revision'], deleted=False))
+        self.assertEqual(load_records(self.root)['sessions'], [restored])
+        self.assertEqual(restored['id'], session['id'])
+        self.assertEqual(restored['task_id'], 'task')
 
     def test_conflicting_sync_copy_is_not_silently_ignored(self):
-        task = save_record(self.root, 'tasks', {'name': 'First'})
-        path = self.reporting / 'tasks' / f'{task["id"]}.sync-conflict-20251222-device.json'
-        path.write_text(json.dumps(dict(task, name='Second')))
+        session = save_record(self.root, 'sessions', SESSION)
+        path = self.reporting / 'sessions' / f'{session["id"]}.sync-conflict-20251222-device.json'
+        path.write_text(json.dumps(dict(session, task_id='second')))
         with self.assertRaisesRegex(ValueError, 'conflicting reporting file'):
             load_records(self.root)
         with self.assertRaisesRegex(ValueError, 'conflicting reporting file'):
-            save_record(self.root, 'tasks', dict(task, name='Third'))
+            save_record(self.root, 'sessions', dict(session, task_id='third'))
 
     def test_merge_sources_must_be_ordered_and_cover_the_record_endpoints(self):
         start, middle, end = ('2025-01-01T' + time + 'Z' for time in ('10:00', '11:00', '12:00'))
@@ -102,13 +96,8 @@ class ReportStoreTest(unittest.TestCase):
     def test_invalid_records_are_rejected_for_preview_and_save(self):
         session = {'start': '2025-01-01T10:00:00Z', 'end': '2025-01-01T11:00:00Z'}
         for kind, record in (
-            ('tasks', {'name': 'Task', 'archived': 'false'}),
-            ('tasks', {'name': 'Task', 'id': '../activity'}),
-            ('tasks', {'name': 'Task', 'color': 'red; invalid'}),
-            ('tasks', {'name': 'Task', 'over': ['']}),
-            ('tasks', {'name': 'Task', 'parent': ''}),
-            ('projects', {'name': 'work'}),
-            ('tasks', {'name': 'work', 'patterns': {'branch': '['}}),
+            ('tasks', {'name': 'Task'}),
+            ('sessions', dict(session, id='../activity')),
             ('sessions', dict(session, end=session['start'])),
             ('sessions', dict(session, start='2025-01-01T10:00:00+01:00')),
             ('sessions', dict(session, task_id='')),
@@ -121,7 +110,7 @@ class ReportStoreTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     save_record(self.root, kind, record)
         with self.assertRaisesRegex(ValueError, 'current revision'):
-            save_record(self.root, 'tasks', {'id': 'a' * 32, 'name': 'Missing revision'})
+            save_record(self.root, 'sessions', SESSION | {'id': 'a' * 32})
         with self.assertRaisesRegex(ValueError, 'no longer exists'):
-            save_record(self.root, 'tasks', {'id': 'a' * 32, 'revision': 'stale', 'name': 'Missing'})
+            save_record(self.root, 'sessions', SESSION | {'id': 'a' * 32, 'revision': 'stale'})
         self.assertFalse(self.reporting.exists())

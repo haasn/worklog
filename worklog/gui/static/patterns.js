@@ -1,4 +1,6 @@
-/** The regular expressions of a project or task, as {attribute: [regex, …]}. */
+import {state} from './state.js';
+
+/** The regular expressions of a task, as {attribute: [regex, …]}. */
 const directories = ['data.cwd', 'data.directory'];
 const quote = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -26,9 +28,9 @@ export function removeRegex(patterns, key, regex) {
 
 export const listPatterns = patterns => Object.entries(patterns).flatMap(([key, list]) => list.map(regex => ({key, regex})));
 
-/** Describe a project as its table in the config. */
-const projectTable = ({name, color, archived, over = [], patterns = {}}) =>
-  patternTable(patterns, {name, ...(color && {color}), ...(archived && {archived}), ...(over.length && {over})});
+/** Describe a task as its table in tasks.toml. */
+const taskTable = ({parent, name, color, archived, over = [], patterns = {}}) =>
+  patternTable(patterns, {...(parent && {parent}), name, ...(color && {color}), ...(archived && {archived}), ...(over.length && {over})});
 
 /** Add patterns to a table of the config. */
 export function patternTable(patterns, table = {}) {
@@ -40,20 +42,16 @@ export function patternTable(patterns, table = {}) {
   return table;
 }
 
-/** Make an ID from a name, which is the name of the table. */
-export function projectId(name, taken) {
-  const base = name.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
-  const used = [...taken, 'none', 'several', 'excluded'];
+/** Make an ID from a name, which is the name of the table. Several new tasks also need those `taken` by the others. */
+export function newTaskId(name, taken = []) {
+  const base = name.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'task';
+  const used = [...state.report.tasks.map(row => row.id), ...taken, 'none', 'several', 'excluded'];
   let id = base;
   for (let number = 2; used.includes(id); number++) id = `${base}-${number}`;
   return id;
 }
 
-/** Save projects as a single edit. Each is a draft with the record it replaces, if any. */
-export const saveProjects = (...rows) => ['config', {changes: rows.map(({id, draft, record}) =>
-  ({table: ['project', id], value: draft ? projectTable(draft) : null, expected: record?.config ?? null}))}];
-
-const taskFields = ['id', 'revision', 'name', 'color', 'archived', 'patterns', 'over', 'parent'];
-
-export const taskRecord = record => Object.fromEntries(taskFields.filter(key => key in record).map(key => [key, record[key]]));
-export const saveTask = record => ['tasks', taskRecord(record)];
+/** Change a task to its new fields. An existing one still has its former `config`. */
+export const taskChange = row => ({id: row.id, value: taskTable(row), expected: row.config ?? null});
+export const saveTasks = (...rows) => ['tasks', {changes: rows.map(taskChange)}];
+export const deleteTask = ({id, config}) => ['tasks', {changes: [{id, value: null, expected: config}]}];

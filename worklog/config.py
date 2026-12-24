@@ -19,7 +19,7 @@ from .importers.github import GitHub
 from .importers.gitlab import GitLab
 from .importers.pi import Pi
 from .importers.zed import Zed
-from .tomledit import add_table, flatten, remove_table, update_table
+from .tomledit import LayoutError, add_table, flatten, remove_table, update_table
 
 SOURCES = {
     'activitywatch': ActivityWatch,
@@ -41,6 +41,10 @@ _REPORTED = {'activitywatch': SHOWN_TITLES, 'git': ('inherit',)}
 
 def config_path() -> Path:
     return xdg('XDG_CONFIG_HOME', '.config') / 'worklog/config.toml'
+
+
+def tasks_path() -> Path:
+    return config_path().with_name('tasks.toml')
 
 
 def data_path() -> Path:
@@ -125,8 +129,8 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
 Table = tuple[str, ...]
 
 
-def edit_tables(changes: list[tuple[Table, dict | None, dict | None]], validate: Callable[[dict], object]) -> None:
-    """Replace whole tables at once, given their new and current content, or None for no table."""
+def edit_tables(target: Path, changes: list[tuple[Table, dict | None, dict | None]], validate: Callable[[dict], object]) -> None:
+    """Replace whole tables of a file at once, given their new and current content, or None for no table."""
     def update(text: str) -> str:
         for table, value, previous in changes:
             current: object = tomllib.loads(text)
@@ -144,7 +148,7 @@ def edit_tables(changes: list[tuple[Table, dict | None, dict | None]], validate:
         validate(tomllib.loads(text))
         return text
 
-    _edit_config(update)
+    _edit_file(target, update)
 
 
 def set_enabled(name: str, active: bool) -> None:
@@ -184,7 +188,7 @@ def configure(name: str, assignments: list[str]) -> None:
 def _save(name: str, changes: dict, *, create: bool) -> None:
     if name not in SOURCES:
         raise ValueError(f'unknown importer: {name}')
-    _edit_config(lambda text: _update(text, name, changes, create=create))
+    _edit_file(config_path(), lambda text: _update(text, name, changes, create=create))
 
 
 def read_config(target: Path) -> str:
@@ -194,15 +198,18 @@ def read_config(target: Path) -> str:
         return ''
 
 
-def _edit_config(update: Callable[[str], str]) -> None:
-    target = config_path().resolve()
+def _edit_file(target: Path, update: Callable[[str], str]) -> None:
+    target = target.resolve()
     check_writable(target)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory = os.open(target.parent, os.O_DIRECTORY | os.O_RDONLY)
     try:
         fcntl.flock(directory, fcntl.LOCK_EX)
         original = read_config(target)
-        updated = update(original)
+        try:
+            updated = update(original)
+        except LayoutError as exc:
+            raise ValueError(f'edit {exc} manually in {target.name}') from None
         if updated == original:
             return
         replace_file(target, updated.encode())
@@ -211,13 +218,23 @@ def _edit_config(update: Callable[[str], str]) -> None:
 
 
 def load_config() -> dict:
-    return tomllib.loads(read_config(config_path()))
+    config = tomllib.loads(read_config(config_path()))
+    if 'project' in config:
+        raise ValueError('move each [project.NAME] section of config.toml to a [NAME] section in tasks.toml')
+    return config
+
+
+def load_tasks() -> dict:
+    try:
+        return tomllib.loads(read_config(tasks_path()))
+    except ValueError as exc:
+        raise ValueError(f'tasks.toml: {exc}') from None
 
 
 def _load_sections() -> dict:
     config = load_config()
-    if config.keys() - {'source', 'project', 'report', 'exclude'}:
-        raise ValueError('expected [source.NAME], [project.NAME], [report] or [exclude] sections')
+    if config.keys() - {'source', 'report', 'exclude'}:
+        raise ValueError('expected [source.NAME], [report] or [exclude] sections')
     return config
 
 
@@ -232,7 +249,6 @@ class Config:
     options: dict[str, dict]
     disabled: set[str] = field(default_factory=set)
     intervals: dict[str, int] = field(default_factory=dict)
-    projects: dict = field(default_factory=dict)  # Not validated, as most importers do not need them.
 
     @property
     def enabled(self) -> dict[str, dict]:
@@ -241,7 +257,7 @@ class Config:
     @classmethod
     def load(cls):
         sections = _load_sections()
-        config = cls(data_path(), socket.gethostname(), {}, projects=sections.get('project', {}))
+        config = cls(data_path(), socket.gethostname(), {})
         for name, options in sources(sections).items():
             enabled, interval, config.options[name] = split_options(name, options)
             if not enabled:

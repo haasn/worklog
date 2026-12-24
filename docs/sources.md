@@ -6,12 +6,16 @@ Requires a running [ActivityWatch](https://docs.activitywatch.net/en/latest/api/
 
 The importer maps [recognized app IDs](../worklog/importers/activitywatch.py) to `terminal`, `editor`, `browser` or `media` in `data.category`, and Steam IDs of the form `steam_app_123` to `game`. `data.app` has the app ID, except for Steam games and IDs with unusual characters, and `data.title` the window title. Reports find the file and directory in the titles of Zed, and the directory and program in those of Konsole with its default tab title.
 
-Reports only show the parts of a title which a project or task matches. Set these patterns for each project, and use the source only to show parts which belong to none:
+Reports only show the parts of a title which a project or task matches. Set these patterns for each project in `tasks.toml`:
 
 ```toml
-[project.example]
+[example]
 activitywatch.window_title = 'example|libexample'
+```
 
+Use the source in `config.toml` only to show parts which belong to none:
+
+```toml
 [source.activitywatch]
 window_title = 'GitHub|GitLab|Forgejo'  # these parts of any title
 window_id = 'zed'                       # full titles of these apps
@@ -46,16 +50,16 @@ Each worktree resumes independently. Rewritten logs are replayed; expired entrie
 
 ## Firefox history
 
-Your projects choose which pages to record:
+Your tasks in `tasks.toml` choose which pages to record:
 
 ```toml
-[project.example]
+[example]
 match = 'example'                    # any attribute, including pages
 firefox.page = '^example\.org(/|$)'  # the address, without https:// and the query
 firefox.page_title = 'Example'
 ```
 
-**Other visits are never recorded.** Patterns of tasks don't count. To record pages which belong to no project, use `worklog config firefox match=REGEX`, for the full address or the title. Add `ignore=REGEX` for exceptions, such as login pages. All profiles in the default locations are read, or only `path=PROFILE`.
+**Other visits are never recorded.** To record pages which belong to no task, use `worklog config firefox match=REGEX`, for the full address or the title. Add `ignore=REGEX` for exceptions, such as login pages. All profiles in the default locations are read, or only `path=PROFILE`.
 
 Each visit produces a `web.visit` point with `data.page`, the address without its query, and `data.page_title`. Firefox locks its database, so every poll reads a temporary copy; consider `interval=1h`. Visits synced between machines count once. Reports also find the repository and number of issues and pull requests in the address, and the branch if a forge source recorded the same pull request. After a pattern changes, the next import checks all existing visits again, but keeps those already recorded. With an `interval`, `worklog import firefox` does so at once.
 

@@ -3,9 +3,9 @@
 from pathlib import Path
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
-from ..config import FORGES, SOURCES, Table, check_source, edit_tables, seconds, sources
+from ..config import FORGES, SOURCES, Table, check_source, config_path, edit_tables, seconds, sources, tasks_path
 from ..credentials import tokens_for
-from .patterns import parse_exclude, parse_projects
+from .patterns import parse_exclude, parse_tasks
 
 
 def _timezone(value: object) -> str:
@@ -69,12 +69,10 @@ def check_table(config: dict, table: Table) -> None:
     elif len(table) == 2 and table[0] == 'source':
         if table[1] in (profiles := sources(config)):
             check_source(table[1], profiles[table[1]])
-    elif len(table) == 2 and table[0] == 'project':
-        parse_projects(config)
     elif table == ('exclude',):
         parse_exclude(config)
     else:
-        raise ValueError('expected the report, a source, a project or exclusions')
+        raise ValueError('expected the report, a source or exclusions')
 
 
 def save_tables(changes: list[tuple[Table, dict | None, dict | None]]) -> None:
@@ -83,4 +81,9 @@ def save_tables(changes: list[tuple[Table, dict | None, dict | None]]) -> None:
         for table, _, _ in changes:
             check_table(config, table)
 
-    edit_tables(changes, validate)
+    edit_tables(config_path(), changes, validate)
+
+
+def save_tasks(changes: list[tuple[str, dict | None, dict | None]]) -> None:
+    """Replace tasks, given their ID and their new and current table, or None for no task."""
+    edit_tables(tasks_path(), [((task,), value, expected) for task, value, expected in changes], parse_tasks)

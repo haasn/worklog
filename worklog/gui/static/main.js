@@ -3,13 +3,14 @@ import {el} from './dom.js';
 import {exclusionList} from './exclude.js';
 import {fieldName, pickAttribute, pickValue} from './fields.js';
 import {ambiguityButton, branchPanel, editLabel, firstRun, suggestionPanel} from './labels.js';
+import {moveTasks} from './move.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {pie} from './pie.js';
 import {sessionDays} from './sessions.js';
 import './sidebar.js';
 import {sourceList} from './sources.js';
-import {currentToast, dismiss, edit, filters, groupBy, isWithin, link, load, navigate, onChange, page, pathOf, project, projectOf, query, refresh, select, selected, sortTasks, state, subtasks, task, tint} from './state.js';
+import {currentToast, dismiss, edit, filters, groupBy, isProject, isWithin, link, load, navigate, onChange, page, pathOf, projectOf, query, refresh, select, selected, sortTasks, state, subtasks, tint} from './state.js';
 import {countSessions} from './text.js';
 import {hours} from './time.js';
 
@@ -60,26 +61,26 @@ function subject() {
   return params.get('project') === 'excluded' ? ['Excluded'] : params.has('project') || params.has('task') ? ['No task'] : [];
 }
 
-/** Click a project or task in the title to open it, or the last one to edit it. */
+/** Click a task in the title to open it, or the last one to edit it. */
 function reportTitle() {
   const path = subject();
   const last = path.at(-1);
   if (typeof last === 'string' && path.length === 1) return last;
   const add = (!last || last.name && projectOf(last)) && el('button', {type: 'button', class: 'add title-add', 'data-focus': 'new', 'aria-haspopup': 'dialog',
     title: last ? `New task in ${last.name}` : 'New task', 'aria-label': last ? `New task in ${last.name}` : 'New task',
-    onclick: () => last ? editLabel('tasks', {parent: last.id}) : editLabel('projects')}, '+');
+    onclick: () => last ? editLabel({parent: last.id}) : editLabel()}, '+');
   if (!last) return [pages.report, add];
   return [path.map(row => typeof row === 'string' ? [dot('var(--stripe)'), row] : row !== last ? link(select(row), 'report', dot(tint(row)), row.name) :
     el('button', {type: 'button', class: 'title-edit', 'data-focus': 'edit', 'aria-haspopup': 'dialog', title: `Edit ${row.name}`,
-      onclick: () => editLabel('parent' in row ? 'tasks' : 'projects', row)}, dot(tint(row)), row.name)), add];
+      onclick: () => editLabel(row)}, dot(tint(row)), row.name)), add];
 }
 
 function reportPage() {
-  const {projects, summary, sessions} = state.report;
-  if (!projects.length) return [toolbar(reportTitle()), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
+  const {tasks, summary, sessions} = state.report;
+  if (!tasks.length) return [toolbar(reportTitle()), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
   const outside = query().get('project') === 'none';
   const row = selected();
-  const divided = row && ('config' in row || subtasks(row.id).length > 0) && row;
+  const divided = row && (isProject(row) || subtasks(row.id).length > 0) && row;
   const visible = outside || sessions.some(item => item.status !== 'unclaimed' || item.needs_review);
   return [toolbar(reportTitle()), totals(),
     outside && suggestionPanel(), visible && el('div', {class: 'report-overview'}, chart(groupBy() !== 'task'), pie()),
@@ -147,42 +148,49 @@ function homeLink() {
 const COLLAPSED = 'collapsed-tasks';
 const collapsed = new Set(JSON.parse(localStorage.getItem(COLLAPSED) ?? '[]'));
 
+const saveCollapsed = () => localStorage.setItem(COLLAPSED, JSON.stringify([...collapsed]));
+
 let showArchived = false;
 
 /**
- * List projects with their tasks below them. `changed` renders the list again, and
+ * List all tasks. `changed` renders the list again, and
  * `prefix` tells apart what can be focused in the two places which show it.
  */
 function shortcuts(prefix, changed = show) {
   const active = selectedShortcut();
-  const {projects = [], tasks = [], project_seconds: projectTimes = {}, task_seconds: taskTimes = {}, review_counts: reviews = {}} = state.report ?? {};
-  const all = [...projects, ...tasks];
+  const {tasks: all = [], project_seconds: projectTimes = {}, task_seconds: taskTimes = {}, review_counts: reviews = {}} = state.report ?? {};
   const isArchived = row => pathOf(row).some(({archived}) => archived);
   const shown = all.filter(row => showArchived || row.id === active || !isArchived(row));
   const rows = sortTasks(all.filter(row => shown.some(other => isWithin(other, row))));
   const visible = rows.filter(row => pathOf(row).slice(0, -1).every(({id}) => !collapsed.has(id)));
-  const line = (key, id, changes, time, row, name) => {
+  const line = (id, changes, time, row, name) => {
     const parent = row && rows.some(other => other.parent === id);
     const open = parent && visible.some(other => other.parent === id);
     const toggle = parent && el('button', {type: 'button', class: 'quiet nav-toggle', 'data-focus': `${prefix}-toggle-${id}`, 'aria-expanded': String(open),
       'aria-label': `Tasks of ${name}`, onclick: () => {
         if (!collapsed.delete(id)) collapsed.add(id);
-        localStorage.setItem(COLLAPSED, JSON.stringify([...collapsed]));
+        saveCollapsed();
         changed();
       }}, '›');
-    const warning = key === 'project' && row && ambiguityButton(row);
+    const warning = row && ambiguityButton(row);
     if (warning) warning.dataset.focus = `${prefix}-${warning.dataset.focus}`;
     const node = el('div', {class: `nav-node ${warning ? 'nav-ambiguous' : ''} ${row && isArchived(row) ? 'nav-archived' : ''}`}, toggle || el('span', {class: 'nav-toggle'}),
-      navLink(`${key}-${id}`, id === active, changes, 'report', row && dot(tint(row)), el('span', {class: 'nav-name'}, name),
+      navLink(`task-${id}`, id === active, changes, 'report', row && dot(tint(row)), el('span', {class: 'nav-name'}, name),
         reviewCount(reviews[id]), time > 0 && el('span', {class: 'sum'}, hours(time))), warning);
-    if (row) node.style.setProperty('--depth', pathOf(row).length - 1);
+    if (row) {
+      node.dataset.task = id;
+      node.style.setProperty('--depth', pathOf(row).length - 1);
+      // Dragging moves the task, not its link.
+      node.querySelector('a').draggable = false;
+    }
     return node;
   };
   const add = parent => {
     const label = parent ? `New task in ${parent.name}` : 'New task';
     const node = el('div', {class: 'nav-node'}, el('span', {class: 'nav-toggle'}),
       el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `${prefix}-new-${parent?.id ?? ''}`, 'aria-haspopup': 'dialog', 'aria-label': label, title: label,
-        onclick: () => parent ? editLabel('tasks', {parent: parent.id}) : editLabel('projects')}, '+ New task'));
+        onclick: () => parent ? editLabel({parent: parent.id}) : editLabel()}, '+ New task'));
+    node.dataset.add = parent?.id ?? '';
     if (parent) node.style.setProperty('--depth', pathOf(parent).length);
     return node;
   };
@@ -196,14 +204,14 @@ function shortcuts(prefix, changed = show) {
     };
     for (const row of visible) {
       while (open.length && !isWithin(row, open.at(-1))) close();
-      nodes.push(line('parent' in row ? 'task' : 'project', row.id, select(row), ('parent' in row ? taskTimes : projectTimes)[row.id], row, row.name));
+      nodes.push(line(row.id, select(row), (isProject(row) ? projectTimes : taskTimes)[row.id], row, row.name));
       if (visible.some(other => other.parent === row.id)) open.push(row);
     }
     while (open.length) close();
     return nodes;
   };
   return el('section', {class: 'nav-group', 'aria-label': 'Tasks'},
-    rows.length > 0 && line('project', 'none', {...select(), project: 'none'}, projectTimes.none, null, 'No task'),
+    rows.length > 0 && line('none', {...select(), project: 'none'}, projectTimes.none, null, 'No task'),
     sections(), rows.length > 0 && add(),
     all.some(isArchived) && el('button', {type: 'button', class: 'quiet nav-archive', 'data-focus': `${prefix}-archived`, onclick: () => {
       showArchived = !showArchived;
@@ -263,6 +271,12 @@ const release = () => setTimeout(() => {
 window.addEventListener('pointerdown', () => { pressed = true; }, true);
 window.addEventListener('pointerup', release, true);
 window.addEventListener('pointercancel', release, true);
+
+moveTasks(byId('navigation'), id => {
+  if (!collapsed.delete(id)) return;
+  saveCollapsed();
+  show();
+});
 
 onChange(() => {
   if (pressed) postponed = true;

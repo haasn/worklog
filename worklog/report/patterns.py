@@ -21,7 +21,7 @@ UNSPECIFIC = _EXPLICIT | FREE_TEXT - {'data.title_matches'}
 # Names which repeat across repositories, so they do not tell which project it is.
 RELATIVE = {'branch', 'data.worktree', 'data.file', 'data.files'}
 _NAMES = {'title': TITLE, 'window_title': TITLE, 'window_id': 'data.app'}
-_PROJECT = {'name': str, 'color': str, 'archived': bool, 'over': list}
+_TASK = {'parent': str, 'name': str, 'color': str, 'archived': bool, 'over': list}
 _SLUG = re.compile(r'[A-Za-z0-9_-]+')
 # Stands in for the project of excluded activity.
 EXCLUDED = 'excluded'
@@ -227,30 +227,33 @@ def parse_exclude(config: dict) -> dict[str, list[str]]:
         raise ValueError(f'[exclude]: {exc}') from None
 
 
-def parse_projects(config: dict) -> list[dict]:
-    tables = config.get('project', {})
+def parse_tasks(tables: object) -> list[dict]:
+    """Read the tasks in tables by their ID. Those without a parent are projects.
+
+    A parent can be missing, as tasks stay when their project is deleted.
+    """
     if not isinstance(tables, dict):
-        raise ValueError('expected [project.NAME] sections')
+        raise ValueError('expected a table for each task')
     result = []
     names = set()
     for slug, table in tables.items():
         try:
             if not _SLUG.fullmatch(slug) or slug in _RESERVED:
-                raise ValueError('expected letters, digits, dashes and underscores as the ID of a project')
-            result.append(_parse_project(slug, table))
+                raise ValueError('expected letters, digits, dashes and underscores as the ID of a task')
+            row = _parse_task(slug, table)
+            if (name := (row['parent'], row['name'].casefold())) in names:
+                raise ValueError(f'{row["name"]} already exists')
         except ValueError as exc:
-            raise ValueError(f'[project.{slug}]: {exc}') from None
-        name = result[-1]['name'].casefold()
-        if name in names:
-            raise ValueError(f'[project.{slug}]: another project has the same name')
+            raise ValueError(f'[{slug}]: {exc}') from None
         names.add(name)
+        result.append(row)
     return result
 
 
-def _parse_project(slug: str, table: object) -> dict:
+def _parse_task(slug: str, table: object) -> dict:
     if not isinstance(table, dict):
         raise ValueError('expected a table')
-    for key, expected in _PROJECT.items():
+    for key, expected in _TASK.items():
         if key in table and type(table[key]) is not expected:
             raise ValueError(f'invalid {key}')
     name, color, over = table.get('name', slug).strip(), table.get('color'), table.get('over', [])
@@ -260,6 +263,6 @@ def _parse_project(slug: str, table: object) -> dict:
         raise ValueError('color must be a #RRGGBB color')
     if not all(isinstance(other, str) for other in over):
         raise ValueError('over must be a list of projects')
-    patterns = validate_patterns({key: value for key, value in table.items() if key not in _PROJECT})
-    return {'id': slug, 'name': name, 'color': color, 'archived': table.get('archived', False), 'over': over,
-            'patterns': patterns, 'config': table}
+    patterns = validate_patterns({key: value for key, value in table.items() if key not in _TASK})
+    return {'id': slug, 'name': name, 'parent': table.get('parent'), 'color': color, 'archived': table.get('archived', False),
+            'over': over, 'patterns': patterns, 'config': table}

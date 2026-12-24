@@ -359,15 +359,15 @@ def index(items: Iterable[Entry]) -> Lookup:
 
 def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup | None = None) -> list[Owners]:
     """Decide who owns each entry. Pass the index of the same entries to only search for new patterns."""
-    projects = {project['id']: set(project['over']) for project in records['projects']}
-    tree = Tree(records['projects'], records['tasks'])
+    tree = Tree(records['tasks'])
+    projects = {project['id']: set(project['over']) for project in tree.projects}
     overrides = {tuple(entry['ref']): entry['project_id'] for entry in records['entries']
-                 if entry['project_id'] is None or entry['project_id'] in projects}
+                 if entry['project_id'] is None or entry['project_id'] in tree}
     if found is None:
         found = index(items)
-    rows = [(kind, record) for kind in ('projects', 'exclude', 'tasks') for record in records[kind]
-            if kind != 'tasks' or record['id'] in tree]
-    rows += [('claims', {'id': ('claims', record['id']), 'patterns': claiming(record['patterns'])}) for kind, record in rows if kind == 'tasks']
+    rows = [(kind, record) for kind, found_records in (
+        ('projects', tree.projects), ('exclude', records['exclude']), ('tasks', tree.tasks)) for record in found_records]
+    rows += [('claims', {'id': ('claims', record['id']), 'patterns': claiming(record['patterns'])}) for record in tree.tasks]
     matches = found.find(record for _, record in rows)
     # Which records match each entry. Many entries have the same matches, so only decide once for those.
     groups: dict[int, list[tuple[int, bool]]] = defaultdict(list)
@@ -382,7 +382,7 @@ def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup |
             kind, record = rows[position]
             ids[kind, strong].add(record['id'])
         if override:
-            owners = frozenset(override) - {None}
+            owners = frozenset(tree.path(override[0])[:1])
         elif ids['exclude', True] or ids['exclude', False] and not (ids['projects', True] or ids['claims', True]):
             return Owners(frozenset((EXCLUDED,)))
         else:
@@ -390,6 +390,10 @@ def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup |
                 tree.root(task) for _, task in ids['claims', True] or ids['claims', False]}
             owners = prefer(frozenset(known), projects)
         inside = [{task for task in ids['tasks', strong] if tree.root(task) in owners} for strong in (True, False)]
+        if override and tree.is_task(override[0]):
+            # A project when it was chosen, which has become part of another one.
+            found_below = {task for task in inside[0] or inside[1] if override[0] in tree.path(task)}
+            return Owners(owners, tree.best(found_below | set(override)))
         # A project chosen by hand stays, and so does one with more than a mention of a task elsewhere.
         claimed = set() if override else {task for task in ids['tasks', True] if tree.over(task) & owners}
         if claimed := claimed - inside[0]:
@@ -440,14 +444,14 @@ def converse(items: list[Entry], owners: list[Owners], records: dict[str, list[d
     directory, first get the project of the closest prompt, unless it is excluded. A task chosen by hand for a session also
     counts as the one of its prompts without a task, but not in other edited sessions, where it was not chosen.
     """
-    tree = Tree(records['projects'], records['tasks'])
+    tree = Tree(records['tasks'])
     talks: dict[str, list[int]] = defaultdict(list)
     for number, entry in enumerate(items):
         if entry.event['type'].startswith('agent.'):
             talks[_conversation(entry.event)].append(number)
     if found is None:
         found = index(items)
-    strong = {task: matches.strong for task, matches in found.find(records['tasks']).items()}
+    strong = {task: matches.strong for task, matches in found.find(tree.tasks).items()}
     chosen = {tuple(entry['ref']) for entry in records['entries']}
     labelled = _labelled(items, records, tree)
     result = list(owners)

@@ -96,7 +96,7 @@ class ConfigTest(unittest.TestCase):
 
     def test_edit_tables(self):
         def edit(*changes):
-            edit_tables(list(changes), lambda config: None)
+            edit_tables(self.file, list(changes), lambda config: None)
             return self.file.read_text()
 
         table = ('project', 'a')
@@ -113,6 +113,9 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(edit((table, None, after)), '# top\n# about b\n[project.b]\nname = "B"\n')
         self.assertEqual(edit((('project', 'b'), None, {'name': 'B'})), '# top\n# about b\n')
         self.assertEqual(edit((table, {'name': 'A'}, None)), '# top\n# about b\n\n[project.a]\nname = "A"\n')
+        # Removing the only key of a source must not depend on how deep the table is.
+        self.file.write_text('[a]\ngit.branch = "x"\n')
+        self.assertEqual(edit((('a',), {}, {'git': {'branch': 'x'}})), '[a]\n')
 
     def test_edit_tables_refuses_unusual_layouts(self):
         for text in ('[project]\na.name = "A"\n', '[project.a]\nname = """A"""\n', '[project]\na = {name = "A"}\n',
@@ -121,5 +124,5 @@ class ConfigTest(unittest.TestCase):
             value = tomllib.loads(text)['project']['a']
             changed = {'name': 'B'} | ({'git': {'branch': 'y'}} if 'git' in value else {})
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'manually'):
-                edit_tables([(('project', 'a'), changed, value)], lambda config: None)
+                edit_tables(self.file, [(('project', 'a'), changed, value)], lambda config: None)
             self.assertEqual(self.file.read_text(), text)

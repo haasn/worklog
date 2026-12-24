@@ -3,7 +3,7 @@ import {el, external} from './dom.js';
 import {fieldName, patternName, rank} from './fields.js';
 import {addRegex, patternKey, valueRegex} from './patterns.js';
 import {pickRule, regexText} from './rule-picker.js';
-import {project, projectOf, task} from './state.js';
+import {projectOf, task} from './state.js';
 import {describeMatches} from './text.js';
 import {showSheet} from './ui.js';
 
@@ -22,7 +22,7 @@ export async function askRules(anchor, {title, action, describe = () => '', patt
   // If the sessions have changed, labelling them fails with the same message.
   const {attributes} = await post('/api/evidence', {ids, patterns, parent, over, ...(owner && {project_id: owner})}).catch(() => ({attributes: []}));
   if (!attributes.length) return onsubmit(null);
-  const projects = projectOf(task(parent) ?? project(parent))?.id ?? '';
+  const projects = projectOf(task(parent))?.id ?? '';
   const matches = el('p', {class: 'hint', 'aria-live': 'polite'});
   let generation = 0;
   let timer;

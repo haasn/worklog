@@ -23,53 +23,55 @@ export const page = () => location.hash === '#settings' ? 'settings' : 'report';
 export const timezone = () => state.report?.policy.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const currentToast = () => toast;
 
-/** Find a project or task by ID, or by path or name as accepted in links. */
+/** Projects are the tasks at the top. */
+export const isProject = row => row.parent == null;
+export const projects = () => state.report.tasks.filter(isProject);
+
+/** Find a task by ID, or by path or name as accepted in links. */
 const find = (rows, id) => rows.find(row => row.id === id) ?? (id && rows.find(row => pathOf(row).map(({name}) => name).join('/') === id)) ?? rows.find(row => row.name === id);
-export const project = id => find(state.report.projects, id);
+export const project = id => find(projects(), id);
 export const task = id => find(state.report.tasks, id);
 
 export const subtasks = id => state.report.tasks.filter(row => row.parent === id);
 
-/** List a project or task after everything above it. */
+/** List a task after everything above it. */
 export function pathOf(row) {
   const path = [];
-  for (let next = row; next && !path.includes(next); next = state.report.tasks.find(other => other.id === next.parent) ?? state.report.projects.find(other => other.id === next.parent)) path.unshift(next);
+  for (let next = row; next && !path.includes(next); next = state.report.tasks.find(other => other.id === next.parent)) path.unshift(next);
   return path;
 }
 
-const isTask = row => 'parent' in row;
-
-/** Whether a project or task is another one, or below it. */
+/** Whether a task is another one, or below it. */
 export const isWithin = (row, other) => !!other && pathOf(row).includes(other);
 
 /** The project which a task belongs to, unless that was deleted. */
-export const projectOf = row => pathOf(row).find(other => !isTask(other));
+export const projectOf = row => pathOf(row).find(isProject);
 
 /** Name a task along with those above it, or else a project. */
-export const taskName = row => row && (isTask(row) ? pathOf(row).filter(isTask) : [row]).map(({name}) => name).join(' › ');
+export const taskName = row => row && (isProject(row) ? [row] : pathOf(row).filter(other => !isProject(other))).map(({name}) => name).join(' › ');
 
-/** The project or task which the report is about, if any. */
-export const selected = () => task(query().get('task')) ?? project(query().get('task')) ?? project(query().get('project'));
+/** The task which the report is about, if any. */
+export const selected = () => task(query().get('task')) ?? project(query().get('project'));
 
-/** The query which selects a project or task, or everything. */
-export const select = row => ({project: null, task: null, subtask: null, ...(row && {[isTask(row) ? 'task' : 'project']: row.id})});
+/** The query which selects a task, or everything. */
+export const select = row => ({project: null, task: row?.id ?? null, subtask: null});
 
-/** The most specific project or task which a part of a session surely belongs to. */
+/** The most specific task which a part of a session surely belongs to. */
 export function nodeOf(part) {
   const [first, ...rest] = (part.task_id ? [part.task_id] : part.candidates).map(id => pathOf(task(id)));
   return first?.findLast(row => rest.every(path => path.includes(row))) ?? project(part.project_id);
 }
 
-/** Name a project or task along with everything above it. */
+/** Name a task along with everything above it. */
 export const pathName = row => pathOf(row).map(({name}) => name).join(' › ');
 
-/** The color to show for a project or task, which has some of those above it. */
+/** The color to show for a task, which has some of those above it. */
 export function tint(row) {
   const [own, ...above] = pathOf(row).reverse();
   return above.reduce((color, parent) => `color-mix(in oklab, ${shade(parent.color)} 25%, ${color})`, shade(own?.color));
 }
 
-/** Sort projects or tasks below their parent, those with subtasks first and then by name. */
+/** Sort tasks below their parent, those with subtasks first and then by name. */
 export function sortTasks(rows) {
   const paths = new Map(rows.map(row => [row, pathOf(row)]));
   const divided = new Set(rows.filter(row => !row.archived).map(row => row.parent));
@@ -163,12 +165,9 @@ export function refresh() {
   if (!request && Date.now() - loadedAt > 60_000) load();
 }
 
-/** Filter by the ID of a record which is about to change, or no longer if it is about to be deleted. */
-export function keepFilter(kind, id, deleted) {
-  const params = query();
-  const lookup = {project, task}[kind];
-  if (!params.has(kind) || lookup(params.get(kind))?.id !== id) return;
-  history.replaceState(null, '', href({[kind]: deleted ? null : id}));
+/** Select a task by its ID if it is about to change, or no longer if it is about to be deleted. */
+export function keepSelected(id, deleted) {
+  if (selected()?.id === id) history.replaceState(null, '', href({project: null, task: deleted ? null : id}));
 }
 
 export function dismiss() {
