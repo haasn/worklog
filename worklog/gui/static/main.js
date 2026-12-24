@@ -67,11 +67,11 @@ function reportTitle() {
   if (typeof last === 'string' && path.length === 1) return last;
   const add = (!last || last.name && projectOf(last)) && el('button', {type: 'button', class: 'add title-add', 'data-focus': 'new', 'aria-haspopup': 'dialog',
     title: last ? `New task in ${last.name}` : 'New task', 'aria-label': last ? `New task in ${last.name}` : 'New task',
-    onclick: () => last ? editLabel('tasks', {parent: last.id}) : editLabel('projects')}, '+');
+    onclick: () => last ? editLabel({parent: last.id}) : editLabel()}, '+');
   if (!last) return [pages.report, add];
   return [path.map(row => typeof row === 'string' ? [dot('var(--stripe)'), row] : row !== last ? link(select(row), 'report', dot(tint(row)), row.name) :
     el('button', {type: 'button', class: 'title-edit', 'data-focus': 'edit', 'aria-haspopup': 'dialog', title: `Edit ${row.name}`,
-      onclick: () => editLabel(isProject(row) ? 'projects' : 'tasks', row)}, dot(tint(row)), row.name)), add];
+      onclick: () => editLabel(row)}, dot(tint(row)), row.name)), add];
 }
 
 function reportPage() {
@@ -181,7 +181,7 @@ function shortcuts(prefix, changed = show) {
     const label = parent ? `New task in ${parent.name}` : 'New task';
     const node = el('div', {class: 'nav-node'}, el('span', {class: 'nav-toggle'}),
       el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `${prefix}-new-${parent?.id ?? ''}`, 'aria-haspopup': 'dialog', 'aria-label': label, title: label,
-        onclick: () => parent ? editLabel('tasks', {parent: parent.id}) : editLabel('projects')}, '+ New task'));
+        onclick: () => parent ? editLabel({parent: parent.id}) : editLabel()}, '+ New task'));
     if (parent) node.style.setProperty('--depth', pathOf(parent).length);
     return node;
   };

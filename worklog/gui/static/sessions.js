@@ -65,7 +65,7 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
   });
   const create = parent => name => ({label: `Create “${name}”${parent ? ` in ${parent.name}` : '…'}`, pick: () => {
     const row = {name, color: newColor(parent), over: [], parent: parent?.id};
-    if (!parent) editLabel('tasks', row);
+    if (!parent) editLabel(row);
     else if (onpick) edit(`Created ${name}`, saveTasks({...row, id: newTaskId(name)})).then(([result]) => onpick(result.saved[0].id, name)).catch(() => {});
     else label({...row, id: newTaskId(name)});
   }});
@@ -399,7 +399,7 @@ function taskReasons(parts, rules) {
     [...chosen].map(([id, byHand]) => {
       const row = task(id), found = byHand ? [] : rules.filter(rule => rule.task_id === id);
       return el('div', {class: 'session-reason'},
-        action([dot(tint(row)), taskName(row) ?? id], () => editLabel('tasks', row),
+        action([dot(tint(row)), taskName(row) ?? id], () => editLabel(row),
           {class: 'quiet', title: 'Edit the task and its rules', 'aria-haspopup': 'dialog', disabled: !row}),
         found.length ? el('ul', null, found.map(({key, regex, values, distinct, count, start}) => el('li', null,
           key === 'conversation' ? el('div', null, 'Same conversation as other work on it') : el('div', null, el('small', null, patternName(key)), ' ', regexText(regex)),
