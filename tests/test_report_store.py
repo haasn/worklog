@@ -16,7 +16,7 @@ class ReportStoreTest(unittest.TestCase):
     def test_round_trip(self):
         self.assertEqual(load_records(self.root), {'tasks': [], 'sessions': [], 'entries': []})
         self.assertFalse(self.reporting.exists())
-        task = save_record(self.root, 'tasks', {'name': 'Maintenance', 'color': '#a0B1c2', 'projects': ['work'], 'patterns': {'git': {'branch': 'x'}, 'match': ['y']}})
+        task = save_record(self.root, 'tasks', {'name': 'Maintenance', 'color': '#a0B1c2', 'parent': 'work', 'patterns': {'git': {'branch': 'x'}, 'match': ['y']}})
         self.assertEqual(task['patterns'], {'git.branch': ['x'], 'match': ['y']})
         session = save_record(self.root, 'sessions', {
             'start': '2025-01-01T10:00:00+00:00', 'end': '2025-01-01T11:00:00Z', 'task_id': task['id'],
@@ -28,6 +28,14 @@ class ReportStoreTest(unittest.TestCase):
             path = self.reporting / kind / f'{record["id"]}.json'
             self.assertEqual(json.loads(path.read_bytes()), record)
             self.assertEqual(record['v'], 1)
+
+    def test_tasks_linked_to_several_projects_belong_to_the_first(self):
+        top, sub = (save_record(self.root, 'tasks', {'name': name, 'parent': 'work'}) for name in ('Top', 'Sub'))
+        for task, fields in ((top, {'projects': ['b', 'a']}), (sub, {'projects': ['b', 'a'], 'parent': top['id']})):
+            old = {key: value for key, value in task.items() if key not in ('parent', 'over')} | fields
+            (self.reporting / 'tasks' / f'{task["id"]}.json').write_text(json.dumps(old))
+        self.assertEqual({row['name']: (row['parent'], row['over']) for row in load_records(self.root)['tasks']},
+                         {'Top': ('b', ['a']), 'Sub': (top['id'], [])})
 
     def test_save_record_does_not_overwrite_a_supplied_creation_id(self):
         identity = 'a' * 32
@@ -97,8 +105,8 @@ class ReportStoreTest(unittest.TestCase):
             ('tasks', {'name': 'Task', 'archived': 'false'}),
             ('tasks', {'name': 'Task', 'id': '../activity'}),
             ('tasks', {'name': 'Task', 'color': 'red; invalid'}),
-            ('tasks', {'name': 'Task', 'projects': ['']}),
-            ('tasks', {'name': 'Task', 'parent': 'Other'}),
+            ('tasks', {'name': 'Task', 'over': ['']}),
+            ('tasks', {'name': 'Task', 'parent': ''}),
             ('projects', {'name': 'work'}),
             ('tasks', {'name': 'work', 'patterns': {'branch': '['}}),
             ('sessions', dict(session, end=session['start'])),

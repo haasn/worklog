@@ -16,6 +16,7 @@ from .patterns import EXCLUDED, TITLE, Patterns, Reason
 from .periods import CALENDAR, calendar_slices, midnight, next_date, parse_date
 from .projects import SELECTORS, selector_path, selector_value
 from .sessions import NONE, SEVERAL, Part, Session
+from .tree import Tree
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _RAW = ('source', 'machine', 'repository', 'branch')
@@ -38,6 +39,7 @@ class Ledger(NamedTuple):
     sessions: list[Session]
     records: dict[str, list[dict]]
     policy: dict
+    tree: Tree
 
 
 @dataclass(frozen=True)
@@ -342,7 +344,7 @@ def report(ledger: Ledger, query: Query) -> dict:
     names = {row['id']: row['name'] for kind in ('projects', 'tasks') for row in ledger.records[kind]}
     names[SEVERAL] = 'Several projects'
     increment = _increment(ledger.policy)
-    parents = {row['id']: row['parent'] for row in ledger.records['tasks'] if row.get('parent')}
+    parents = {row['id']: path[1] for row in ledger.records['tasks'] if len(path := ledger.tree.path(row['id'])) > 2}
     totals = dict.fromkeys(('actual', 'rounded', 'elapsed', 'unassigned', 'conflict', 'excluded', 'unclaimed'), 0.0)
     rows: dict[tuple, _Row] = {}
     # Rounded time regardless of any filters, except that unclaimed time is not rounded.

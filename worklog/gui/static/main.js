@@ -96,7 +96,7 @@ function breakdown() {
     const record = {project, task, subtask: task}[key]?.(row[`${key}_id`]);
     if (key === 'subtask') {
       if (value != null) return link({task: record?.id ?? value, subtask: null}, 'report', record && dot(record.color), value);
-      const divided = 'task_id' in row ? row.task_id && subtasks(row.task_id).length : state.report.tasks.some(item => item.parent);
+      const divided = 'task_id' in row ? row.task_id && subtasks(row.task_id).length : state.report.tasks.some(item => task(item.parent));
       return divided ? link({subtask: 'none', ...(row.task_id && {task: row.task_id})}, 'report', 'No subtask') : el('span', {class: 'muted'}, '—');
     }
     if (row.project_id === 'several' && key === 'project') return el('span', null, value);
@@ -250,7 +250,7 @@ function shortcutGroups(manage) {
     const item = (id, row) => {
       const node = navLink(`${key}-${id}`, id === active, {[key]: id}, 'report', row && dot(row.color),
         el('span', {class: 'nav-name'}, row?.name ?? none), key === 'project' && row && reviewCount(state.report.review_counts[id]), times[id] > 0 && el('span', {class: 'sum'}, hours(times[id])));
-      if (row?.parent) node.classList.add('nav-sub');
+      if (task(row?.parent)) node.classList.add('nav-sub');
       const warning = key === 'project' && row && ambiguityButton(row);
       if (!warning) return node;
       if (manage) warning.dataset.focus = `nav-${warning.dataset.focus}`;

@@ -17,6 +17,7 @@ from .matching import SECOND, Entry, Owners
 from .overview import Ledger, stamp
 from .patterns import EXCLUDED, TITLE, UNSPECIFIC, Lookup, Patterns, Reason, Titles, parse_exclude, parse_projects
 from .projects import git_projects
+from .tree import Tree
 
 # Attributes worth suggesting for a new project. Others are shared or too specific.
 _SUGGESTED = ('project', 'data.repository', 'data.cwd', 'data.title_matches')
@@ -114,22 +115,7 @@ def _ambiguous(owners: Iterable[Owners]) -> dict[str, list[str]]:
 
 
 def _load_records(config: dict) -> dict[str, list[dict]]:
-    """Load the projects and records, without the links of tasks to deleted projects or parents.
-
-    A task with no other projects keeps them, as it would match in every project otherwise.
-    """
-    projects = parse_projects(config)
-    known = {project['id'] for project in projects}
-    records = store.load_records(data_path())
-    for task in records['tasks']:
-        task['projects'] = [project for project in task['projects'] if project in known] or task['projects']
-    tasks = {task['id'] for task in records['tasks']}
-    parents = {task['id']: task['parent'] for task in records['tasks'] if task.get('parent') in tasks}
-    for task in records['tasks']:
-        # Edits on several machines can nest tasks more deeply.
-        if task['id'] not in parents or parents[task['id']] in parents:
-            task.pop('parent', None)
-    return {'projects': projects, **records}
+    return {'projects': parse_projects(config), **store.load_records(data_path())}
 
 
 class Workspace:
@@ -154,7 +140,7 @@ class Workspace:
         trailers = inherited(config)
         key: object = (self._journal.revision, sources(config).get('activitywatch'), trailers,
                        [(row['id'], row['patterns'], row['over']) for row in records['projects']],
-                       [(row['id'], row['patterns'], row['projects'], row.get('parent')) for row in records['tasks']],
+                       [(row['id'], row['patterns'], row['parent'], row['over']) for row in records['tasks']],
                        records['exclude'], records['entries'])
         if self._matches[0] != key:
             self._reveal(trailers, Titles(config, records['projects'] + records['tasks'] + records['exclude']))
@@ -172,7 +158,7 @@ class Workspace:
         key = key, grace, block, lead, records['sessions']
         if self._sessions[0] != key:
             self._sessions = key, sessions.build(entries, owners, records, grace, block, lead, self._segments)
-        return Ledger(entries, owners, self._sessions[1], records, policy)
+        return Ledger(entries, owners, self._sessions[1], records, policy, Tree(records['projects'], records['tasks']))
 
     def _reveal(self, trailers: Iterable[str], titles: Titles) -> None:
         """Update the entries, unless only rules which cannot affect them have changed."""
@@ -272,9 +258,9 @@ class Workspace:
         found: dict[str, dict] = {}
         with self._lock:
             ledger = self._ledger()
-            links = {row['id']: set(row['projects']) for row in ledger.records['tasks']}
             matcher = Patterns(ledger.records['tasks'])
-            parents = {row['parent'] for row in ledger.records['tasks'] if row.get('parent')}
+            tree = ledger.tree
+            parents = {row['parent'] for row in ledger.records['tasks']}
             for entry, owner in zip(ledger.entries, ledger.owners):
                 if ((name := entry.event.get('branch')) is None or EXCLUDED in owner.projects
                         or scope is not None and not scope & owner.projects):
@@ -284,7 +270,7 @@ class Workspace:
                 row['last'] = entry.start
                 row['projects'] |= owner.projects
                 tasks = {task for task in matcher(entry.event['source'], (('branch', name),)).best
-                         if not links[task] or links[task] & owner.projects}
+                         if task in tree and {tree.root(task), *tree.over(task)} & owner.projects}
                 row['parents'] |= tasks & parents
                 row['task'] = row['task'] or bool(tasks - parents)
         rows = sorted((row for row in found.values() if pattern.search(row['branch'])), key=lambda row: -row['last'])
@@ -294,17 +280,19 @@ class Workspace:
         """Count what a draft would match, and which other projects also match.
 
         Also count what now belongs to projects, and would not if it were excluded.
+        A draft with a `parent` is a task, which only matches within its projects.
         """
         draft = _draft(body, 'id')
         matcher = Patterns([dict(draft, id='draft')])
-        scope = set(draft['projects'])
         with self._lock:
             ledger = self._ledger()
+            scope, over = _scope(ledger, draft)
             entries, owners, lookup = ledger.entries, ledger.owners, self._revealed[2]
             own = lookup.search(draft['patterns'])
             rows = [row for row in ledger.records['projects'] if row['id'] != body.get('id')]
             others = Patterns(rows)
-            matched = sorted(number for number in own.strong | own.weak if not scope or scope & owners[number].projects)
+            matched = sorted(number for number in own.strong | own.weak if not scope or scope & owners[number].projects
+                             or number in own.strong and over & owners[number].projects)
             found = {row['id']: lookup.search(row['patterns']) for row in rows}
             certain = set().union(*(strong for strong, _ in found.values()))
             shared: Counter[str] = Counter()
@@ -345,12 +333,12 @@ class Workspace:
         if part is not None and not isinstance(part, str):
             raise ValueError('expected a project ID')
         matcher = Patterns([dict(draft, id='draft')])
-        scope = set(draft['projects'])
-        skipped = UNSPECIFIC | ({'project', 'repository'} if scope else set())
+        skipped = UNSPECIFIC | ({'project', 'repository'} if draft['parent'] else set())
         counts: dict[str, Counter[str]] = {}
         links: dict[matching.Attribute, dict[str, str]] = {}
         with self._lock:
             ledger = self._ledger()
+            scope = frozenset().union(*_scope(ledger, draft))
             found = {item.index: item.owners for identity in body['ids'] for item in find_session(ledger, identity).items}
             for index, owner in found.items():
                 if scope and not scope & owner.projects or part is not None and part not in (owner.projects or {sessions.NONE}):
@@ -421,10 +409,20 @@ class Workspace:
 
 
 def _draft(body: dict, *others: str) -> dict:
-    if body.keys() - {'patterns', 'projects', *others}:
-        raise ValueError('expected patterns and optional projects')
+    if body.keys() - {'patterns', 'parent', 'over', *others}:
+        raise ValueError('expected patterns, and an optional parent')
     return store.validate_record('tasks', {'name': 'draft', 'patterns': body.get('patterns'),
-                                           'projects': body.get('projects', [])})
+                                           'parent': body.get('parent'), 'over': body.get('over', [])})
+
+
+def _scope(ledger: Ledger, draft: dict) -> tuple[frozenset[str], frozenset[str]]:
+    """Return the project of a draft task, and the others it can claim work from."""
+    if (parent := draft['parent']) is None:
+        return frozenset(), frozenset()
+    if parent not in ledger.tree:
+        raise ValueError('expected a project or task as the parent')
+    project = ledger.tree.root(parent)
+    return frozenset((project,)), ledger.tree.over(parent).union(draft['over']) - {project}
 
 
 def _compile(regex: str) -> re.Pattern[str]:

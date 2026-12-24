@@ -3,6 +3,7 @@ import {el, external} from './dom.js';
 import {fieldName, patternName, rank} from './fields.js';
 import {addRegex, patternKey, valueRegex} from './patterns.js';
 import {pickRule, regexText} from './rule-picker.js';
+import {project, projectOf, task} from './state.js';
 import {describeMatches} from './text.js';
 import {showSheet} from './ui.js';
 
@@ -17,10 +18,11 @@ const order = field => field === 'branch' ? -1 : rank(field);
  * number of rules, and `describe` adds to what they match. With `owner`, only
  * that project of the sessions counts.
  */
-export async function askRules(anchor, {title, action, describe = () => '', patterns = {}, projects = [], ids, owner, onsubmit}) {
+export async function askRules(anchor, {title, action, describe = () => '', patterns = {}, parent, over, ids, owner, onsubmit}) {
   // If the sessions have changed, labelling them fails with the same message.
-  const {attributes} = await post('/api/evidence', {ids, patterns, projects, ...(owner && {project_id: owner})}).catch(() => ({attributes: []}));
+  const {attributes} = await post('/api/evidence', {ids, patterns, parent, over, ...(owner && {project_id: owner})}).catch(() => ({attributes: []}));
   if (!attributes.length) return onsubmit(null);
+  const projects = projectOf(task(parent) ?? project(parent))?.id ?? '';
   const matches = el('p', {class: 'hint', 'aria-live': 'polite'});
   let generation = 0;
   let timer;
@@ -36,7 +38,7 @@ export async function askRules(anchor, {title, action, describe = () => '', patt
     if (count) timer = setTimeout(async () => {
       let text;
       try {
-        const result = await post('/api/match', {patterns: added(), projects});
+        const result = await post('/api/match', {patterns: added(), parent, over});
         text = describeMatches(result, count > 1) + describe(result);
       } catch (error) {
         text = error.message;
@@ -48,7 +50,7 @@ export async function askRules(anchor, {title, action, describe = () => '', patt
   const rows = attributes.sort((a, b) => order(a.field) - order(b.field) || b.count - a.count).map(({field, value, count, url, title}) => {
     const rule = {key: patternKey(field), regex: valueRegex(field, value)};
     const change = el('button', {type: 'button', class: 'quiet evidence-regex', hidden: true, 'aria-haspopup': 'dialog',
-      'aria-label': `Edit rule for ${fieldName(field)} ${value}`, onclick: () => pickRule(change, {...rule, projects: projects.join(), onpick: (key, regex) => {
+      'aria-label': `Edit rule for ${fieldName(field)} ${value}`, onclick: () => pickRule(change, {...rule, projects, onpick: (key, regex) => {
         Object.assign(rule, {key, regex});
         showRule();
         update();

@@ -1,6 +1,7 @@
 """Turn requested edits into changed records and config tables."""
 
 import json
+from collections.abc import Iterable
 from datetime import datetime
 from hashlib import sha256
 from uuid import NAMESPACE_URL, uuid4, uuid5
@@ -13,7 +14,7 @@ from .patterns import EXCLUDED
 
 Change = tuple[str, dict]
 ConfigChange = tuple[tuple[str, ...], dict | None, dict | None]
-_FIELDS = ('name', 'color', 'archived', 'patterns', 'projects', 'parent')
+_FIELDS = ('name', 'color', 'archived', 'patterns', 'over', 'parent')
 
 
 def _identity(kind: str, *parts: str) -> str:
@@ -80,17 +81,18 @@ def edit_task(ledger: Ledger, body: dict) -> list[Change]:
     if body.keys() - {'v', 'id', 'revision', 'deleted', *_FIELDS}:
         raise ValueError('invalid fields for a task')
     if body.get('deleted'):
-        return [('tasks', {key: body.get(key) for key in ('id', 'revision', 'deleted')})]
+        above = next((row['parent'] for row in ledger.records['tasks'] if row['id'] == body.get('id')), None)
+        return [('tasks', {key: body.get(key) for key in ('id', 'revision', 'deleted')}),
+                *(('tasks', dict(row, parent=above)) for row in ledger.records['tasks'] if row['parent'] == body.get('id'))]
     if not isinstance(body.get('name'), str) or not (name := body['name'].strip()) or name == overview.NONE:
         raise ValueError('enter a name')
     if any(row['name'].casefold() == name.casefold() and row['id'] != body.get('id') for row in ledger.records['tasks']):
         raise ValueError(f'{name} already exists')
-    if (parent := body.get('parent')) is not None:
-        parents = {row['id']: row['parent'] for row in ledger.records['tasks'] if row.get('parent')}
-        if parent == body.get('id') or all(row['id'] != parent for row in ledger.records['tasks']):
-            raise ValueError('expected another task as the parent')
-        if parent in parents or body.get('id') in parents.values():
-            raise ValueError('a subtask cannot have subtasks')
+    if (parent := body.get('parent')) not in ledger.tree or body.get('id') in ledger.tree.path(parent):
+        raise ValueError('choose the project or another task which this is part of')
+    if len(ledger.tree.path(parent)) > 1 and (len(ledger.tree.path(parent)) > 2 or any(
+            row['parent'] == body.get('id') for row in ledger.records['tasks'])):
+        raise ValueError('a subtask cannot have subtasks')
     return [('tasks', dict(body, name=name))]
 
 
@@ -215,14 +217,19 @@ def _snapshot(session: sessions.Session) -> dict:
     return {key: value for key, value in _edit(session).items() if key not in ('v', 'revision', 'deleted')}
 
 
-def _label(session: sessions.Session, task: str | None, projects: list[str] | None) -> dict:
+def _origins(ledger: Ledger, session: sessions.Session, projects: Iterable[str]) -> list[str]:
+    return sessions.origins(session, {None if project == sessions.NONE else project for project in projects},
+                            sessions.projects_of(ledger.tree, ledger.records['tasks']))
+
+
+def _label(ledger: Ledger, session: sessions.Session, task: str | None, projects: list[str] | None) -> dict:
     """Choose the task of a session, or only of some projects in it."""
     owners = {part.project or sessions.NONE for part in session.parts}
     if projects is not None and (not projects or not owners.issuperset(projects)):
         raise ValueError('this session has changed; try again')
     record = _edit(session, excluded=False)
     if projects is not None and len(owners) > 1:
-        return record | {'tasks': {**record.get('tasks', {}), **dict.fromkeys(projects, task)}}
+        return record | {'tasks': {**record.get('tasks', {}), **dict.fromkeys(_origins(ledger, session, projects), task)}}
     record.pop('tasks', None)
     return record | {'task_id': task}
 
@@ -234,17 +241,18 @@ def _ignore(ledger: Ledger, session: sessions.Session, projects: list[str]) -> d
         raise ValueError('this session has changed; try again')
     left = owners.difference(projects)
     record = _edit(session)
-    tasks = {key: task for key, task in record.pop('tasks', {}).items() if key not in projects}
-    links = next((row['projects'] for row in ledger.records['tasks'] if row['id'] == record.get('task_id')), [])
-    if not (left.intersection(links) if links else left):
+    ignored = _origins(ledger, session, projects)
+    tasks = {key: task for key, task in record.pop('tasks', {}).items() if key not in ignored}
+    task = record.get('task_id')
+    if not (ledger.tree.root(task) in left if task in ledger.tree else left):
         record.pop('task_id', None)
-    return record | {'ignored': sorted({*record.get('ignored', ()), *projects})} | ({'tasks': tasks} if tasks else {})
+    return record | {'ignored': sorted({*record.get('ignored', ()), *ignored})} | ({'tasks': tasks} if tasks else {})
 
 
-def _count_again(record: dict, projects: list[str]) -> dict:
-    """Choosing a task says that the session was work on its projects after all."""
+def _count_again(record: dict, project: str | None) -> dict:
+    """Choosing a task says that the session was work on its project after all."""
     result = {key: value for key, value in record.items() if key != 'ignored'}
-    ignored = [project for project in record.get('ignored', ()) if project not in projects]
+    ignored = [other for other in record.get('ignored', ()) if other != project]
     return result | ({'ignored': ignored} if ignored else {})
 
 
@@ -326,9 +334,9 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
         if operation == 'ignore':
             return [('sessions', _ignore(ledger, session, scope(session) or [])) for session in selected]
         if operation == 'label':
-            tasks = [*ledger.records['tasks'], *(record for _, record in saved)]
-            projects = [project for row in tasks if row['id'] == body['task_id'] for project in row.get('projects', ())]
-            return saved + [('sessions', _count_again(_label(session, body['task_id'], scope(session)), projects))
+            task = saved[0][1]['parent'] if saved else body['task_id']
+            project = ledger.tree.root(task) if task in ledger.tree else None
+            return saved + [('sessions', _count_again(_label(ledger, session, body['task_id'], scope(session)), project))
                             for session in selected]
         return [('sessions', _edit(session, excluded=body['excluded'])) for session in selected]
     session = find_session(ledger, body['id'])
@@ -426,7 +434,8 @@ def _merge(ledger: Ledger, selected: list[sessions.Session]) -> list[Change]:
         for session in selected:
             for part in session.parts:
                 if part.chosen:
-                    chosen.setdefault(part.project or sessions.NONE, set()).add(next(iter(part.tasks), None))
+                    for project in _origins(ledger, session, [part.project or sessions.NONE]):
+                        chosen.setdefault(project, set()).add(next(iter(part.tasks), None))
         if kept := {project: next(iter(found)) for project, found in chosen.items() if len(found) == 1}:
             record['tasks'] = kept
     return [*(_remove(session.record) for session in selected[1:] if session.record is not None), ('sessions', record)]

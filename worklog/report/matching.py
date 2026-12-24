@@ -12,6 +12,7 @@ from typing import NamedTuple
 from ..model import TRUNKS, Event
 from .patterns import EXCLUDED, TITLE, Lookup, Titles
 from .projects import SELECTORS, data_values, git_projects, resolve_project, scalar_values, selector_path, selector_value
+from .tree import Tree
 
 Attribute = tuple[str, str]
 _PATHS = {key: selector_path(key) for key in SELECTORS if key != 'project'}
@@ -359,17 +360,13 @@ def index(items: Iterable[Entry]) -> Lookup:
 def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup | None = None) -> list[Owners]:
     """Decide who owns each entry. Pass the index of the same entries to only search for new patterns."""
     projects = {project['id']: set(project['over']) for project in records['projects']}
-    links = {task['id']: projects.keys() & set(task['projects']) for task in records['tasks']}
-    # A task whose projects were all deleted must not start matching everywhere.
-    orphaned = {task['id'] for task in records['tasks'] if task['projects'] and not links[task['id']]}
-    # Tasks with subtasks only get what no other task matches equally well.
-    parents = {task['parent'] for task in records['tasks'] if task.get('parent')}
+    tree = Tree(records['projects'], records['tasks'])
     overrides = {tuple(entry['ref']): entry['project_id'] for entry in records['entries']
                  if entry['project_id'] is None or entry['project_id'] in projects}
     if found is None:
         found = index(items)
     rows = [(kind, record) for kind in ('projects', 'exclude', 'tasks') for record in records[kind]
-            if record['id'] not in orphaned]
+            if kind != 'tasks' or record['id'] in tree]
     matches = found.find(record for _, record in rows)
     # Which records match each entry. Many entries have the same matches, so only decide once for those.
     groups: dict[int, list[tuple[int, bool]]] = defaultdict(list)
@@ -389,10 +386,12 @@ def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup |
             return Owners(frozenset((EXCLUDED,)))
         else:
             owners = prefer(frozenset(ids['projects', True] or ids['projects', False]), projects)
-        tasks = [frozenset(task for task in ids['tasks', strong] if not links[task] or links[task] & owners)
-                 for strong in (True, False)]
-        found = tasks[0] or tasks[1]
-        return Owners(owners, found - parents or found)
+        inside = [{task for task in ids['tasks', strong] if tree.root(task) in owners} for strong in (True, False)]
+        # A project chosen by hand stays, and so does one with more than a mention of a task elsewhere.
+        claimed = set() if override else {task for task in ids['tasks', True] if tree.over(task) & owners}
+        if claimed := claimed - inside[0]:
+            return Owners(frozenset(map(tree.root, claimed)), tree.best(claimed))
+        return Owners(owners, tree.best(inside[0] or inside[1]))
 
     result = [Owners()] * len(items)
     known: dict[tuple, Owners] = {}
@@ -417,13 +416,12 @@ def _conversation(event: Event) -> str:
     return ':'.join((event['source'], *event['id'].split(':')[:2]))
 
 
-def _labelled(items: list[Entry], records: dict[str, list[dict]]) -> dict[int, dict[str, str]]:
+def _labelled(items: list[Entry], records: dict[str, list[dict]], tree: Tree) -> dict[int, dict[str, str]]:
     """Return the tasks by project which were chosen by hand for the session around each entry, if it was edited."""
-    links = {task['id']: task['projects'] or [project['id'] for project in records['projects']] for task in records['tasks']}
     result: dict[int, dict[str, str]] = {}
     for session in records.get('sessions', ()):
-        chosen = {project: session['task_id'] for project in links.get(session.get('task_id'), ())}
-        chosen |= {project: task for project, task in session.get('tasks', {}).items() if task in links}
+        chosen = {tree.root(task): task} if (task := session.get('task_id')) in tree else {}
+        chosen |= {project: task for project, task in session.get('tasks', {}).items() if task in tree}
         start, end = (microseconds(session[key]) for key in ('start', 'end'))
         # An edge set by hand ends before an entry at the same time.
         until = bisect_right if session.get('cover_end') == session['end'] else bisect_left
@@ -439,6 +437,7 @@ def converse(items: list[Entry], owners: list[Owners], records: dict[str, list[d
     directory, first get the project of the closest prompt, unless it is excluded. A task chosen by hand for a session also
     counts as the one of its prompts without a task, but not in other edited sessions, where it was not chosen.
     """
+    tree = Tree(records['projects'], records['tasks'])
     talks: dict[str, list[int]] = defaultdict(list)
     for number, entry in enumerate(items):
         if entry.event['type'].startswith('agent.'):
@@ -447,7 +446,7 @@ def converse(items: list[Entry], owners: list[Owners], records: dict[str, list[d
         found = index(items)
     strong = {task: matches.strong for task, matches in found.find(records['tasks']).items()}
     chosen = {tuple(entry['ref']) for entry in records['entries']}
-    labelled = _labelled(items, records)
+    labelled = _labelled(items, records, tree)
     result = list(owners)
 
     def closest(number: int, others: Iterable[int]) -> int | None:
@@ -462,21 +461,25 @@ def converse(items: list[Entry], owners: list[Owners], records: dict[str, list[d
                 other = closest(number, inside)
                 if other is not None:
                     result[number] = owners[other]
-        known: dict[int, Owners] = {}
+        # The projects whose prompts can have the same task, which can belong to another one.
+        known: dict[int, tuple[frozenset[str], Owners]] = {}
         learned = set()
         for number in numbers:
             if not is_routine(items[number].event):
                 own = owners[number]
                 if any(number in strong[task] for task in own.tasks):
-                    known[number] = own
+                    known[number] = own.projects.union(*map(tree.over, own.tasks)), own
                 elif len(own.projects) == 1 and (task := labelled.get(number, {}).get(*own.projects)):
-                    known[number] = own._replace(tasks=frozenset((task,)))
+                    known[number] = own.projects | {tree.root(task)}, Owners(frozenset((tree.root(task),)), frozenset((task,)))
                     learned.add(number)
         for number in numbers:
             own = result[number]
             if own.projects and not any(number in strong[task] for task in own.tasks):
-                other = closest(number, (other for other in known if not own.projects.isdisjoint(known[other].projects)
+                fixed = items[number].ref in chosen
+                other = closest(number, (other for other, (scope, owner) in known.items()
+                                         if not own.projects.isdisjoint(owner.projects if fixed else scope)
                                          and not (number in labelled and other in learned)))
                 if other is not None:
-                    result[number] = own._replace(tasks=known[other].tasks)
+                    _, owner = known[other]
+                    result[number] = owner if own.projects.isdisjoint(owner.projects) else own._replace(tasks=owner.tasks)
     return result

@@ -27,13 +27,32 @@ export const task = id => find(state.report.tasks, id);
 
 export const subtasks = id => state.report.tasks.filter(row => row.parent === id);
 
-/** Name a task along with the one it belongs to. */
-export const taskName = row => row?.parent ? `${task(row.parent).name} › ${row.name}` : row?.name;
+/** List a project or task after everything above it. */
+export function pathOf(row) {
+  const path = [];
+  for (let next = row; next && !path.includes(next); next = state.report.tasks.find(other => other.id === next.parent) ?? state.report.projects.find(other => other.id === next.parent)) path.unshift(next);
+  return path;
+}
 
-/** Sort tasks by name, with subtasks below their parent. */
+const isTask = row => 'parent' in row;
+
+/** Whether a project or task is another one, or below it. */
+export const isWithin = (row, other) => !!other && pathOf(row).includes(other);
+
+/** The project which a task belongs to, unless that was deleted. */
+export const projectOf = row => pathOf(row).find(other => !isTask(other));
+
+/** Name a task along with those above it, or else a project. */
+export const taskName = row => row && (isTask(row) ? pathOf(row).filter(isTask) : [row]).map(({name}) => name).join(' › ');
+
+/** Sort projects or tasks by name, each below its parent. */
 export function sortTasks(rows) {
-  const top = row => row.parent ? task(row.parent) : row;
-  return [...rows].sort((a, b) => byName(top(a), top(b)) || !!a.parent - !!b.parent || byName(a, b));
+  const paths = new Map(rows.map(row => [row, pathOf(row)]));
+  return [...rows].sort((a, b) => {
+    const [left, right] = [paths.get(a), paths.get(b)];
+    const index = left.findIndex((row, position) => row !== right[position]);
+    return index < 0 ? left.length - right.length : right[index] ? byName(left[index], right[index]) : 1;
+  });
 }
 
 /** Divide the report of a task with subtasks by those. */

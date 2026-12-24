@@ -113,17 +113,17 @@ def _review_tools(server: FastMCP, workspace: Workspace) -> None:
         return workspace.suggestions()
 
     @server.tool(annotations=_READ)
-    def preview_rules(patterns: Patterns, projects: list[str] | None = None,
+    def preview_rules(patterns: Patterns, parent: str | None = None,
                       project_id: str | None = None) -> dict[str, Any]:
         """Count matches and overlapping projects for draft regex rules. Use branch or source.attribute keys;
-        any match is enough. Scope task rules with project IDs, or omit the project being edited from overlap counts."""
-        return workspace.match({'patterns': patterns, 'projects': projects or [], 'id': project_id})
+        any match is enough. Give the parent of a task, or the project being edited to omit it from overlap counts."""
+        return workspace.match({'patterns': patterns, 'parent': parent, 'id': project_id})
 
     @server.tool(annotations=_READ)
-    def suggest_task_rules(ids: list[str], patterns: Patterns | None = None, projects: list[str] | None = None,
+    def suggest_task_rules(ids: list[str], patterns: Patterns | None = None, parent: str | None = None,
                            offset: Offset = 0, limit: Limit = 25) -> dict[str, Any]:
         """Find attributes from selected sessions that a draft task does not yet match."""
-        result = workspace.evidence({'ids': ids, 'patterns': patterns or {}, 'projects': projects or []})
+        result = workspace.evidence({'ids': ids, 'patterns': patterns or {}, 'parent': parent})
         return _page('attributes', result['attributes'], offset, limit)
 
 
@@ -135,8 +135,8 @@ class Definition(ToolInput):
 
 
 class TaskDefinition(Definition):
-    projects: list[str] = Field(default_factory=list)
-    parent: str | None = Field(None, description='ID of the task which this is a subtask of')
+    parent: str = Field(description='ID of the project which this is part of, or of the task which it is a subtask of')
+    over: list[str] = Field(default_factory=list, description='Other projects whose matching work belongs to this task')
 
 
 class ProjectDefinition(Definition):

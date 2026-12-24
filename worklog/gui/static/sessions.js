@@ -10,7 +10,7 @@ import {taskRecord} from './patterns.js';
 import {regexText} from './rule-picker.js';
 import {askRules} from './rules.js';
 import {addSession, adjustTime, canMerge, excludeSessions, mergeSessions, splitSession} from './session-edit.js';
-import {edit, link, project, query, sortTasks, state, task, taskName, timezone, update} from './state.js';
+import {edit, isWithin, link, project, projectOf, query, sortTasks, state, task, taskName, timezone, update} from './state.js';
 import {byName, countSessions, plural} from './text.js';
 import {addDays, dayStart, formatDate, hours, localDate, sessionTimes, timeLabel} from './time.js';
 import {heading, showDialog} from './ui.js';
@@ -31,15 +31,12 @@ const isRuledOut = session => session.parts.every(part => part.project_id === 'e
 /** Match the selected project and task once before processing a list. */
 function reportParts(params = query()) {
   const owner = params.get('project') === 'excluded' ? 'excluded' : project(params.get('project'))?.id ?? null;
-  const label = task(params.get('task'))?.id ?? null;
+  const label = task(params.get('task'));
   // Several subtasks of one task are a choice between those, but still work on that task.
-  const top = part => {
-    const found = new Set((part.task_id ? [part.task_id] : part.candidates).map(id => task(id)?.parent ?? id));
-    return found.size === 1 ? [...found][0] : null;
-  };
+  const tasks = part => (part.task_id ? [part.task_id] : part.candidates).map(task);
   return session => owner === 'excluded' && session.status === 'excluded' ? session.parts : session.parts.filter(part =>
-    (!params.has('project') || owner === part.project_id) && (!params.has('task') || label === part.task_id && label !== null || label === top(part)) &&
-    (!params.has('subtask') || !task(part.task_id)?.parent));
+    (!params.has('project') || owner === part.project_id) && (!params.has('task') || (label ? tasks(part).length > 0 && tasks(part).every(row => row && isWithin(row, label)) : tasks(part).length !== 1)) &&
+    (!params.has('subtask') || !part.task_id || task(part.task_id) === label));
 }
 
 const filtersParts = params => ['project', 'task', 'subtask'].some(key => params.has(key));
@@ -57,13 +54,13 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
   /** Label with a task, which is saved as well if it is new or gets more patterns. */
   const label = row => askRules(anchor, {title: `Also detect ${row.name} by…`,
     action: count => count ? `Assign and add ${plural(count, 'rule', 'rules')}` : 'Assign only',
-    patterns: row.patterns, projects: row.projects, ids, owner: scope.project_id, onsubmit: patterns => change(`Assigned to ${row.name}`, ['session',
+    patterns: row.patterns, parent: row.parent, over: row.over, ids, owner: scope.project_id, onsubmit: patterns => change(`Assigned to ${row.name}`, ['session',
     {op: 'label', ids, ...scope, ...(patterns || !row.id ? {task: taskRecord({...row, ...(patterns && {patterns})})} : {task_id: row.id})}])});
   const tasks = current('tasks');
-  const linked = tasks.filter(row => row.projects.some(id => owners.has(id)));
+  const linked = tasks.filter(row => [projectOf(row)?.id, ...row.over].some(id => owners.has(id)));
   const entry = heading => row => ({
     label: taskName(row), color: row.color, heading, checked: sessions.length === 1 && parts.some(part => part.task_id === row.id),
-    below: row.projects.map(id => project(id)?.name).filter(Boolean).join(', '), pick: () => onpick ? onpick(row.id, taskName(row)) : label(row),
+    below: projectOf(row)?.name, pick: () => onpick ? onpick(row.id, taskName(row)) : label(row),
   });
   const suggested = tasks.filter(row => candidates.includes(row.id));
   const first = linked.filter(row => !suggested.includes(row));
@@ -77,10 +74,11 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
   if (!onpick && sessions.length === 1 && parts.some(part => part.labelled)) items.push({label: 'Back to automatic', heading: 'Change', pick: () => reset(sessions[0])});
   openPicker(anchor, {
     items, label: 'Task', placeholder: tasks.length ? 'Find or create a task…' : 'Name a new task…',
-    create: name => ({label: `Create “${name}”`, pick: () => {
+    create: name => ({label: `Create “${name}”…`, pick: () => {
       const known = [...owners].filter(id => project(id));
-      const row = {name, color: nextColor(state.report.tasks), projects: known.length === 1 ? known : []};
-      if (onpick) edit(`Created ${name}`, ['tasks', row]).then(([result]) => onpick(result.saved[0].id, name)).catch(() => {});
+      const row = {name, color: nextColor(state.report.tasks), over: [], parent: known[0]};
+      if (known.length !== 1) editLabel('tasks', row);
+      else if (onpick) edit(`Created ${name}`, ['tasks', row]).then(([result]) => onpick(result.saved[0].id, name)).catch(() => {});
       else label(row);
     }}),
   });
