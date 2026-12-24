@@ -3,6 +3,7 @@ import {el} from './dom.js';
 import {exclusionList} from './exclude.js';
 import {fieldName, pickAttribute, pickValue} from './fields.js';
 import {ambiguityButton, branchPanel, editLabel, firstRun, suggestionPanel} from './labels.js';
+import {moveTasks} from './move.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {pie} from './pie.js';
@@ -147,6 +148,8 @@ function homeLink() {
 const COLLAPSED = 'collapsed-tasks';
 const collapsed = new Set(JSON.parse(localStorage.getItem(COLLAPSED) ?? '[]'));
 
+const saveCollapsed = () => localStorage.setItem(COLLAPSED, JSON.stringify([...collapsed]));
+
 let showArchived = false;
 
 /**
@@ -166,7 +169,7 @@ function shortcuts(prefix, changed = show) {
     const toggle = parent && el('button', {type: 'button', class: 'quiet nav-toggle', 'data-focus': `${prefix}-toggle-${id}`, 'aria-expanded': String(open),
       'aria-label': `Tasks of ${name}`, onclick: () => {
         if (!collapsed.delete(id)) collapsed.add(id);
-        localStorage.setItem(COLLAPSED, JSON.stringify([...collapsed]));
+        saveCollapsed();
         changed();
       }}, '›');
     const warning = row && ambiguityButton(row);
@@ -174,7 +177,12 @@ function shortcuts(prefix, changed = show) {
     const node = el('div', {class: `nav-node ${warning ? 'nav-ambiguous' : ''} ${row && isArchived(row) ? 'nav-archived' : ''}`}, toggle || el('span', {class: 'nav-toggle'}),
       navLink(`task-${id}`, id === active, changes, 'report', row && dot(tint(row)), el('span', {class: 'nav-name'}, name),
         reviewCount(reviews[id]), time > 0 && el('span', {class: 'sum'}, hours(time))), warning);
-    if (row) node.style.setProperty('--depth', pathOf(row).length - 1);
+    if (row) {
+      node.dataset.task = id;
+      node.style.setProperty('--depth', pathOf(row).length - 1);
+      // Dragging moves the task, not its link.
+      node.querySelector('a').draggable = false;
+    }
     return node;
   };
   const add = parent => {
@@ -182,6 +190,7 @@ function shortcuts(prefix, changed = show) {
     const node = el('div', {class: 'nav-node'}, el('span', {class: 'nav-toggle'}),
       el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `${prefix}-new-${parent?.id ?? ''}`, 'aria-haspopup': 'dialog', 'aria-label': label, title: label,
         onclick: () => parent ? editLabel({parent: parent.id}) : editLabel()}, '+ New task'));
+    node.dataset.add = parent?.id ?? '';
     if (parent) node.style.setProperty('--depth', pathOf(parent).length);
     return node;
   };
@@ -262,6 +271,12 @@ const release = () => setTimeout(() => {
 window.addEventListener('pointerdown', () => { pressed = true; }, true);
 window.addEventListener('pointerup', release, true);
 window.addEventListener('pointercancel', release, true);
+
+moveTasks(byId('navigation'), id => {
+  if (!collapsed.delete(id)) return;
+  saveCollapsed();
+  show();
+});
 
 onChange(() => {
   if (pressed) postponed = true;
