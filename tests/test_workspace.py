@@ -398,6 +398,25 @@ class WorkspaceTest(unittest.TestCase):
         edit(op='label', task_id=task['id'], project_id='other')
         self.assertEqual(edit(op='ignore', project_id='third'), {'work': None})
 
+    def test_sessions_can_be_settled_at_the_top_or_as_not_work(self):
+        self.add('2026-03-03T10', 'other')
+
+        def edit(**body):
+            day = {'date': '2026-03-03'}
+            session, = self.workspace.report(day)['sessions']
+            result = self.workspace.change('session', {'ids': [session['id']], **body}, day)
+            session, = result['report']['sessions']
+            part, = session['parts']
+            return part['project_id'], part['task_id'], part['labelled'], session['status']
+        self.assertEqual(edit(op='ignore', project_id='none'), (None, None, True, 'unclaimed'))
+        # Also not once something matches it.
+        self.configure('other', {'project': 'other'})
+        self.assertEqual(edit(op='ignore', project_id='none'), (None, None, True, 'unclaimed'))
+        self.assertEqual(edit(op='label', task_id='work'), ('work', None, True, 'unassigned'))
+        self.assertEqual(edit(op='label', task_id=self.task['id']), ('work', self.task['id'], True, 'assigned'))
+        self.assertEqual(edit(op='ignore', project_id='work'), (None, None, True, 'unclaimed'))
+        self.assertEqual(edit(op='reset'), ('other', None, False, 'unassigned'))
+
     def test_tasks_of_a_deleted_project_stop_matching(self):
         task = {**self.task, 'patterns': {'project': ['work']}}
         self.task = self.change('tasks', task)['saved'][0]

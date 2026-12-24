@@ -129,6 +129,12 @@ def _task(part: Part) -> str | None:
     return next(iter(part.tasks)) if len(part.tasks) == 1 else None
 
 
+def is_settled(session: Session, part: Part) -> bool:
+    """Whether a part was decided by hand, which outside any project means that it is not work."""
+    return part.chosen or session.unclaimed and session.record is not None and (
+        'task_id' in session.record or 'ignored' in session.record)
+
+
 def _needs_task(ledger: Ledger, session: Session, part: Part, time: int) -> bool:
     """Whether a part needs a decision. Without any tasks, there is nothing to choose from."""
     return bool(time) and not session.unclaimed and (
@@ -297,7 +303,7 @@ def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
         'measured_seconds': _seconds(session.measured),
         'status': status(session, parts), 'task_id': tasks.pop() if len(tasks) == 1 else None,
         'parts': [{'project_id': part.project, 'task_id': _task(part),
-                   'candidates': sorted(part.tasks) if len(part.tasks) > 1 else [], 'labelled': part.chosen,
+                   'candidates': sorted(part.tasks) if len(part.tasks) > 1 else [], 'labelled': is_settled(session, part),
                    'actual_seconds': _seconds(part.elapsed), 'rounded_seconds': _seconds(time),
                    'needs_review': _needs_task(ledger, session, part, time)}
                   for part, time in parts],

@@ -217,11 +217,11 @@ def _snapshot(session: sessions.Session) -> dict:
 
 def _origins(ledger: Ledger, session: sessions.Session, projects: Iterable[str]) -> list[str]:
     return sessions.origins(session, {None if project == sessions.NONE else project for project in projects},
-                            sessions.projects_of(ledger.tree, ledger.records['tasks']))
+                            sessions.projects_of(ledger.tree))
 
 
 def _label(ledger: Ledger, session: sessions.Session, task: str | None, projects: list[str] | None) -> dict:
-    """Choose the task of a session, or only of some projects in it."""
+    """Choose the task of a session, or only of some projects in it. A project means none of its tasks."""
     owners = {part.project or sessions.NONE for part in session.parts}
     if projects is not None and (not projects or not owners.issuperset(projects)):
         raise ValueError('this session has changed; try again')
@@ -233,8 +233,11 @@ def _label(ledger: Ledger, session: sessions.Session, task: str | None, projects
 
 
 def _ignore(ledger: Ledger, session: sessions.Session, projects: list[str]) -> dict:
-    """Stop counting a session for some projects, along with the tasks chosen for them."""
-    owners = {part.project for part in session.parts} - {EXCLUDED}
+    """Stop counting a session for some projects, along with the tasks chosen for them.
+
+    Outside any project, NONE says that it is not work, whatever matches it later.
+    """
+    owners = {part.project or sessions.NONE for part in session.parts} - {EXCLUDED}
     if not projects or not owners.issuperset(projects):
         raise ValueError('this session has changed; try again')
     left = owners.difference(projects)
@@ -250,7 +253,7 @@ def _ignore(ledger: Ledger, session: sessions.Session, projects: list[str]) -> d
 def _count_again(record: dict, project: str | None) -> dict:
     """Choosing a task says that the session was work on its project after all."""
     result = {key: value for key, value in record.items() if key != 'ignored'}
-    ignored = [other for other in record.get('ignored', ()) if other != project]
+    ignored = [other for other in record.get('ignored', ()) if other not in (project, sessions.NONE)]
     return result | ({'ignored': ignored} if ignored else {})
 
 
@@ -305,8 +308,8 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
         expected[operation] = expected[operation] - {'project_id'} | {'undecided'}
     if operation not in expected or body.keys() != expected[operation] | {'op'}:
         raise ValueError('invalid session edit')
-    if 'task_id' in body and not saved:
-        _check(ledger, 'tasks', body['task_id'])
+    if body.get('task_id') is not None and not saved and body['task_id'] not in ledger.tree:
+        raise ValueError('task no longer exists')
     if operation == 'add':
         start, end = _time(ledger, body['start']), _time(ledger, body['end'])
         if start >= end:
@@ -422,7 +425,8 @@ def _merge(ledger: Ledger, selected: list[sessions.Session]) -> list[Change]:
     # Ignoring a project must not hide the work on it in another session.
     ignored = {project for session in selected for project in (session.record or {}).get('ignored', ())}
     record.pop('ignored', None)
-    if ignored := ignored - {part.project for session in selected for part in session.parts}:
+    projects = {part.project for session in selected for part in session.parts}
+    if ignored := ignored - projects - ({sessions.NONE} if projects != {None} else set()):
         record['ignored'] = sorted(ignored)
     if len(tasks) == 1:
         record['task_id'], = tasks
@@ -433,7 +437,7 @@ def _merge(ledger: Ledger, selected: list[sessions.Session]) -> list[Change]:
             for part in session.parts:
                 if part.chosen:
                     for project in _origins(ledger, session, [part.project or sessions.NONE]):
-                        chosen.setdefault(project, set()).add(next(iter(part.tasks), None))
+                        chosen.setdefault(project, set()).add(next(iter(part.tasks), part.project))
         if kept := {project: next(iter(found)) for project, found in chosen.items() if len(found) == 1}:
             record['tasks'] = kept
     return [*(_remove(session.record) for session in selected[1:] if session.record is not None), ('sessions', record)]

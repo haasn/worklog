@@ -423,8 +423,8 @@ def _labelled(items: list[Entry], records: dict[str, list[dict]], tree: Tree) ->
     """Return the tasks by project which were chosen by hand for the session around each entry, if it was edited."""
     result: dict[int, dict[str, str]] = {}
     for session in records.get('sessions', ()):
-        chosen = {tree.root(task): task} if (task := session.get('task_id')) in tree else {}
-        chosen |= {project: task for project, task in session.get('tasks', {}).items() if task in tree}
+        chosen = {tree.root(task): task} if tree.is_task(task := session.get('task_id')) else {}
+        chosen |= {project: task for project, task in session.get('tasks', {}).items() if tree.is_task(task)}
         start, end = (microseconds(session[key]) for key in ('start', 'end'))
         # An edge set by hand ends before an entry at the same time.
         until = bisect_right if session.get('cover_end') == session['end'] else bisect_left

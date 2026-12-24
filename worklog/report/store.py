@@ -69,14 +69,14 @@ def _validate_session(record: dict) -> None:
     if (not record['start'] < record['end']
             or record.get('cover_start', record['start']) > record.get('cover_end', record['end'])):
         raise ValueError('session end must follow its start')
-    if record.get('task_id') is not None and not _id(record['task_id']):
-        raise ValueError('expected a task ID or null for the session')
+    if record.get('task_id') is not None and not _text(record['task_id']):
+        raise ValueError('expected the ID of a task or project, or null, for the session')
     # Overrides the task of the session for some of its projects.
     tasks = record.get('tasks', {})
     if not isinstance(tasks, dict) or not all(
-            _text(project) and (task is None or _id(task)) for project, task in tasks.items()):
-        raise ValueError('expected a task ID or null for each project')
-    # Projects which nothing in the session counts for, whatever matches them.
+            _text(project) and (task is None or _text(task)) for project, task in tasks.items()):
+        raise ValueError('expected the ID of a task or project, or null, for each project')
+    # Projects which nothing in the session counts for, whatever matches them. With "none", it is not work at all.
     if 'ignored' in record:
         _validate_ids(record, 'ignored')
     if type(record.setdefault('excluded', False)) is not bool:

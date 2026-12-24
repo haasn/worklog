@@ -1,7 +1,7 @@
 """The hierarchy of projects and their tasks."""
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from itertools import takewhile
 
 
@@ -28,6 +28,12 @@ class Tree:
 
     def __contains__(self, node: object) -> bool:
         return node in self._paths
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._paths)
+
+    def is_task(self, node: str | None) -> bool:
+        return len(self.path(node)) > 1
 
     def path(self, node: str | None) -> tuple[str, ...]:
         """List a node after everything above it, starting with the project."""

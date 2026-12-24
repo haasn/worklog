@@ -270,6 +270,8 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(self.parts(events, edit(0, 60, task_id='A')), [('a', 'A', 60), ('c', 60)])
         self.assertEqual(self.parts(events, edit(0, 60, task_id='B')), [('b', 'B', 60)])
         self.assertEqual(self.parts(events, edit(0, 60, task_id=None)), [('a', 60), ('c', 60)])
+        self.assertEqual(self.parts(events, edit(0, 60, task_id='a')), [('a', 60), ('c', 60)])
+        self.assertEqual(self.parts(events, edit(0, 60, tasks={'c': 'a'}, task_id='a')), [('a', 60)])
         self.assertEqual(self.parts([], edit(0, 30, task_id='A')), [('a', 'A', 30)])
         for tasks, expected in (({'c': 'B'}, [('a', 'A', 60), ('b', 'B', 60)]), ({'a': None}, [('a', 60), ('c', 60)]),
                                 ({'a': 'gone'}, [('a', 'A', 60), ('c', 60)])):

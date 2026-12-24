@@ -111,8 +111,8 @@ class ReportStoreTest(unittest.TestCase):
             ('tasks', {'name': 'work', 'patterns': {'branch': '['}}),
             ('sessions', dict(session, end=session['start'])),
             ('sessions', dict(session, start='2025-01-01T10:00:00+01:00')),
-            ('sessions', dict(session, task_id='Task')),
-            ('sessions', dict(session, tasks={'work': 'Task'})),
+            ('sessions', dict(session, task_id='')),
+            ('sessions', dict(session, tasks={'work': ''})),
             ('entries', {'ref': ['git', 'item']}),
         ):
             with self.subTest(kind=kind, record=record):

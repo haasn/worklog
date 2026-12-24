@@ -63,7 +63,7 @@ class Part(NamedTuple):
     project: str | None  # Or SEVERAL or EXCLUDED.
     tasks: frozenset[str]  # Several tasks are alternatives.
     elapsed: int
-    chosen: bool = False  # The task was chosen or removed by hand.
+    chosen: bool = False  # By hand, also if it is the project itself.
 
 
 class Share(NamedTuple):
@@ -310,13 +310,16 @@ def _detect(items: list[Item], grace: int, roots: dict[str, str]) -> Iterator[Se
 
 
 def _ignore(record: dict, items: list[Item], roots: dict[str, str]) -> list[Item]:
-    """Drop matches of the projects ignored in a session, along with the tasks which depend on them."""
+    """Drop matches of the projects ignored in a session, along with the tasks which depend on them.
+
+    If it was said not to be work at all, that includes whatever matches it later.
+    """
     ignored = set(record.get('ignored', ()))
     if not ignored:
         return items
     result = []
     for item in items:
-        projects = item.owners.projects - ignored
+        projects = item.owners.projects & {EXCLUDED} if NONE in ignored else item.owners.projects - ignored
         if SEVERAL in ignored and len(projects) > 1:
             projects = frozenset()
         if projects != item.owners.projects:
@@ -365,25 +368,30 @@ def _main_tasks(session: Session, project: str) -> frozenset[str]:
     return max(elapsed, key=lambda tasks: (elapsed[tasks], sorted(tasks)), default=frozenset())
 
 
-def _same_main_work(edited: Session, detected: Session) -> bool:
+def _is_project(node: str | None, roots: dict[str, str]) -> bool:
+    return node is not None and roots.get(node) == node
+
+
+def _same_main_work(edited: Session, detected: Session, roots: dict[str, str]) -> bool:
     """Compare what most of the time went to, as sessions can contain a little of anything."""
     projects = _main_projects(edited)
     if edited.excluded or len(projects) != 1 or EXCLUDED in projects or projects != _main_projects(detected):
         return False
     project, = projects
     chosen = edited.record.get('tasks', {})
-    tasks = frozenset((chosen[project],)) - {None} if project in chosen else _main_tasks(edited, project)
+    tasks = (_main_tasks(edited, project) if project not in chosen else frozenset()
+             if _is_project(chosen[project], roots) else frozenset((chosen[project],)) - {None})
     later = _main_tasks(detected, project)
     return tasks == later or bool(tasks) and not later
 
 
 def _continues(edited: Session, detected: Session, roots: dict[str, str]) -> bool:
     task = edited.record.get('task_id')
-    if task is None:
+    if task is None or _is_project(task, roots):
         # With a task per project, the session was meant to be about several.
         projects = _main_projects if edited.record.get('tasks') else _candidates
         return (_same_work(edited.key, projects(edited), detected.key, projects(detected))
-                or _same_main_work(edited, detected))
+                or _same_main_work(edited, detected, roots))
     if detected.key is None:
         return edited.key is None
     if not detected.key:
@@ -432,8 +440,10 @@ def _unclaimed(session: Session) -> bool:
 
 
 def _work(task: str | None, project: str | None, roots: dict[str, str]) -> Work:
-    """Return what choosing a task for a project makes of it. A task of another project moves it there."""
-    return (project, frozenset()) if task is None else (roots[task], frozenset((task,)))
+    """Return what choosing a task for a project makes of it. Another project, or a task of one, moves it there."""
+    if task is None:
+        return project, frozenset()
+    return roots[task], frozenset() if _is_project(task, roots) else frozenset((task,))
 
 
 def _choice(record: dict, projects: set[str | None], roots: dict[str, str]) -> dict[str | None, Work]:
@@ -754,9 +764,9 @@ def _shift(sessions: list[Session], by: int) -> list[Session]:
     return [replace(session, items=[item._replace(index=item.index + by) for item in session.items]) for session in sessions]
 
 
-def projects_of(tree: Tree, tasks: Iterable[dict]) -> dict[str, str]:
-    """Return the project of each task which a session can have."""
-    return {task['id']: tree.root(task['id']) for task in tasks if task['id'] in tree}
+def projects_of(tree: Tree) -> dict[str, str]:
+    """Return the project of whatever can be chosen for a session, which is a task or a project itself."""
+    return {node: tree.root(node) for node in tree}
 
 
 def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[dict]],
@@ -779,7 +789,7 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
 
     With a cache, only build what has changed since the last call with it.
     """
-    roots = projects_of(Tree(records['projects'], records['tasks']), records['tasks'])
+    roots = projects_of(Tree(records['projects'], records['tasks']))
     refs = {tuple(entry['ref']) for entry in records['entries']}
     overridden = [index for index, entry in enumerate(entries) if entry.ref in refs] if refs else []
     policy = grace, block, lead, {project['id']: set(project['over']) for project in records['projects']}
