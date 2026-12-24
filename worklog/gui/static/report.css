@@ -42,7 +42,9 @@
   #quick-navigation { display: none; }
   #navigation { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; }
   .nav-settings .nav-item { font-weight: 600; }
-  .sidebar-shortcuts { overflow-y: auto; overscroll-behavior: contain; }
+  /* The scrollbar goes in the padding of the sidebar, and only shows on hover or focus. */
+  .sidebar-shortcuts { overflow-y: auto; overscroll-behavior: contain; margin-inline-end: -12px; padding-inline-end: 12px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  .sidebar-shortcuts:is(:hover, :focus-within) { scrollbar-color: var(--border-strong) transparent; }
   .sidebar-shortcuts :focus-visible { outline-offset: -2px; }
   .nav-settings { padding-top: 8px; border-top: 1px solid var(--border); }
 }
