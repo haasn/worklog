@@ -45,7 +45,7 @@ function totals() {
   };
   return el('section', {class: 'stats', 'aria-label': 'Work totals'},
     el('div', {class: 'stat', title: 'Work on several projects or tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total time', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
-    !outside && sums.unclaimed_seconds > 0 && tileLink({...select(), project: 'none'}, 'report', tile('No task', hours(sums.unclaimed_seconds), 'Not in the total')),
+    !outside && sums.unclaimed_seconds > 0 && tileLink({...select(), project: 'none'}, 'report', tile('None', hours(sums.unclaimed_seconds), 'Not in the total')),
     sums.excluded_seconds > 0 && tileLink({...select(), project: 'excluded'}, 'report', tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
 }
 
@@ -124,7 +124,7 @@ function breakdown() {
 
 /** The project and task on screen, which a report is named after. */
 function reportSubjects() {
-  const none = {project: 'No task', task: 'On no task of a project'};
+  const none = {project: 'None', task: 'On no task of a project'};
   return Object.entries({project, task}).filter(([key]) => query().get(key)).map(([key, find]) => {
     const value = query().get(key);
     const row = find(value) ?? project(value);
@@ -241,8 +241,8 @@ function shortcuts(manage, changed = show) {
   const add = (kind, name) => el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `nav-new-${name}`,
     'aria-haspopup': 'dialog', disabled: !state.report, onclick: () => editLabel(kind)}, `+ ${name}`);
   return el('section', {class: 'nav-group'}, el('h2', null, pages.projects),
+    rows.length > 0 && line('project', 'none', {...select(), project: 'none'}, projectTimes.none, null, 'None'),
     visible.map(row => line('parent' in row ? 'task' : 'project', row.id, select(row), ('parent' in row ? taskTimes : projectTimes)[row.id], row, row.name)),
-    rows.length > 0 && (projectTimes.none > 0 || active === 'none') && line('project', 'none', {...select(), project: 'none'}, projectTimes.none, null, 'No task'),
     el('div', {class: 'nav-list-actions'}, add('projects', 'Project'), projects.length > 0 && add('tasks', 'Task'), manage));
 }
 

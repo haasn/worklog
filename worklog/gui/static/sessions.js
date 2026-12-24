@@ -72,21 +72,21 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
   /** Show one level, but search in all of them. */
   const find = items => text => text ? rows.map(row => entry(row, pathName(row))).filter(item => item.label.toLowerCase().includes(text.toLowerCase())) : items;
   const level = row => ({title: pathName(row), create: create(row), items: find([
-    ...below(row).map(child => entry(child)),
-    {label: 'None', below: `Stays on ${row.name}`, last: true, checked: parts.length > 0 && parts.every(part => part.labelled && nodeOf(part) === row), pick: () => assign(row)}])});
+    {label: 'None', below: `Stays on ${row.name}`, unlikely: true, checked: parts.length > 0 && parts.every(part => part.labelled && nodeOf(part) === row), pick: () => assign(row)},
+    ...below(row).map(child => entry(child))])});
   const known = [...owners].filter(id => project(id));
   const name = [...new Set(parts.map(partName))].join(' or ');
   const outside = owners.size > 0 && [...owners].every(id => !id);
-  const none = !onpick && (owner || undecided || outside) && {label: 'None', last: true,
+  const none = !onpick && (owner || undecided || outside) && {label: 'None', unlikely: true,
     below: outside ? 'This was not work' : known.length === owners.size ? `This was not work on ${name}` : 'This was not work on any of these projects',
     pick: () => change(outside ? 'Not counted as work' : known.length === owners.size ? `Not counted as ${name}` : 'Not counted for these projects',
       ['session', {op: 'ignore', ids, ...(outside ? {project_id: 'none'} : scope)}])};
   const candidates = sessions.length === 1 ? parts.flatMap(part => part.candidates).map(task).filter(Boolean) : [];
   openPicker(anchor, {
     label: 'Task', placeholder: 'Find or create a task…', create: create(known.length === 1 ? project(known[0]) : null),
-    items: find([...candidates.map(row => ({...entry(row, pathName(row), 'Detected'), checked: false})),
-      ...below(undefined).map(row => entry(row, row.name, candidates.length ? 'Projects' : undefined)), none,
-      !onpick && sessions.length === 1 && parts.some(part => part.labelled) && {label: 'Back to automatic', heading: 'Change', last: true, pick: () => reset(sessions[0])},
+    items: find([none, ...candidates.map(row => ({...entry(row, pathName(row), 'Detected'), checked: false})),
+      ...below(undefined).map(row => entry(row, row.name, candidates.length ? 'Projects' : undefined)),
+      !onpick && sessions.length === 1 && parts.some(part => part.labelled) && {label: 'Back to automatic', heading: 'Change', unlikely: true, pick: () => reset(sessions[0])},
     ].filter(Boolean)),
   });
 }
