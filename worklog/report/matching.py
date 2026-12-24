@@ -262,7 +262,7 @@ def link_visits(items: list[Entry]) -> list[Entry]:
 def locate(items: list[Entry]) -> list[Entry]:
     """Add the Git worktree of the directory to agent prompts and the windows of editors, if its reflog is known.
 
-    The reflog also has the branch at the time, unless it was recorded.
+    The reflog also has the branch at the time. It overrides a recorded one only in a linked worktree.
     """
     logs: dict[tuple[str, str], dict[str | None, list[tuple[int, str | None]]]] = defaultdict(lambda: defaultdict(list))
     for entry in items:
@@ -293,8 +293,10 @@ def locate(items: list[Entry]) -> list[Entry]:
                 entry = entry._replace(event=event, attributes=entry.attributes + (('data.worktree', name),))
             log = logs.get((machine, project), {}).get(name, [])
             number = bisect_right(log, entry.start, key=lambda change: change[0])
-            if 'branch' not in event and number and (branch := log[number - 1][1]):
-                entry = entry._replace(event=event | {'branch': branch}, attributes=entry.attributes + (('branch', branch),))
+            # An agent can still record the previous branch after entering a worktree.
+            if ('branch' not in event or name) and number and (branch := log[number - 1][1]):
+                entry = entry._replace(event=event | {'branch': branch}, attributes=(
+                    *((field, value) for field, value in entry.attributes if field != 'branch'), ('branch', branch)))
         result.append(entry)
     return result
 
