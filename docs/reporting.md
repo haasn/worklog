@@ -10,8 +10,8 @@ Tasks have the same patterns, but the dashboard stores them as records.
 
 - A match of free text only (window titles, command lines, prompts, subjects and titles) gives way to any other match. A prompt can mention another project.
 
-- A focused window (browser, editor or terminal) or a visit to a chat (IRCCloud or Slack) only counts for projects and tasks which something else proves during the same uninterrupted work, such as a commit, comment, prompt or command. A stray tab adds nothing, and neither does only reading. Choosing a project for an entry, or a task for a session, is proof as well. An edited session needs its own.
-- An entry belongs to one project. If several match equally well, choose which one wins, either always (`over`) or only for some entries. With `over`, it also gets all of the time in which both have entries, see [Accounting](#accounting).
+- A focused window (browser, editor or terminal) or a visit to a chat (IRCCloud or Slack) only counts for projects and tasks which something else proves during the same uninterrupted work, such as a commit, comment, prompt or command. A stray tab adds nothing. The same goes for other visited pages, except that visits in at least three separate minutes are proof as well. Agent commands without arguments, such as `/exit`, and pushes to `master` or `main`, which can come from a mirror, are no proof either. Choosing a project for an entry, or a task for a session, is. An edited session needs its own.
+- An entry belongs to one project. If several match equally well, choose which one wins, either always (`over`) or only for some entries. With `over`, it also gets all of the time which both share, see [Accounting](#accounting).
 - A session is divided into parts, one for each task within a project. A task can be linked to any number of projects, and then only matches within them. Deleting a project unlinks it. A task with no other project keeps the link and stops matching until you choose another one.
 - The ID of a project identifies it in tasks and edits. Change the `name` instead of the ID to rename one.
 - Archived projects and tasks still match, but the sidebar and **Jump to…** hide them unless already selected.
@@ -35,7 +35,7 @@ The detected project (`project`) is the one recorded with the observation. Other
 
 ## Accounting
 
-- A session is divided into blocks from its start. A part gets every block in which any of its entries match, so parallel work counts for each part, except for projects which another one in the same block wins over (`over`). Blocks without a match are divided in proportion. For example, if 2 blocks match A, 5 match B, 3 match both and others neither, A gets 50% of the session and B 80%.
+- A session is divided into blocks from its start. A part gets every block in which any of its entries match, so parallel work counts for each part, except for projects which another one in the same block wins over (`over`). Evidence which proves nothing by itself does not win. Blocks without a match are divided in proportion. For example, if 2 blocks match A, 5 match B, 3 match both and others neither, A gets 50% of the session and B 80%.
 - Work in the background only counts where something was recorded.
 - Entries matching several projects or tasks only count as such in blocks without a clear match.
 - Each part is rounded to the nearest increment, halves rounding up. If all parts of a session round to zero, the longest gets the rounded time of the whole session. `0m` disables rounding. The defaults are `5m` blocks (`block`), `15m` rounding, a `10m` grace, no `lead_in` and the system timezone.

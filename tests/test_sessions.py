@@ -66,6 +66,11 @@ class SessionsTest(unittest.TestCase):
                 session, = self.build(events, cache=cache, over=over)
                 self.assertEqual({part.project: part.elapsed / MINUTE for part in session.parts}, expected)
 
+    def test_only_hard_evidence_wins_over_other_projects(self):
+        tab = event(20, 'b', until=30, kind='window.focus')
+        session, = self.build([*points(0, 60, 'a'), tab, event(50, 'b')], over={'b': ['a']})
+        self.assertEqual({part.project: part.elapsed / MINUTE for part in session.parts}, {'a': 55, 'b': 15})
+
     def test_cached_sessions_follow_changes_elsewhere(self):
         late = [event(1000, 'a'), event(1005, 'a')]
         cache = Cache()
@@ -106,6 +111,20 @@ class SessionsTest(unittest.TestCase):
         tab = focus(0, 40, 'b')
         session, = self.build([tab], assigned=[(tab, 'a')])
         self.assertEqual([part.project for part in session.parts], ['a'])
+
+    def test_a_few_visits_do_not_prove_work(self):
+        def visits(*minutes):
+            return [event(minute, 'b', source='firefox', kind='web.visit', data={'page': 'git.example'}) for minute in minutes]
+        for name, events, expected in (('twice', visits(0, 5), None), ('in one minute', visits(0, .2, .4, .6), None),
+                                       ('reading', visits(0, 5, 10), 'b'), ('supported', [*visits(0), event(5, 'b')], 'b')):
+            with self.subTest(name):
+                self.assertEqual([part.project for session in self.build(events) for part in session.parts], [expected])
+
+    def test_routine_commands_and_mirrored_pushes_do_not_prove_work(self):
+        def found(kind, **fields):
+            return [part.project for session in self.build([event(0, 'b', kind=kind, **fields)]) for part in session.parts]
+        self.assertEqual([found('agent.command', data={'text': text}) for text in ('/exit', '/plan it')], [[None], ['b']])
+        self.assertEqual([found('git.push', branch=branch) for branch in ('master', 'topic')], [[None], ['b']])
 
     def test_excluded_activity_is_separate_from_work(self):
         def window(start, end, project=None):

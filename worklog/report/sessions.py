@@ -3,14 +3,14 @@
 import re
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from typing import NamedTuple
 
 from ..config import FORGES
 from ..model import Event
-from .matching import SECOND, Entry, Owners, microseconds, prefer
+from .matching import SECOND, TRUNKS, Entry, Owners, microseconds, prefer
 from .patterns import EXCLUDED
 
 # Shorter runs of another task do not end a session.
@@ -19,9 +19,12 @@ MIN_SWITCH = 15 * 60 * SECOND
 MAX_GAP = 30 * 60 * SECOND
 _PRESENCE = {'desktop.idle', 'desktop.active'}
 # Focus can be accidental, so it only extends work which something else proves.
-_SOFT = {'window.focus'}
-# So can visits to a chat, which often shows another channel first.
+# So can a single visit to a page.
+_SOFT = {'window.focus', 'web.visit'}
+# A chat often shows another channel first, so not even many visits prove anything.
 _CHAT = re.compile(r'(?:www\.irccloud\.com|app\.slack\.com)(?:/|$)')
+# Reading in this many separate minutes is work without other evidence.
+MIN_VISITS = 3
 # Stands in for a project where several match.
 SEVERAL = 'several'
 NONE = 'none'
@@ -38,6 +41,7 @@ class Item(NamedTuple):
     end: int
     index: int
     owners: Owners
+    hard: bool = True
 
     @property
     def claimed(self) -> bool:
@@ -132,7 +136,7 @@ def _idle(entries: list[Entry]) -> dict[str, list[Window]]:
     return {machine: _union(windows) for machine, windows in idle.items()}
 
 
-def _activity(entries: list[Entry], owners: list[Owners]) -> list[Item]:
+def _activity(entries: list[Entry], owners: list[Owners], soft: set[int]) -> list[Item]:
     idle = _idle(entries)
     ends = {machine: [end for _, end in windows] for machine, windows in idle.items()}
     result = []
@@ -143,9 +147,9 @@ def _activity(entries: list[Entry], owners: list[Owners]) -> list[Item]:
         # A point is a deliberate action, even if the desktop seemed idle. The
         # poller's machine says nothing about where a forge action happened.
         if entry.start == entry.end or machine not in idle or entry.event['source'] in FORGES:
-            result.append(Item(entry.start, entry.end, index, owner))
+            result.append(Item(entry.start, entry.end, index, owner, index not in soft))
         else:
-            result.extend(Item(*window, index, owner)
+            result.extend(Item(*window, index, owner, index not in soft)
                           for window in _subtract(entry.start, entry.end, idle[machine], ends[machine]))
     return sorted(result)
 
@@ -473,8 +477,8 @@ def _manual_merge_parts(session: Session, record: dict, links: dict[str, set[str
 def _divide(session: Session, links: dict[str, set[str]], block: int, over: dict[str, set[str]]) -> tuple[list[Part], list[Share]]:
     """Divide a session between everything worked on, which can add up to more than its length.
 
-    Whatever matches during a block gets all of it, except projects which another one wins over. Blocks without a match are
-    divided in proportion to the others.
+    Whatever matches during a block gets all of it, except projects which another one wins over. That takes more than soft
+    evidence. Blocks without a match are divided in proportion to the others.
     """
     length = session.end - session.start
     record = session.record or {}
@@ -507,11 +511,14 @@ def _divide(session: Session, links: dict[str, set[str]], block: int, over: dict
             else:
                 tasks[number] = latest.get(projects[number], frozenset())
     blocks = [set() for _ in range(max(-(-length // block), 1))]
+    winners: list[set[str | None]] = [set() for _ in blocks]
     for item, project, found in zip(items, projects, tasks):
         first = min((max(item.start, session.start) - session.start) // block, len(blocks) - 1)
         last = (min(item.end, session.end) - session.start - 1) // block
         for number in range(first, max(first, last) + 1):
             blocks[number].add((project, choice.get(project, found)))
+            if item.hard or project in choice:
+                winners[number].add(project)
     elapsed: dict[tuple[str | None, frozenset[str]], int] = defaultdict(int)
     matched = 0
     shares: list[Share] = []
@@ -519,7 +526,8 @@ def _divide(session: Session, links: dict[str, set[str]], block: int, over: dict
         if works:
             size = min(block, length - number * block)
             matched += size
-            clear = frozenset(_clear(works, over))
+            clear = frozenset(_clear(works, {
+                project: others if project in winners[number] else set() for project, others in over.items()}))
             for work in clear:
                 elapsed[work] += size
             start = session.start + number * block
@@ -531,7 +539,7 @@ def _divide(session: Session, links: dict[str, set[str]], block: int, over: dict
     return sorted(parts, key=lambda part: (-part.elapsed, part.project or '', sorted(part.tasks))), shares
 
 
-def _sessions(entries: list[Entry], owners: list[Owners], records: list[dict],
+def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], records: list[dict],
               links: dict[str, set[str]], grace: int, block: int, over: dict[str, set[str]]) -> list[Session]:
     covers = _covers(record for record in records
                      if record.get('task_id') is None or record['task_id'] in links)
@@ -539,7 +547,7 @@ def _sessions(entries: list[Entry], owners: list[Owners], records: list[dict],
     ends = [end for _, end in windows]
     covered: list[list[Item]] = [[] for _ in covers]
     free = []
-    for item in _activity(entries, owners):
+    for item in _activity(entries, owners, soft):
         if not windows:
             free.append(item)
             continue
@@ -624,20 +632,39 @@ def _stretches(sessions: list[Session], grace: int) -> Iterator[list[Session]]:
         yield group
 
 
+def _is_visit(event: Event) -> bool:
+    return event['type'] == 'web.visit' and not _CHAT.match(str(event.get('data', {}).get('page', '')))
+
+
 def _is_soft(event: Event) -> bool:
-    return event['type'] in _SOFT or (
-        event['type'] == 'web.visit' and _CHAT.match(str(event.get('data', {}).get('page', ''))) is not None)
+    if event['type'] == 'agent.command':
+        # Such as /exit or /resume. With arguments, it can be a prompt.
+        return len(str(event.get('data', {}).get('text', '')).split()) < 2
+    # Mirrors push by themselves. What is pushed by hand has commits as well.
+    return event['type'] in _SOFT or event['type'] == 'git.push' and event.get('branch') in TRUNKS
 
 
-def _confirm(sessions: list[Session], owners: list[Owners], soft: set[int],
+def _often(items: Iterable[Item], of: Callable[[Owners], frozenset[str]]) -> set[str]:
+    """Return what was visited often enough to prove work on it."""
+    minutes: dict[str, set[int]] = defaultdict(set)
+    for item in items:
+        for owner in of(item.owners):
+            minutes[owner].add(item.start // (60 * SECOND))
+    return {owner for owner, found in minutes.items() if len(found) >= MIN_VISITS}
+
+
+def _confirm(sessions: list[Session], owners: list[Owners], soft: set[int], visits: set[int],
              links: dict[str, set[str]], grace: int) -> list[Owners]:
-    """Limit soft evidence to the projects and tasks which have other evidence in the same stretch."""
+    """Limit soft evidence to the projects and tasks which something proves in the same stretch."""
     kept: dict[int, Owners] = {}
     for stretch in _stretches(sessions, grace):
         items = [item for session in stretch for item in session.items]
         # Excluding a window needs no other evidence.
         projects = {EXCLUDED}.union(*(item.owners.projects for item in items if item.index not in soft))
         tasks = set().union(*(item.owners.tasks for item in items if item.index not in soft))
+        read = [item for item in items if item.index in visits]
+        projects |= _often(read, lambda owner: owner.projects)
+        tasks |= _often(read, lambda owner: owner.tasks)
         for record in (session.record for session in stretch if session.record is not None):
             chosen = {record.get('task_id'), *record.get('tasks', {}).values()} & links.keys()
             tasks |= chosen
@@ -712,8 +739,9 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
     another project without a task. Several tasks which overlap or alternate
     for that long stay in one session.
 
-    Focused windows and chats only count for what has other evidence in the same
-    stretch of work.
+    Focused windows, chats, other pages, agent commands without arguments and
+    pushes to a trunk only count for what has other evidence in the same stretch
+    of work, or enough visits to pages other than chats.
 
     An edited session keeps growing with matching activity, unless that edge
     was moved or the session was added by hand.
@@ -754,9 +782,10 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
 def _build(segment: _Segment, grace: int, block: int, lead: int, over: dict[str, set[str]]) -> list[Session]:
     _, entries, owners, edits, links, overridden = segment
     soft = {index for index, entry in enumerate(entries) if _is_soft(entry.event)}.difference(overridden)
+    visits = {index for index in soft if _is_visit(entries[index].event)}
     while True:
-        sessions = _sessions(entries, owners, edits, links, grace, block, over)
-        confirmed = _confirm(sessions, owners, soft, links, grace)
+        sessions = _sessions(entries, owners, soft, edits, links, grace, block, over)
+        confirmed = _confirm(sessions, owners, soft, visits, links, grace)
         if confirmed == owners:
             # Only now, as it does not shorten the gaps between sessions.
             _lead_in(sessions, entries, links, lead, block, over)
