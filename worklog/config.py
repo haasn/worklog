@@ -19,7 +19,7 @@ from .importers.github import GitHub
 from .importers.gitlab import GitLab
 from .importers.pi import Pi
 from .importers.zed import Zed
-from .tomledit import add_table, flatten, remove_table, update_table
+from .tomledit import LayoutError, add_table, flatten, remove_table, update_table
 
 SOURCES = {
     'activitywatch': ActivityWatch,
@@ -125,8 +125,8 @@ def _update(text: str, name: str, changes: dict, *, create: bool) -> str:
 Table = tuple[str, ...]
 
 
-def edit_tables(changes: list[tuple[Table, dict | None, dict | None]], validate: Callable[[dict], object]) -> None:
-    """Replace whole tables at once, given their new and current content, or None for no table."""
+def edit_tables(target: Path, changes: list[tuple[Table, dict | None, dict | None]], validate: Callable[[dict], object]) -> None:
+    """Replace whole tables of a file at once, given their new and current content, or None for no table."""
     def update(text: str) -> str:
         for table, value, previous in changes:
             current: object = tomllib.loads(text)
@@ -144,7 +144,7 @@ def edit_tables(changes: list[tuple[Table, dict | None, dict | None]], validate:
         validate(tomllib.loads(text))
         return text
 
-    _edit_config(update)
+    _edit_file(target, update)
 
 
 def set_enabled(name: str, active: bool) -> None:
@@ -184,7 +184,7 @@ def configure(name: str, assignments: list[str]) -> None:
 def _save(name: str, changes: dict, *, create: bool) -> None:
     if name not in SOURCES:
         raise ValueError(f'unknown importer: {name}')
-    _edit_config(lambda text: _update(text, name, changes, create=create))
+    _edit_file(config_path(), lambda text: _update(text, name, changes, create=create))
 
 
 def read_config(target: Path) -> str:
@@ -194,15 +194,18 @@ def read_config(target: Path) -> str:
         return ''
 
 
-def _edit_config(update: Callable[[str], str]) -> None:
-    target = config_path().resolve()
+def _edit_file(target: Path, update: Callable[[str], str]) -> None:
+    target = target.resolve()
     check_writable(target)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory = os.open(target.parent, os.O_DIRECTORY | os.O_RDONLY)
     try:
         fcntl.flock(directory, fcntl.LOCK_EX)
         original = read_config(target)
-        updated = update(original)
+        try:
+            updated = update(original)
+        except LayoutError as exc:
+            raise ValueError(f'edit {exc} manually in {target.name}') from None
         if updated == original:
             return
         replace_file(target, updated.encode())

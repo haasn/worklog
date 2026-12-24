@@ -3,7 +3,7 @@
 from pathlib import Path
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
-from ..config import FORGES, SOURCES, Table, check_source, edit_tables, seconds, sources
+from ..config import FORGES, SOURCES, Table, check_source, config_path, edit_tables, seconds, sources
 from ..credentials import tokens_for
 from .patterns import parse_exclude, parse_projects
 
@@ -83,4 +83,4 @@ def save_tables(changes: list[tuple[Table, dict | None, dict | None]]) -> None:
         for table, _, _ in changes:
             check_table(config, table)
 
-    edit_tables(changes, validate)
+    edit_tables(config_path(), changes, validate)
