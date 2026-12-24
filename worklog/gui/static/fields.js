@@ -1,6 +1,7 @@
 import {api} from './api.js';
 import {palette} from './colors.js';
 import {openPicker} from './picker.js';
+import {state, subtasks} from './state.js';
 
 const names = {
   match: 'Anything', project: 'Detected project', source: 'Source', machine: 'Machine', type: 'Event type', branch: 'Branch',
@@ -40,6 +41,9 @@ export function nextColor(records) {
   const used = color => records.filter(row => row.color === color).length;
   return palette.reduce((best, color) => used(color) < used(best) ? color : best);
 }
+
+/** Pick a color for a new part of a project or task, or for a new project. */
+export const newColor = parent => nextColor(parent ? [parent, ...subtasks(parent.id)] : state.report.projects);
 
 /** Choose one of the values of an attribute. */
 export function pickValue(anchor, {field, projects = '', onpick}) {

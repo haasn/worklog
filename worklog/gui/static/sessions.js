@@ -3,7 +3,7 @@ import {shade} from './colors.js';
 import {withCommits} from './commits.js';
 import {el, external, svg} from './dom.js';
 import {describeLoss, saveExclusions} from './exclude.js';
-import {fieldName, hidden, nextColor, patternName, rank} from './fields.js';
+import {fieldName, hidden, newColor, patternName, rank} from './fields.js';
 import {editLabel} from './labels.js';
 import {dot, openPicker} from './picker.js';
 import {taskRecord} from './patterns.js';
@@ -64,7 +64,7 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
     ...(below(row).length ? {open: () => level(row)} : {pick: () => 'parent' in row && !onpick ? label(row) : assign(row)}),
   });
   const create = parent => name => ({label: `Create “${name}”${parent ? ` in ${parent.name}` : '…'}`, pick: () => {
-    const row = {name, color: nextColor(state.report.tasks), over: [], parent: parent?.id};
+    const row = {name, color: newColor(parent), over: [], parent: parent?.id};
     if (!parent) editLabel('tasks', row);
     else if (onpick) edit(`Created ${name}`, ['tasks', row]).then(([result]) => onpick(result.saved[0].id, name)).catch(() => {});
     else label(row);

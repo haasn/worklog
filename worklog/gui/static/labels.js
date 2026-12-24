@@ -1,7 +1,7 @@
 import {api, post} from './api.js';
 import {el} from './dom.js';
 import {excludeValue} from './exclude.js';
-import {fieldName, nextColor, patternName} from './fields.js';
+import {fieldName, newColor, nextColor, patternName} from './fields.js';
 import {addRegex, addValue, listPatterns, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
 import {pickRule, regexText} from './rule-picker.js';
@@ -54,7 +54,8 @@ export function editLabel(kind, record = {}) {
   const title = `${record.id ? 'Edit' : 'New'} ${noun}`;
   const above = () => task(draft.parent) ?? project(draft.parent);
   const owner = () => above() && projectOf(above());
-  const draft = {name: '', color: nextColor(state.report[kind]), archived: false, patterns: {}, over: [], ...record};
+  const draft = {name: '', archived: false, patterns: {}, over: [], ...record};
+  draft.color ??= record.id ? null : newColor(above());
   const winners = new Map();
   const winner = id => {
     const own = !!record.over?.includes(id);
@@ -96,7 +97,9 @@ export function editLabel(kind, record = {}) {
       !(record.id && isWithin(row, task(record.id))))
       .map(row => ({value: row.id, label: nodeName(row), color: tint(row)})),
   onchange: value => {
+    const unchanged = !record.id && draft.color === newColor(above());
     draft.parent = value;
+    if (unchanged) color.value = draft.color = newColor(above());
     renderScope();
     loadBranches();
     countMatches();
