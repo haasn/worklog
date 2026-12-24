@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from ..config import seconds
 from ..model import Event
 from .matching import SECOND, Entry, Matcher, Owners
-from .patterns import EXCLUDED, TITLE, Patterns, Reason
+from .patterns import EXCLUDED, TITLE, UNCLAIMED, Patterns, Reason
 from .periods import CALENDAR, calendar_slices, midnight, next_date, parse_date
 from .projects import SELECTORS, selector_path, selector_value
 from .sessions import NONE, SEVERAL, Part, Session
@@ -48,8 +48,8 @@ class Query:
     start: date | None
     end: date | None
     groups: tuple[str, ...]
-    # An empty string selects unclaimed sessions, or those without a task. The
-    # project can also be EXCLUDED, and the task a project.
+    # An empty string selects what does not count as work, or has no task. The
+    # project can also be only the UNCLAIMED or EXCLUDED part of that, and the task a project.
     project: str | None
     task: str | None
     own: bool  # Only work on none of the tasks below.
@@ -60,7 +60,7 @@ def _find(tree: Tree, records: dict[str, list[dict]], kind: str, value: str) -> 
     """Find a project or task by ID, path or name. A task can also be a project."""
     if value == NONE:
         return ''
-    if kind == 'project' and value == EXCLUDED:
+    if kind == 'project' and value in (UNCLAIMED, EXCLUDED):
         return value
     rows = tree.projects if kind == 'project' else records['tasks']
     for matches in (lambda row: value == row['id'], lambda row: row['id'] in tree and value == tree.name(row['id']),
@@ -198,6 +198,17 @@ def rounded(session: Session, increment: int) -> Rounded:
         excluded = sum(part.elapsed for part in session.parts if part.project == EXCLUDED)
         result[number] = longest, _round(session.end - session.start - excluded, increment)
     return result
+
+
+def _uncounted(session: Session, increment: int) -> Rounded:
+    """Return what does not count as work in a session, which is all of it unless something else does.
+
+    Its project is EXCLUDED if that was decided by hand or by the rules, or else UNCLAIMED.
+    """
+    whole = session.unclaimed or is_excluded(session)
+    decided = not session.unclaimed or is_excluded(session) or any(is_settled(session, part) for part in session.parts)
+    time = session.end - session.start if whole else sum(part.elapsed for part in session.parts if part.project == EXCLUDED)
+    return [(Part(EXCLUDED if decided else UNCLAIMED, frozenset(), time), _round(time, increment))] if time or whole else []
 
 
 def _increment(policy: dict) -> int:
@@ -350,7 +361,8 @@ def report(ledger: Ledger, query: Query) -> dict:
     Sessions are clipped to the period, and their parts apportioned to calendar
     groups by elapsed time, after rounding. Filters other than the project and
     task select whole sessions with a matching entry; those two select only
-    matching parts. Unclaimed sessions only count when selected by project.
+    matching parts. Without a project, that is all which does not count otherwise:
+    unclaimed sessions, and what is excluded. That is divided by whether it was decided.
     Subtasks also count for their parent. Work is grouped by the `task` below
     the selected one, and by the most specific `subtask` below that. The chart
     is divided by the level below what is selected, or else by project.
@@ -359,14 +371,15 @@ def report(ledger: Ledger, query: Query) -> dict:
     before = midnight(query.end, query.zone) if query.end is not None else None
     calendar = max((name for name in query.groups if name in CALENDAR), key=CALENDAR.__getitem__, default=None)
     names = {row['id']: row['name'] for row in ledger.records['tasks']}
-    names[SEVERAL] = 'Several projects'
+    names |= {SEVERAL: 'Several projects', UNCLAIMED: 'Unassigned', EXCLUDED: 'Not work'}
+    uncounted = query.project in ('', UNCLAIMED, EXCLUDED)
     paths: dict[str, str] = {}
     selected = len(ledger.tree.path(query.task or query.project))
     depth = max(selected, 1)
     increment = _increment(ledger.policy)
     totals = dict.fromkeys(('actual', 'rounded', 'elapsed', 'unassigned', 'conflict', 'excluded', 'unclaimed'), 0.0)
     rows: dict[tuple, _Row] = {}
-    # Rounded time whichever project or task is selected, except that unclaimed time is not rounded.
+    # Rounded time whichever project or task is selected, except for what does not count.
     by_project: dict[str, float] = defaultdict(float)
     by_task: dict[str, float] = defaultdict(float)
     review_count = 0
@@ -389,23 +402,24 @@ def report(ledger: Ledger, query: Query) -> dict:
         everything = rounded(session, increment)
         review_count += needs_review(ledger, session, everything)
         review_counts.update(_to_review(ledger, session, everything))
-        if session.unclaimed:
-            by_project[NONE] += length * overlap
-        else:
+        for part, _ in _uncounted(session, 0):
+            for name in (NONE, part.project):
+                by_project[name] += part.elapsed * overlap
+        if not session.unclaimed:
             for part, time in everything:
                 if part.project != EXCLUDED:
                     for task in _path(ledger, part)[1:] or (NONE,):
                         by_task[task] += time * overlap
                 if part.project not in (None, EXCLUDED):
                     by_project[part.project] += time * overlap
-        if query.project == '' and not session.unclaimed:
-            continue
-        whole = query.project in (None, '') or query.project == EXCLUDED and session.excluded
-        parts = [(part, time) for part, time in everything for path in (_path(ledger, part),)
-                 if (whole or query.project == part.project)
-                 and (query.task is None or (query.task in path if query.task else len(path) < 2))
-                 and not (query.own and path[-1:] != ((query.task,) if query.task else path[:1]))
-                 and (part.project != EXCLUDED or query.task is None)]
+        if uncounted:
+            parts = [(part, time) for part, time in _uncounted(session, increment) if query.project in ('', part.project)]
+        else:
+            parts = [(part, time) for part, time in everything for path in (_path(ledger, part),)
+                     if query.project in (None, part.project)
+                     and (query.task is None or (query.task in path if query.task else len(path) < 2))
+                     and not (query.own and path[-1:] != ((query.task,) if query.task else path[:1]))
+                     and (part.project != EXCLUDED or query.task is None)]
         if not parts:
             continue
         sessions.append(_light(ledger, session, everything) | {
@@ -413,17 +427,22 @@ def report(ledger: Ledger, query: Query) -> dict:
             'selected_rounded_seconds': _seconds(sum(time for _, time in parts))})
         if not length:
             continue
-        if is_excluded(session) or session.unclaimed:
+        if uncounted:
+            totals['unclaimed' if session.unclaimed and not is_excluded(session) else 'excluded'] += parts[0][0].elapsed * overlap
+            shown = {(part.project, part.tasks): part.project for part, _ in parts}
+            at_once = {frozenset((part.project,)): part.elapsed for part, _ in parts}
+        elif is_excluded(session) or session.unclaimed:
             totals[status(session, everything)] += length * overlap
-            if is_excluded(session) or query.project is None:
-                continue
-        totals['excluded'] += sum(part.elapsed for part, _ in parts if part.project == EXCLUDED) * overlap
-        parts = [(part, time) for part, time in parts if part.project != EXCLUDED]
-        for part, _ in parts:
-            if not session.unclaimed and (state := part_status(part)) != 'assigned':
-                totals[state] += part.elapsed * overlap
-        shown = {(part.project, part.tasks): (_path(ledger, part)[:selected + 1] or (part.project or NONE,))[-1] for part, _ in parts}
-        for tasks, time in _together(session, shown).items():
+            continue
+        else:
+            totals['excluded'] += sum(part.elapsed for part, _ in parts if part.project == EXCLUDED) * overlap
+            parts = [(part, time) for part, time in parts if part.project != EXCLUDED]
+            for part, _ in parts:
+                if (state := part_status(part)) != 'assigned':
+                    totals[state] += part.elapsed * overlap
+            shown = {(part.project, part.tasks): (_path(ledger, part)[:selected + 1] or (part.project or NONE,))[-1] for part, _ in parts}
+            at_once = _together(session, shown)
+        for tasks, time in at_once.items():
             totals['elapsed'] += time * overlap
             for day, elapsed in calendar_slices(left, right, query.zone, unit):
                 together[day[:CALENDAR.get(unit)]][tasks] += time * overlap * (elapsed / (right - left))
@@ -435,11 +454,11 @@ def report(ledger: Ledger, query: Query) -> dict:
             for day, elapsed in calendar_slices(left, right, query.zone, unit):
                 columns[day[:CALENDAR.get(unit)]][shown[part.project, part.tasks]] += billed * (elapsed / (right - left))
             below = _path(ledger, part)[depth:]
-            labels |= {'task': below[0] if below else None, 'subtask': below[-1] if len(below) > 1 else None}
+            labels |= {'task': part.project if uncounted else below[0] if below else None, 'subtask': below[-1] if len(below) > 1 else None}
             if len(below) > 1:
                 paths[below[-1]] = '/'.join(names[task] for task in below[1:])
             for day, elapsed in calendar_slices(left, right, query.zone, calendar):
-                key = tuple(day[:CALENDAR[name]] if name in CALENDAR else part.project if name == 'project'
+                key = tuple(day[:CALENDAR[name]] if name in CALENDAR else (None if uncounted else part.project) if name == 'project'
                             else labels[name] for name in query.groups)
                 share = elapsed / (right - left)
                 row = rows.setdefault(key, _Row())

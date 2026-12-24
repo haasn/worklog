@@ -53,6 +53,10 @@ export const taskName = row => row && (isProject(row) ? [row] : pathOf(row).filt
 /** The task which the report is about, if any. */
 export const selected = () => task(query().get('task')) ?? project(query().get('project'));
 
+/** What does not count as work, divided by whether somebody or a rule decided that. */
+export const uncounted = {unclaimed: 'Unassigned', excluded: 'Not work'};
+export const isUncounted = () => ['none', ...Object.keys(uncounted)].includes(query().get('project'));
+
 /** The query which selects a task, or everything. */
 export const select = row => ({project: null, task: row?.id ?? null, subtask: null});
 
@@ -91,7 +95,7 @@ export function isDivided() {
   if (params.has('subtask') || params.get('task') === 'none') return false;
   // Only the report says which tasks have others below them.
   const row = state.report && selected();
-  return row ? subtasks(row.id).length > 0 : !state.report || !params.has('project') && !params.has('task');
+  return row ? subtasks(row.id).length > 0 : !state.report || params.get('project') === 'none' || !params.has('project') && !params.has('task');
 }
 
 export const defaultGroup = () => isDivided() ? 'task' : state.report && selected() ? 'branch' : 'source';

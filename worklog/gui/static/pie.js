@@ -1,7 +1,7 @@
 import {seriesOf, taskEntry} from './chart.js';
 import {el, svg} from './dom.js';
 import {openPicker} from './picker.js';
-import {defaultGroup, groupBy, groupings, isDivided, link, navigate, select, selected, state, task} from './state.js';
+import {defaultGroup, groupBy, groupings, isDivided, link, navigate, select, selected, state, task, uncounted} from './state.js';
 import {countSessions} from './text.js';
 import {hours} from './time.js';
 
@@ -15,7 +15,7 @@ function entryOf(row, group, index) {
     const above = selected();
     const id = row.task_id ?? row.project_id ?? above?.id;
     const found = task(id);
-    return {...taskEntry(id, true), ...time, open: found && (found === above ? {subtask: 'none'} : select(found))};
+    return {...taskEntry(id, true), ...time, open: found ? found === above ? {subtask: 'none'} : select(found) : Object.hasOwn(uncounted, id) && {...select(), project: id}};
   }
   const value = row.group[group];
   if (value == null) return {id: '', label: 'None', color: 'var(--stripe)', ...time};

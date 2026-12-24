@@ -27,7 +27,7 @@ class Query(ToolInput):
     date: str | None = Field(None, description='Local YYYY, YYYY-MM, YYYY-MM-DD or all; defaults to this month')
     after: str | None = Field(None, description='Inclusive local YYYY-MM-DD')
     before: str | None = Field(None, description='Exclusive local YYYY-MM-DD')
-    project: str | None = Field(None, description='Project ID, name or none')
+    project: str | None = Field(None, description='Project ID or name, or for what does not count: none, or only unclaimed or excluded')
     task: str | None = Field(None, description='ID, name or path (Project/Task) of a task or project, or none; includes its subtasks')
     subtask: Literal['none'] | None = Field(None, description='Set to none for only work directly on the task or project')
     filters: dict[str, str] = Field(default_factory=dict, description='Entry selectors, e.g. branch or data.cwd')
