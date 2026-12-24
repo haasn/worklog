@@ -92,17 +92,19 @@ class OverviewTest(unittest.TestCase):
         self.assertEqual(self.rows({'date': 'all', 'group_by': 'project'}, ('01-01T10:00', 40, 'x', 'pi'),
                                    projects=both), [('Several projects', 40, 30)])
 
-    def test_time_per_project_ignores_filters(self):
+    def test_time_per_project_ignores_what_is_selected(self):
         work = [('01-31T23:40', 40, 'a', 'pi'), ('01-31T23:50', 20, 'b', 'git'), ('02-02T10:00', 40, 'c', 'pi')]
-        for params in ({}, {'project': 'B'}, {'project': 'none'}, {'task': 'none'}, {'source': 'git'}):
+        for params in ({}, {'project': 'B'}, {'project': 'none'}, {'task': 'none'}):
             with self.subTest(params=params):
                 result = self.report({'date': '2026-02', **params}, *work)
                 self.assertEqual(result['project_seconds'], {'a': 900, 'b': 900, 'none': 2400})
+        result = self.report({'date': '2026-02', 'project': 'A', 'source': 'git'}, *work)
+        self.assertEqual(result['project_seconds'], {'a': 900, 'b': 900})
 
-    def test_time_per_task_ignores_filters(self):
+    def test_time_per_task_ignores_what_is_selected(self):
         task = {'id': 't', 'name': 'T', 'parent': 'a', 'patterns': {'source': ['^git$']}}
         work = [('01-01T10:00', 60, 'a', 'git'), ('01-01T12:00', 30, 'a', 'pi'), ('01-01T14:00', 30, 'b', 'pi')]
-        for params in ({}, {'task': 'T'}, {'task': 'none', 'project': 'A'}, {'source': 'git'}):
+        for params in ({}, {'task': 'T'}, {'task': 'none', 'project': 'A'}):
             with self.subTest(params=params):
                 self.assertEqual(self.report({'date': 'all', **params}, *work, tasks=[task])['task_seconds'],
                                  {'t': 3600, 'none': 3600})
@@ -136,7 +138,7 @@ class OverviewTest(unittest.TestCase):
         work = [('01-01T10:00', 60, 'a', 'git'), ('01-01T12:00', 30, 'a', 'pi'), ('01-01T14:00', 5, 'a', 'pi'),
                 ('01-01T16:00', 30, 'x', 'pi')]
         leaf = {'id': 'u', 'name': 'U', 'parent': 't', 'patterns': {}}
-        for tasks, params, counts, shown in (([task], {}, {'a': 1}, ['12', '16']), ([task], {'source': 'git'}, {'a': 1}, []),
+        for tasks, params, counts, shown in (([task], {}, {'a': 1}, ['12', '16']), ([task], {'task': 'T'}, {'a': 1}, []),
                                              ([task, leaf], {}, {'a': 2, 't': 1}, ['10', '12', '16']),
                                              ([task, leaf | {'archived': True}], {}, {'a': 1}, ['12', '16']), ([], {}, {}, ['16'])):
             with self.subTest(tasks=tasks, params=params):

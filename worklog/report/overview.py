@@ -363,7 +363,7 @@ def report(ledger: Ledger, query: Query) -> dict:
     increment = _increment(ledger.policy)
     totals = dict.fromkeys(('actual', 'rounded', 'elapsed', 'unassigned', 'conflict', 'excluded', 'unclaimed'), 0.0)
     rows: dict[tuple, _Row] = {}
-    # Rounded time regardless of any filters, except that unclaimed time is not rounded.
+    # Rounded time whichever project or task is selected, except that unclaimed time is not rounded.
     by_project: dict[str, float] = defaultdict(float)
     by_task: dict[str, float] = defaultdict(float)
     review_count = 0
@@ -377,6 +377,9 @@ def report(ledger: Ledger, query: Query) -> dict:
         left = start if after is None else max(start, after)
         right = end if before is None else min(end, before)
         if left > right or (left == right and start != end) or (start == end and start == before):
+            continue
+        if query.filters and not any(all(matcher(ledger.entries[item.index].attributes) for matcher in query.filters)
+                                     for item in session.items):
             continue
         length = session.end - session.start
         overlap = (right - left) / (end - start) if length else 0
@@ -392,9 +395,6 @@ def report(ledger: Ledger, query: Query) -> dict:
                         by_task[task] += time * overlap
                 if part.project not in (None, EXCLUDED):
                     by_project[part.project] += time * overlap
-        if query.filters and not any(all(matcher(ledger.entries[item.index].attributes) for matcher in query.filters)
-                                     for item in session.items):
-            continue
         if query.project == '' and not session.unclaimed:
             continue
         whole = query.project in (None, '') or query.project == EXCLUDED and session.excluded
