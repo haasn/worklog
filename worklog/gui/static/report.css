@@ -179,7 +179,7 @@ a.stat:hover { border-color: var(--primary); text-decoration: none; }
 .pie-legend .swatch { flex: none; }
 .pie-label { flex: 1; min-width: 0; margin-inline-end: 8px; overflow-wrap: anywhere; }
 .pie-label a { color: inherit; }
-.pie-share { width: 2.6rem; text-align: end; }
+.pie-share { width: 3rem; text-align: end; }
 
 .settings-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
 .settings-section + .settings-section { margin-top: 6px; }

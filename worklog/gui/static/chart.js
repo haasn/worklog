@@ -3,7 +3,7 @@ import {navigate, project, selected, state, task, timezone, tint} from './state.
 import {formatDate, hours, timeLabel} from './time.js';
 
 const HEIGHT = 240;
-const MARGIN = {top: 18, right: 8, bottom: 26, left: 40};
+const MARGIN = {top: 18, right: 8, bottom: 26, left: 54};
 const SERIES = 8;
 // Reused so that a new chart can be drawn, and focused, before it is measured.
 let width = 0;
