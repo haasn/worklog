@@ -131,14 +131,18 @@ const selectedShortcut = () => page() === 'report' && ((state.report && selected
 
 const reviewCount = count => count > 0 && el('span', {class: 'nav-count', title: `${countSessions(count)} to review`}, count);
 
-function navigation(current) {
-  const scoped = !['excluded', false, null, undefined].includes(selectedShortcut());
-  const pageItem = (key, title = pages[key], ...extra) => navLink(key, key === current && !(key === 'report' && scoped), key === 'report' ? select() : {}, key, title, extra);
-  const report = pageItem('report', pages.report, reviewCount(state.report?.review_count));
-  if (current === 'report' && scoped) report.classList.add('nav-scoped');
-  return [el('div', {class: 'nav-pages'}, report),
-    el('div', {class: 'sidebar-shortcuts'}, shortcuts('nav')),
-    el('div', {class: 'nav-settings'}, pageItem('settings'))];
+const navigation = current => [
+  el('div', {class: 'sidebar-shortcuts'}, shortcuts('nav')),
+  el('div', {class: 'nav-settings'}, navLink('settings', current === 'settings', {}, 'settings', pages.settings))];
+
+/** The logo leads to all tasks, but keeps period and filters. */
+const logo = [...byId('home').childNodes];
+function homeLink() {
+  const node = link(select(), 'report', logo);
+  node.className = 'brand';
+  node.title = pages.report;
+  node.dataset.focus = 'home';
+  return node;
 }
 
 const COLLAPSED = 'collapsed-tasks';
@@ -206,9 +210,10 @@ byId('quick-navigation').append(quickNavigation);
 function show() {
   postponed = false;
   const name = page();
-  const focus = document.activeElement?.closest?.('#content, #navigation') && document.activeElement.dataset.focus;
+  const focus = document.activeElement?.closest?.('#content, #sidebar') && document.activeElement.dataset.focus;
   const path = name === 'report' && state.report ? subject().map(row => row.name ?? row) : [];
   document.title = `${path.join(' › ') || pages[name]} · Worklog`;
+  byId('home').replaceChildren(homeLink());
   const nav = byId('navigation');
   const scroll = nav.querySelector('.sidebar-shortcuts')?.scrollTop ?? 0;
   nav.replaceChildren(...navigation(name));
