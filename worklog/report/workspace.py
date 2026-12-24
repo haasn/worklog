@@ -9,7 +9,7 @@ from threading import Lock
 
 from ..config import data_path, inherited, load_config, seconds, sources
 from ..journal import Index, day_files, load
-from ..model import Event
+from ..model import TRUNKS, Event
 from . import matching, overview, sessions, settings, store
 from .edits import (config_changes, edit_entries, edit_session, edit_task, find_session, prefer_project, save_config,
                     save_records, session_revision, undo_edit)
@@ -341,7 +341,7 @@ class Workspace:
                 entry = ledger.entries[index]
                 for field, value in entry.attributes:
                     name = TITLE if field == 'data.title_matches' else field
-                    if field == 'data.page' and entry.event.get('branch', 'master') not in matching.TRUNKS:
+                    if field == 'data.page' and entry.event.get('branch', 'master') not in TRUNKS:
                         continue  # The branch finds the same pull request, and work on it.
                     if field not in skipped and not matcher(entry.event['source'], ((name, value),)).best:
                         counts.setdefault(field, Counter())[value] += 1

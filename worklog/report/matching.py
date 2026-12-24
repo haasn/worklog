@@ -9,7 +9,7 @@ from fnmatch import translate
 from pathlib import PurePosixPath
 from typing import NamedTuple
 
-from ..model import Event
+from ..model import TRUNKS, Event
 from .patterns import EXCLUDED, TITLE, Lookup, Titles
 from .projects import SELECTORS, data_values, git_projects, resolve_project, scalar_values, selector_path, selector_value
 
@@ -25,8 +25,6 @@ _ACCOUNT = re.compile(r'''\s*CLAUDE_CONFIG_DIR=(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])
 _ITEM = re.compile(r'[^/]+/(?:(.+?)/-|([^/]+/[^/]+))/(merge_requests|pulls?|issues|work_items)/([1-9]\d{0,8})(?:/.*)?')
 SECOND = 10**6
 _REWRITE = re.compile(r'(?:(?:fixup|squash|amend)! )+')
-# Branches with all kinds of work.
-TRUNKS = {'master', 'main', 'trunk', 'develop'}
 
 
 def microseconds(value: str) -> int:

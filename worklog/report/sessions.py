@@ -9,8 +9,8 @@ from hashlib import sha256
 from typing import NamedTuple
 
 from ..config import FORGES
-from ..model import Event
-from .matching import SECOND, TRUNKS, Entry, Owners, microseconds, prefer
+from ..model import TRUNKS, Event
+from .matching import SECOND, Entry, Owners, microseconds, prefer
 from .patterns import EXCLUDED
 
 # Shorter runs of another task do not end a session.

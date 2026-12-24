@@ -4,6 +4,9 @@ import json
 from datetime import UTC, datetime
 from typing import Literal, NotRequired, TypedDict
 
+# Branches with all kinds of work.
+TRUNKS = {'master', 'main', 'trunk', 'develop'}
+
 
 class Event(TypedDict):
     v: Literal[1]
