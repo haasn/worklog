@@ -392,7 +392,7 @@ function taskReasons(parts, rules) {
         action([dot(row?.color), row?.name ?? id], () => editLabel('tasks', row),
           {class: 'quiet', title: 'Edit the task and its rules', 'aria-haspopup': 'dialog', disabled: !row}),
         found.length ? el('ul', null, found.map(({key, regex, values, distinct, count, start}) => el('li', null,
-          el('div', null, el('small', null, patternName(key)), ' ', regexText(regex)),
+          key === 'conversation' ? el('div', null, 'Same conversation as other work on it') : el('div', null, el('small', null, patternName(key)), ' ', regexText(regex)),
           el('small', null, values.length > 0 && ['matched ', values.map(([field, value], index) => [index > 0 && ', ',
             el('q', {title: fieldName(field)}, shorten(value))]), distinct > values.length && ` and ${distinct - values.length} more`, ' · '],
           plural(count, 'entry', 'entries'), count > 1 ? ', first at ' : ' at ', time(start)))))

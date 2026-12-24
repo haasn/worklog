@@ -403,3 +403,39 @@ def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup |
             if entry.ref in overrides:
                 result[number] = decide(groups.get(number, ()), overrides[entry.ref])
     return result
+
+
+# How far the prompts of a conversation can tell what it is about.
+_TOPIC = 8 * 60 * 60 * SECOND
+
+
+def _conversation(event: Event) -> str:
+    """Return the conversation of an agent entry. Its ID starts with the machine and the conversation."""
+    return ':'.join((event['source'], *event['id'].split(':')[:2]))
+
+
+def converse(items: list[Entry], owners: list[Owners], records: dict[str, list[dict]], found: Lookup | None = None) -> list[Owners]:
+    """Let agent prompts without a task have the one of the closest prompt about the same project in their conversation.
+
+    It also wins over a task which only the text of a prompt matches.
+    """
+    talks: dict[str, list[int]] = defaultdict(list)
+    for number, entry in enumerate(items):
+        if entry.event['type'].startswith('agent.'):
+            talks[_conversation(entry.event)].append(number)
+    if found is None:
+        found = index(items)
+    strong = {task: matches.strong for task, matches in found.find(records['tasks']).items()}
+    result = list(owners)
+    for numbers in talks.values():
+        known = [number for number in numbers if not is_routine(items[number].event)
+                 and any(number in strong[task] for task in owners[number].tasks)]
+        for number in numbers:
+            own = owners[number]
+            if own.projects and not any(number in strong[task] for task in own.tasks):
+                near = [other for other in known if not own.projects.isdisjoint(owners[other].projects)
+                        and abs(items[other].start - items[number].start) <= _TOPIC]
+                if near:
+                    closest = min(near, key=lambda other: abs(items[other].start - items[number].start))
+                    result[number] = own._replace(tasks=owners[closest].tasks)
+    return result

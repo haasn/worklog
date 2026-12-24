@@ -1,6 +1,6 @@
 import unittest
 
-from worklog.report.matching import Matcher, classify, entries, inherit, link_visits, locate, name_branches, reveal
+from worklog.report.matching import Matcher, classify, converse, entries, inherit, link_visits, locate, name_branches, reveal
 from worklog.report.patterns import Titles
 
 
@@ -103,6 +103,31 @@ class MatchingTest(unittest.TestCase):
             with self.subTest(commits=[item['ts'] for item in commits]):
                 found = {item.event['id']: dict(item.attributes).get('data.by') for item in inherit(entries([prompt, *commits]), ['by'])}
                 self.assertEqual(found['prompt'], expected)
+
+    def converse(self, *rows, sessions=()):
+        """Each prompt is `(conversation, hour, project, branch, text)`. Tasks match a branch or `T2` in the text."""
+        records = {'projects': [record('p', ('project', 'p')), record('q', ('project', 'q'))], 'exclude': [record('excluded', ('project', 'x'))],
+                   'tasks': [record('T1', ('branch', 'one'), projects=['p']), record('T2', ('branch', 'two'), ('text', '.*T2.*'), projects=['p'])],
+                   'entries': [], 'sessions': list(sessions)}
+        items = entries([event(f'desktop:{talk}:{number}', ts=f'2026-01-01T{hour:02d}:00:00Z',
+                               type='agent.command' if text.startswith('/') else 'agent.prompt', data={'text': text},
+                               **({'project': project} if project else {}), **({'branch': branch} if branch else {}))
+                         for number, (talk, hour, project, branch, text) in enumerate(rows)])
+        found = {item.event['id'].split(':')[2]: owner for item, owner in zip(items, converse(items, classify(items, records), records))}
+        return [(''.join(sorted(owner.projects)), ''.join(sorted(owner.tasks))) for _, owner in sorted(found.items())]
+
+    def test_prompts_get_the_task_of_their_conversation(self):
+        known = ('c', 10, 'p', 'one', 'do it')
+        for name, rows, expected in (('without a task', [known, ('c', 12, 'p', 'master', 'more')], 'T1'),
+                                     ('only by its text', [known, ('c', 12, 'p', None, 'T2')], 'T1'),
+                                     ('its own branch', [known, ('c', 12, 'p', 'two', 'more')], 'T2'),
+                                     ('closest', [known, ('c', 12, 'p', None, 'more'), ('c', 13, 'p', 'two', 'do it')], 'T2'),
+                                     ('routine command', [('c', 10, 'p', 'one', '/exit'), ('c', 12, 'p', None, 'more')], ''),
+                                     ('too far', [known, ('c', 19, 'p', None, 'more')], ''),
+                                     ('another project', [known, ('c', 12, 'q', None, 'more')], ''),
+                                     ('another conversation', [known, ('d', 12, 'p', None, 'more')], '')):
+            with self.subTest(name):
+                self.assertEqual(self.converse(*rows)[1][1], expected)
 
     def test_precedence_and_overrides_settle_ambiguous_projects(self):
         a, b = record('a', ('project', 'x')), record('b', ('source', 'pi'))

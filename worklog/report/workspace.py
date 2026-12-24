@@ -152,7 +152,7 @@ class Workspace:
         if self._owners[0] != key:
             self._reveal(trailers, Titles(config, records['projects'] + records['tasks'] + records['exclude']))
             _, entries, index = self._revealed
-            self._owners = key, matching.classify(entries, records, index)
+            self._owners = key, matching.converse(entries, matching.classify(entries, records, index), records, index)
         entries, owners = self._revealed[1], self._owners[1]
         grace = seconds('report.inactivity_grace', policy['inactivity_grace']) * SECOND
         block = seconds('report.block', policy['block']) * SECOND
