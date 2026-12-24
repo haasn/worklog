@@ -135,6 +135,7 @@ class Definition(ToolInput):
 
 class TaskDefinition(Definition):
     projects: list[str] = Field(default_factory=list)
+    parent: str | None = Field(None, description='ID of the task which this is a subtask of')
 
 
 class ProjectDefinition(Definition):

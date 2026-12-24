@@ -114,15 +114,21 @@ def _ambiguous(owners: Iterable[Owners]) -> dict[str, list[str]]:
 
 
 def _load_records(config: dict) -> dict[str, list[dict]]:
-    """Load the projects and records, without the links of tasks to deleted projects.
+    """Load the projects and records, without the links of tasks to deleted projects or parents.
 
-    A task with no other links keeps them, as it would match in every project otherwise.
+    A task with no other projects keeps them, as it would match in every project otherwise.
     """
     projects = parse_projects(config)
     known = {project['id'] for project in projects}
     records = store.load_records(data_path())
     for task in records['tasks']:
         task['projects'] = [project for project in task['projects'] if project in known] or task['projects']
+    tasks = {task['id'] for task in records['tasks']}
+    parents = {task['id']: task['parent'] for task in records['tasks'] if task.get('parent') in tasks}
+    for task in records['tasks']:
+        # Edits on several machines can nest tasks more deeply.
+        if task['id'] not in parents or parents[task['id']] in parents:
+            task.pop('parent', None)
     return {'projects': projects, **records}
 
 

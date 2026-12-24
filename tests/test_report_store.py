@@ -98,6 +98,7 @@ class ReportStoreTest(unittest.TestCase):
             ('tasks', {'name': 'Task', 'id': '../activity'}),
             ('tasks', {'name': 'Task', 'color': 'red; invalid'}),
             ('tasks', {'name': 'Task', 'projects': ['']}),
+            ('tasks', {'name': 'Task', 'parent': 'Other'}),
             ('projects', {'name': 'work'}),
             ('tasks', {'name': 'work', 'patterns': {'branch': '['}}),
             ('sessions', dict(session, end=session['start'])),
