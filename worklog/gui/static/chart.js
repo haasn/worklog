@@ -1,6 +1,5 @@
-import {shade} from './colors.js';
 import {el, svg} from './dom.js';
-import {navigate, project, selected, state, task} from './state.js';
+import {navigate, project, selected, state, task, tint} from './state.js';
 import {formatDate, hours} from './time.js';
 
 const HEIGHT = 240;
@@ -27,7 +26,7 @@ function seriesOf(columns) {
     const row = task(id) ?? project(id);
     // What is on none of the tasks below.
     const own = row && row === above && ids.length > 1;
-    return {label: own ? 'None' : row?.name ?? special[id] ?? id, color: shade(row?.color), ids: [id]};
+    return {label: own ? 'None' : row?.name ?? special[id] ?? id, color: tint(row), ids: [id]};
   });
   const rest = ids.slice(shown.length);
   if (rest.length) series.push({label: 'Other', color: 'var(--several)', ids: rest});

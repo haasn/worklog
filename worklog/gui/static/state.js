@@ -1,4 +1,5 @@
 import {api, post} from './api.js';
+import {shade} from './colors.js';
 import {el} from './dom.js';
 import {byName} from './text.js';
 
@@ -62,6 +63,12 @@ export function nodeOf(part) {
 
 /** Name a project or task along with everything above it. */
 export const pathName = row => pathOf(row).map(({name}) => name).join(' › ');
+
+/** The color to show for a project or task, which has some of those above it. */
+export function tint(row) {
+  const [own, ...above] = pathOf(row).reverse();
+  return above.reduce((color, parent) => `color-mix(in oklab, ${shade(parent.color)} 25%, ${color})`, shade(own?.color));
+}
 
 /** Sort projects or tasks by name, each below its parent. */
 export function sortTasks(rows) {

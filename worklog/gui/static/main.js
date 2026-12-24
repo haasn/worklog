@@ -1,5 +1,4 @@
 import {chart} from './chart.js';
-import {shade} from './colors.js';
 import {el} from './dom.js';
 import {exclusionList} from './exclude.js';
 import {fieldName, pickAttribute, pickValue} from './fields.js';
@@ -8,7 +7,7 @@ import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {sessionDays} from './sessions.js';
 import {sourceList} from './sources.js';
-import {currentToast, defaultGroup, dismiss, edit, filters, isWithin, link, load, navigate, onChange, page, pathName, pathOf, project, projectOf, query, refresh, select, selected, sortTasks, state, subtasks, task, taskName} from './state.js';
+import {currentToast, defaultGroup, dismiss, edit, filters, isWithin, link, load, navigate, onChange, page, pathName, pathOf, project, projectOf, query, refresh, select, selected, sortTasks, state, subtasks, task, taskName, tint} from './state.js';
 import {countSessions} from './text.js';
 import {formatDate, hours} from './time.js';
 
@@ -74,7 +73,7 @@ function breakdown() {
     const value = row.group[key];
     const record = {project, task, subtask: task}[key]?.(row[`${key}_id`]);
     if (key === 'subtask') {
-      if (value != null) return link({task: record?.id ?? value, subtask: null}, 'report', record && dot(record.color), value);
+      if (value != null) return link({task: record?.id ?? value, subtask: null}, 'report', record && dot(tint(record)), value);
       return row.task_id && subtasks(row.task_id).length ? link({subtask: 'none', task: row.task_id}, 'report', 'No subtask') : el('span', {class: 'muted'}, '—');
     }
     if (row.project_id === 'several' && key === 'project') return el('span', null, value);
@@ -82,7 +81,7 @@ function breakdown() {
     if (key === 'month' || key === 'year') return link({date: value, after: null, before: null}, 'report', key === 'year' ? value : formatDate(value, {month: 'long', year: 'numeric'}));
     if (value == null) return key === 'task' ? link({subtask: 'none', ...(row.project_id && {project: row.project_id})}, 'report', task(query().get('task')) ? 'No subtask' : 'No task') : el('span', {class: 'muted'}, key === 'project' ? 'No project' : '—');
     if (value === '(multiple)') return el('span', {class: 'muted'}, 'Several');
-    return link({[key]: record?.id ?? value, ...(key === 'task' && {subtask: null})}, 'report', record && dot(record.color), value);
+    return link({[key]: record?.id ?? value, ...(key === 'task' && {subtask: null})}, 'report', record && dot(tint(record)), value);
   };
   const calendar = groups.some(key => ['day', 'month', 'year'].includes(key));
   const rows = calendar ? summary.rows : [...summary.rows].sort((a, b) => b.rounded_seconds - a.rounded_seconds);
@@ -92,8 +91,8 @@ function breakdown() {
     if (!row.rounded_seconds) return null;
     const node = el('span', {class: 'bar'});
     node.style.width = `${100 * row.rounded_seconds / longest}%`;
-    const color = colorBy && (task(row.subtask_id ?? row.task_id) ?? (colorBy !== 'project' && selected()) ?? project(row.project_id))?.color;
-    node.style.background = color ? shade(color) : 'var(--primary)';
+    const owner = colorBy && (task(row.subtask_id ?? row.task_id) ?? (colorBy !== 'project' && selected()) ?? project(row.project_id));
+    node.style.background = owner ? tint(owner) : 'var(--primary)';
     return node;
   };
   // Hiding only a few would not save any space.
@@ -140,7 +139,7 @@ function reportTitle() {
   if (!subjects.length) return pages.report;
   return subjects.map(({key, row, name}, index) => [index > 0 && el('span', {class: 'muted'}, ' · '),
     row ? el('button', {type: 'button', class: 'title-edit', 'data-focus': `edit-${key}`, 'aria-haspopup': 'dialog', title: `Edit ${key}`,
-      onclick: () => editLabel('parent' in row ? 'tasks' : 'projects', row)}, dot(row.color), name) : name]);
+      onclick: () => editLabel('parent' in row ? 'tasks' : 'projects', row)}, dot(tint(row)), name) : name]);
 }
 
 function reportPage() {
@@ -234,7 +233,7 @@ function shortcuts(manage, changed = show) {
     const warning = key === 'project' && row && ambiguityButton(row);
     if (warning && manage) warning.dataset.focus = `nav-${warning.dataset.focus}`;
     const node = el('div', {class: `nav-node ${warning ? 'nav-ambiguous' : ''}`}, toggle || el('span', {class: 'nav-toggle'}),
-      navLink(`${key}-${id}`, id === active, changes, 'report', row && dot(row.color), el('span', {class: 'nav-name'}, name),
+      navLink(`${key}-${id}`, id === active, changes, 'report', row && dot(tint(row)), el('span', {class: 'nav-name'}, name),
         reviewCount(reviews[id]), time > 0 && el('span', {class: 'sum'}, hours(time))), warning);
     if (row) node.style.setProperty('--depth', pathOf(row).length - 1);
     return node;

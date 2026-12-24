@@ -10,7 +10,7 @@ import {taskRecord} from './patterns.js';
 import {regexText} from './rule-picker.js';
 import {askRules} from './rules.js';
 import {addSession, adjustTime, canMerge, excludeSessions, mergeSessions, splitSession} from './session-edit.js';
-import {edit, isWithin, link, nodeOf, pathName, pathOf, project, projectOf, query, sortTasks, state, task, taskName, timezone, update} from './state.js';
+import {edit, isWithin, link, nodeOf, pathName, pathOf, project, projectOf, query, sortTasks, state, task, taskName, timezone, tint, update} from './state.js';
 import {byName, countSessions, plural} from './text.js';
 import {addDays, dayStart, formatDate, hours, localDate, sessionTimes, timeLabel} from './time.js';
 import {heading, showDialog} from './ui.js';
@@ -60,7 +60,7 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
     patterns: row.patterns, parent: row.parent, over: row.over, ids, owner: scope.project_id, onsubmit: patterns => change(`Assigned to ${row.name}`, ['session',
     {op: 'label', ids, ...scope, ...(patterns || !row.id ? {task: taskRecord({...row, ...(patterns && {patterns})})} : {task_id: row.id})}])});
   const entry = (row, name = row.name, heading) => ({
-    label: name, color: row.color, heading, checked: parts.length > 0 && parts.every(part => isWithin(nodeOf(part), row)),
+    label: name, color: tint(row), heading, checked: parts.length > 0 && parts.every(part => isWithin(nodeOf(part), row)),
     ...(below(row).length ? {open: () => level(row)} : {pick: () => 'parent' in row && !onpick ? label(row) : assign(row)}),
   });
   const create = parent => name => ({label: `Create “${name}”${parent ? ` in ${parent.name}` : '…'}`, pick: () => {
@@ -167,7 +167,7 @@ function taskButton(session, part, focusPrefix) {
     title: chosen && part.needs_review ? 'Choose which part of this it was' : null,
     class: `label ${names || part.needs_review ? 'warning' : chosen || part.labelled ? '' : 'empty-label'}`, disabled: session.start === session.end,
     onclick: event => pickTask(event.currentTarget, {sessions: [session], owner: part.project_id})},
-  chosen && dot(chosen.color), label);
+  chosen && dot(tint(chosen)), label);
 }
 
 const partName = part => part.project_id === 'excluded' ? 'Excluded' : project(part.project_id)?.name ?? (part.project_id ? 'Several projects' : 'No project');
@@ -399,7 +399,7 @@ function taskReasons(parts, rules) {
     [...chosen].map(([id, byHand]) => {
       const row = task(id), found = byHand ? [] : rules.filter(rule => rule.task_id === id);
       return el('div', {class: 'session-reason'},
-        action([dot(row?.color), taskName(row) ?? id], () => editLabel('tasks', row),
+        action([dot(tint(row)), taskName(row) ?? id], () => editLabel('tasks', row),
           {class: 'quiet', title: 'Edit the task and its rules', 'aria-haspopup': 'dialog', disabled: !row}),
         found.length ? el('ul', null, found.map(({key, regex, values, distinct, count, start}) => el('li', null,
           key === 'conversation' ? el('div', null, 'Same conversation as other work on it') : el('div', null, el('small', null, patternName(key)), ' ', regexText(regex)),
