@@ -33,7 +33,7 @@ class Importer(Protocol):
     selection: object = None
 
     # Importers with a method `use_patterns` get the attribute, or None for any, and the regular
-    # expression of each pattern of a project which applies to them, before anything else.
+    # expression of each pattern of a task which applies to them, before anything else.
 
     def poll(self, machine: str, cursor: Cursor | None) -> Iterator[Batch]:
         """Yield independently checkpointable batches, starting with None on first run."""
