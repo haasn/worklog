@@ -128,7 +128,11 @@
 .session-recorded-tags:empty { display: none; }
 .session-recorded .attributes { margin-block: .25rem .6rem; }
 .session-recorded-entry { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding: .45rem 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
-.session-recorded-entry button { flex-shrink: 0; max-width: 48%; }
+.session-recorded-entry > button { flex-shrink: 0; max-width: 48%; }
+.commit { display: inline; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--primary); font: inherit; text-decoration: underline dotted; }
+.commit-details { width: max-content; max-width: min(26rem, calc(100vw - 16px)); overflow-wrap: anywhere; }
+.commit-details small { display: block; margin-top: .25rem; }
+.commit-details section + section { margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--border); }
 .session-reader.sheet { width: min(680px, calc(100vw - 2rem)); }
 .session-reader p { font-size: 1rem; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
 .session-reader code { padding: .05em .2em; border-radius: 4px; background: var(--bg-2); color: var(--primary); }

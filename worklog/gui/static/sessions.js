@@ -1,5 +1,6 @@
 import {api} from './api.js';
 import {shade} from './colors.js';
+import {withCommits} from './commits.js';
 import {el, external, svg} from './dom.js';
 import {describeLoss, saveExclusions} from './exclude.js';
 import {fieldName, hidden, nextColor, patternName, rank} from './fields.js';
@@ -298,7 +299,10 @@ function readMessage(entry, text) {
       action('Close', anchor => anchor.closest('dialog').close(), {class: 'quiet', autofocus: true})),
     el('div', {class: 'dialog-body'}, url && el('small', null, external(url, item || url)),
       get(entry, 'data.cwd') && el('small', null, [get(entry, 'data.cwd'), get(entry, 'branch')].filter(Boolean).join(' · ')),
-      el('p', null, text.split(/`([^`\r\n]+)`/).map((part, index) => index % 2 ? el('code', null, part) : part))),
+      el('p', null, text.split(/`([^`\r\n]+)`/).map((part, index) => {
+        const content = withCommits(part, get(entry, 'project'));
+        return index % 2 ? el('code', null, content) : content;
+      }))),
   ]});
 }
 
@@ -407,7 +411,7 @@ function recordedDetails(session, entries, groups, inProject) {
       const title = entry.attributes.map(([field, value]) => `${fieldName(field)}: ${!inProject && field === 'data.text' ? shorten(value) : value}`).join('\n');
       return el('div', {class: 'session-recorded-entry'},
         el('div', null, el('small', null, time(entry.start), ` · ${entry.type}`, group.place && ` · ${group.place}`, group.entries.length > 1 && ` ×${group.entries.length}`),
-          el('div', {title}, external(group.url, group.text))),
+          el('div', {title}, group.url ? external(group.url, group.text) : withCommits(group.text, get(entry, 'project')))),
         action([owner && dot(owner.color), owner?.name ?? (entry.projects.length ? names(entry.projects) : '+ Project')],
           anchor => pickEntryProject(anchor, group.entries), {class: 'label', 'aria-label': 'Change the project of this activity', 'aria-haspopup': 'listbox'}));
     }, 100, 100);
