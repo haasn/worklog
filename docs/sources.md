@@ -33,6 +33,7 @@ Each entry records its local ref update time, the main repository directory name
 
 - `branch` is derived from later checkouts in the same log, or else the current branch. A rebase belongs to the branch it returns to. It is missing with a detached `HEAD`; `data.worktree` names the linked worktree.
 - New commits have their `data.subject`, up to 64 changed `data.files`, and the trailers `data.fixes`, `data.closes` and `data.see-also`. `data.component` is the prefix of a subject like `component: title`, split at commas. Commits which no longer exist have none of these.
+- Agent prompts and Zed windows without a recorded branch get the one their directory was on, according to these entries. This only affects reports.
 - To record other trailers, list all of them with `worklog config git trailers=fixes,reviewed-by`. Commits which are already imported only get the new ones with `worklog import git --rescan`, and keep any others.
 
 - With `identities`, your commits in any ref are also recorded as `git.authored`, at their author date. Unlike reflogs, these don't expire. All copies of a commit count once.

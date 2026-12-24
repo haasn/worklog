@@ -47,6 +47,16 @@ class MatchingTest(unittest.TestCase):
                 attributes = next(dict(item.attributes) for item in locate(entries([*logs, found])) if item.event['id'] == 'e')
                 self.assertEqual((attributes.get('project'), attributes.get('data.worktree')), expected)
 
+    def test_the_reflog_tells_the_branch_of_a_directory(self):
+        def at(minute, identity, **fields):
+            return event(identity, ts=f'2026-01-01T10:{minute:02d}:00Z', **fields)
+        logs = [at(minute, f'{minute}', source='git', type='git.checkout', project='p', **({'branch': branch} if branch else {}))
+                for minute, branch in ((10, 'one'), (20, 'two'), (30, None))]
+        prompts = [at(minute, f'at {minute}', data={'cwd': '/src/p/sub'}) for minute in (5, 15, 25, 35)]
+        items = locate(entries([*logs, *prompts, at(16, 'at known', branch='own', data={'cwd': '/src/p'})]))
+        self.assertEqual({item.event['id']: dict(item.attributes).get('branch') for item in items if 'at' in item.event['id']},
+                         {'at 5': None, 'at 15': 'one', 'at 25': 'two', 'at 35': None, 'at known': 'own'})
+
     def test_trailers_are_inherited_by_commits_and_typical_branches(self):
         rows = [('topic', 'fixup! a', None, 'X'), ('topic', 'a', 'X', 'X'), ('topic', 'b', None, 'X'),
                 ('topic', 'c', 'Y', 'Y'), ('topic', 'd', 'X', 'X'), ('topic', None, None, 'X'),

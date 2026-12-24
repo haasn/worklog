@@ -260,15 +260,18 @@ def link_visits(items: list[Entry]) -> list[Entry]:
 
 
 def locate(items: list[Entry]) -> list[Entry]:
-    """Add the Git worktree of the directory to agent prompts and the windows of editors, if its reflog is known."""
-    logs: dict[tuple[str, str], set[str | None]] = defaultdict(set)
+    """Add the Git worktree of the directory to agent prompts and the windows of editors, if its reflog is known.
+
+    The reflog also has the branch at the time, unless it was recorded.
+    """
+    logs: dict[tuple[str, str], dict[str | None, list[tuple[int, str | None]]]] = defaultdict(lambda: defaultdict(list))
     for entry in items:
         event = entry.event
         if event['source'] == 'git' and event['type'] != 'git.authored' and 'project' in event:
-            logs[event['machine'], event['project']].add(event.get('data', {}).get('worktree'))
+            logs[event['machine'], event['project']][event.get('data', {}).get('worktree')].append((entry.start, event.get('branch')))
     owners: dict[tuple[str, str], set[str]] = defaultdict(set)
     for (machine, project), names in logs.items():
-        for name in names - {None}:
+        for name in names.keys() - {None}:
             owners[machine, name].add(project)
     result = []
     for entry in items:
@@ -286,8 +289,12 @@ def locate(items: list[Entry]) -> list[Entry]:
                     entry = entry._replace(attributes=(('project', project), *(
                         (field, value) for field, value in entry.attributes if field != 'project')))
             if name:
-                entry = entry._replace(event=event | {'data': data | {'worktree': name}},
-                                       attributes=entry.attributes + (('data.worktree', name),))
+                event = event | {'data': data | {'worktree': name}}
+                entry = entry._replace(event=event, attributes=entry.attributes + (('data.worktree', name),))
+            log = logs.get((machine, project), {}).get(name, [])
+            number = bisect_right(log, entry.start, key=lambda change: change[0])
+            if 'branch' not in event and number and (branch := log[number - 1][1]):
+                entry = entry._replace(event=event | {'branch': branch}, attributes=entry.attributes + (('branch', branch),))
         result.append(entry)
     return result
 
