@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 from ..config import FORGES
 from ..model import Event
-from .matching import SECOND, Entry, Owners, microseconds, prefer
+from .matching import SECOND, TRUNKS, Entry, Owners, microseconds, prefer
 from .patterns import EXCLUDED
 
 # Shorter runs of another task do not end a session.
@@ -637,7 +637,11 @@ def _is_visit(event: Event) -> bool:
 
 
 def _is_soft(event: Event) -> bool:
-    return event['type'] in _SOFT
+    if event['type'] == 'agent.command':
+        # Such as /exit or /resume. With arguments, it can be a prompt.
+        return len(str(event.get('data', {}).get('text', '')).split()) < 2
+    # Mirrors push by themselves. What is pushed by hand has commits as well.
+    return event['type'] in _SOFT or event['type'] == 'git.push' and event.get('branch') in TRUNKS
 
 
 def _often(items: Iterable[Item], of: Callable[[Owners], frozenset[str]]) -> set[str]:
@@ -735,8 +739,9 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
     another project without a task. Several tasks which overlap or alternate
     for that long stay in one session.
 
-    Focused windows, chats and other pages only count for what has other evidence
-    in the same stretch of work, or enough visits to pages other than chats.
+    Focused windows, chats, other pages, agent commands without arguments and
+    pushes to a trunk only count for what has other evidence in the same stretch
+    of work, or enough visits to pages other than chats.
 
     An edited session keeps growing with matching activity, unless that edge
     was moved or the session was added by hand.
