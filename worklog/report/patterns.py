@@ -25,7 +25,9 @@ _TASK = {'parent': str, 'name': str, 'color': str, 'archived': bool, 'over': lis
 _SLUG = re.compile(r'[A-Za-z0-9_-]+')
 # Stands in for the project of excluded activity.
 EXCLUDED = 'excluded'
-_RESERVED = ('none', 'several', EXCLUDED)
+# Stands in for the project of what nobody decided on, when selecting what does not count.
+UNCLAIMED = 'unclaimed'
+_RESERVED = ('none', 'several', EXCLUDED, UNCLAIMED)
 
 
 class Pattern(NamedTuple):

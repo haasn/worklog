@@ -43,12 +43,12 @@ The detected project (`project`) is the one recorded with the observation. Other
 - Each part is rounded to the nearest increment, halves rounding up. If all parts of a session round to zero, the longest gets the rounded time of the whole session. `0m` disables rounding. The defaults are `5m` blocks (`block`), `15m` rounding, a `10m` grace, no `lead_in` and the system timezone.
 - The time of a task is that of its subtasks and of the work on none of them. Parallel work on several subtasks counts for each, as it does for tasks and projects.
 - Rounded time is divided by elapsed time between local dates. Parts of a session therefore need not be multiples of the increment.
-- Totals include sessions without a task or with conflicting ones. They leave out excluded sessions and activity, and unclaimed sessions unless filtered for.
+- Totals include sessions without a task or with conflicting ones. They leave out excluded sessions and activity, and unclaimed sessions, unless filtered for with `project=none`.
 - The project and task filters select matching parts, and those of a task include its subtasks. `subtask=none` only selects work directly on the task, or else on a project. Any other filter selects whole sessions with a matching entry. Its value is exact, except that a directory includes everything below it and `*` matches anything. Different filters must match the same entry.
 
 ## JSON summaries
 
-`worklog report --json` defaults to the current month grouped by project and task. Use `--date YYYY`, `YYYY-MM`, `YYYY-MM-DD` or `all`, or `--after` (inclusive) and `--before` (exclusive). Group by any of `year`, `month`, `day`, `project`, `task`, `subtask`, `source`, `machine`, `repository` and `branch`. Work is grouped by the `task` just below the selected one, or else below the project, and `subtask` is the most specific one below that. Use `--task` with a name, an ID, `none`, or a path such as `Project/Task`, which can also be a project. Use `--where project=` with a name, an ID or `none`, `--where project=excluded` for what is excluded, and `--where FIELD=VALUE` for other attributes.
+`worklog report --json` defaults to the current month grouped by project and task. Use `--date YYYY`, `YYYY-MM`, `YYYY-MM-DD` or `all`, or `--after` (inclusive) and `--before` (exclusive). Group by any of `year`, `month`, `day`, `project`, `task`, `subtask`, `source`, `machine`, `repository` and `branch`. Work is grouped by the `task` just below the selected one, or else below the project, and `subtask` is the most specific one below that. Use `--task` with a name, an ID, `none`, or a path such as `Project/Task`, which can also be a project. Use `--where project=` with a name or an ID, or `none` for what does not count as work, which is either `unclaimed` or `excluded` if a choice or rule says so, and `--where FIELD=VALUE` for other attributes.
 
 In version 4:
 

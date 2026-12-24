@@ -73,7 +73,8 @@ class OverviewTest(unittest.TestCase):
         rules = [{'id': 'excluded', 'patterns': {'project': ['^x$']}}]
         work = {'actual_seconds': 60, 'rounded_seconds': 60, 'elapsed_seconds': 60, 'unassigned_seconds': 60}
         for params, expected in (({}, work | {'excluded_seconds': 50}), ({'project': 'a'}, work),
-                                 ({'project': 'excluded'}, {'excluded_seconds': 50})):
+                                 *(({'project': name}, dict.fromkeys(('actual_seconds', 'elapsed_seconds', 'excluded_seconds'), 50) | {'rounded_seconds': 30})
+                                   for name in ('none', 'excluded')), ({'project': 'unclaimed'}, {})):
             totals = self.report({'date': 'all'} | params, ('01-01T10:00', 60, 'a', 'pi'), ('01-01T11:00', 10, 'x', 'pi'),
                                  ('01-02T10:00', 40, 'x', 'pi'), exclude=rules)['summary']['totals']
             self.assertEqual({key: value / 60 for key, value in totals.items() if value}, expected)
@@ -97,7 +98,7 @@ class OverviewTest(unittest.TestCase):
         for params in ({}, {'project': 'B'}, {'project': 'none'}, {'task': 'none'}):
             with self.subTest(params=params):
                 result = self.report({'date': '2026-02', **params}, *work)
-                self.assertEqual(result['project_seconds'], {'a': 900, 'b': 900, 'none': 2400})
+                self.assertEqual(result['project_seconds'], {'a': 900, 'b': 900, 'none': 2400, 'unclaimed': 2400})
         result = self.report({'date': '2026-02', 'project': 'A', 'source': 'git'}, *work)
         self.assertEqual(result['project_seconds'], {'a': 900, 'b': 900})
 
