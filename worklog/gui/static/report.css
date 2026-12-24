@@ -66,6 +66,7 @@
 .report-toolbar-heading { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 2px; min-width: 0; }
 .report-toolbar .filters { margin-inline-start: auto; justify-content: flex-end; }
 .title-path { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .5rem; min-width: 0; }
+.title-path .dot { width: .5em; height: .72em; border-radius: 0; clip-path: polygon(0 0, 38% 0, 100% 50%, 38% 100%, 0 100%, 62% 50%); }
 .title-path a { display: inline-flex; align-items: center; gap: .5rem; color: var(--text-2); }
 .title-path a:hover { color: var(--primary); text-decoration: none; }
 .title-add { min-height: 0; margin-inline-start: .25rem; padding: 0 .5rem; font-size: 1.1rem; line-height: 1.5; }
@@ -136,7 +137,8 @@ a.stat:hover { border-color: var(--primary); text-decoration: none; }
 .chart .axis { stroke: var(--border-strong); }
 .chart .grid { stroke: var(--grid); }
 .chart .axis-label { fill: var(--text-2); font-size: .73rem; font-variant-numeric: tabular-nums; }
-.chart .hit { fill: transparent; cursor: pointer; }
+.chart .hit { fill: transparent; }
+.chart .hit.link { cursor: pointer; }
 .chart .hit:is(:hover, :focus-visible) { fill: color-mix(in srgb, var(--primary) 9%, transparent); }
 .chart .tip {
   position: absolute;

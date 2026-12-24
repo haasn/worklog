@@ -167,7 +167,7 @@ class OverviewTest(unittest.TestCase):
         work = [('01-31T23:40', 30, 'a', 'pi'), ('02-01T00:10', 10, 'b', 'pi'), ('02-02T10:00', 40, 'c', 'pi')]
         for params, unit, count in (({'date': '2026-02'}, 'day', 28), ({'date': '2026'}, 'month', 12),
                                     ({'date': 'all'}, 'day', 3), ({'after': '2020-02-03'}, 'year', 7),
-                                    ({'date': '2026-02', 'project': 'B'}, 'day', 28),
+                                    ({'date': '2026-02', 'project': 'B'}, 'day', 28), ({'date': '2026-01-31'}, 'hour', 24),
                                     ({'date': '2026-02', 'project': 'none'}, 'day', 28)):
             with self.subTest(params=params):
                 result = self.report(params, *work)
@@ -178,13 +178,21 @@ class OverviewTest(unittest.TestCase):
                 self.assertAlmostEqual(sum(row['seconds'] for column in chart['columns'] for row in column['elapsed']),
                                        result['summary']['totals']['elapsed_seconds'], places=3)
 
+    def test_chart_of_a_day_counts_repeated_and_missing_hours(self):
+        for day, start, count, expected in (('2026-10-25', '10-25T00:30', 25, {'02:00+02:00': 30, '02:00+01:00': 60, '03:00+01:00': 30}),
+                                            ('2026-03-29', '03-29T00:30', 23, {'01:00+01:00': 30, '03:00+02:00': 60, '04:00+02:00': 30})):
+            with self.subTest(day=day):
+                chart = self.report({'date': day}, (start, 120, 'a', 'pi'), policy=POLICY | {'timezone': 'Europe/Berlin'})['chart']
+                self.assertEqual(len(chart['columns']), count)
+                self.assertEqual({column['date'][11:]: column['tasks']['a'] / 60 for column in chart['columns'] if column['tasks']}, expected)
+
     def test_chart_is_divided_by_the_level_below(self):
         work, tasks = self.subtasks()
         for params, rounded, elapsed in (({}, {'a': 120}, {'a': 90}), ({'project': 'A'}, {'t': 120}, {'t': 90}),
                                          ({'task': 'T'}, {'x': 60, 'y': 30, 't': 30}, {'x': 45, 'xy': 15, 't': 30}),
                                          ({'task': 'Y'}, {'y': 30}, {'y': 15})):
             with self.subTest(params=params):
-                column, = self.report({'date': '2026-01-01'} | params, *work, tasks=tasks)['chart']['columns']
+                column = self.report({'date': '2026-01'} | params, *work, tasks=tasks)['chart']['columns'][0]
                 self.assertEqual({task: value / 60 for task, value in column['tasks'].items()}, rounded)
                 self.assertEqual({''.join(row['tasks']): row['seconds'] / 60 for row in column['elapsed']}, elapsed)
 

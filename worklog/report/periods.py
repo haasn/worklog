@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 CALENDAR = {'year': 4, 'month': 7, 'day': 10}
 _DAY = timedelta(days=1)
+_HOUR = timedelta(hours=1)
 _TICK = timedelta(microseconds=1)
 
 
@@ -44,6 +45,15 @@ def calendar_slices(start: datetime, end: datetime, zone: ZoneInfo,
                      dimension: str | None) -> Iterator[tuple[str, timedelta]]:
     if dimension is None:
         yield '', end - start
+        return
+    if dimension == 'hour':
+        # Counted from midnight, as an hour can be missing or repeated. The UTC offset tells those apart.
+        first = midnight(start.astimezone(zone).date(), zone)
+        hour = first + (start - first) // _HOUR * _HOUR
+        while start < end:
+            boundary = min(end, hour + _HOUR)
+            yield hour.astimezone(zone).isoformat(timespec='minutes'), boundary - start
+            start = hour = boundary
         return
     day = start.astimezone(zone).date()
     while start < end:
