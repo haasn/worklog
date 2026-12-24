@@ -173,17 +173,27 @@ class OverviewTest(unittest.TestCase):
                 result = self.report(params, *work)
                 chart = result['chart']
                 self.assertEqual((chart['unit'], len(chart['columns'])), (unit, count))
-                self.assertAlmostEqual(sum(sum(column['projects'].values()) for column in chart['columns']),
+                self.assertAlmostEqual(sum(sum(column['tasks'].values()) for column in chart['columns']),
                                        result['summary']['totals']['rounded_seconds'], places=3)
                 self.assertAlmostEqual(sum(row['seconds'] for column in chart['columns'] for row in column['elapsed']),
                                        result['summary']['totals']['elapsed_seconds'], places=3)
+
+    def test_chart_is_divided_by_the_level_below(self):
+        work, tasks = self.subtasks()
+        for params, rounded, elapsed in (({}, {'a': 120}, {'a': 90}), ({'project': 'A'}, {'t': 120}, {'t': 90}),
+                                         ({'task': 'T'}, {'x': 60, 'y': 30, 't': 30}, {'x': 45, 'xy': 15, 't': 30}),
+                                         ({'task': 'Y'}, {'y': 30}, {'y': 15})):
+            with self.subTest(params=params):
+                column, = self.report({'date': '2026-01-01'} | params, *work, tasks=tasks)['chart']['columns']
+                self.assertEqual({task: value / 60 for task, value in column['tasks'].items()}, rounded)
+                self.assertEqual({''.join(row['tasks']): row['seconds'] / 60 for row in column['elapsed']}, elapsed)
 
     def test_chart_shows_which_projects_were_worked_on_at_once(self):
         work = [('01-01T10:00', 60, 'a', 'pi'), ('01-01T10:30', 10, 'b', 'git')]
         for params, expected in (({}, {'a': 50, 'ab': 10}), ({'project': 'B'}, {'b': 10})):
             with self.subTest(params=params):
                 result = self.report({'date': '2026-01'} | params, *work)
-                self.assertEqual({''.join(row['projects']): row['seconds'] / 60
+                self.assertEqual({''.join(row['tasks']): row['seconds'] / 60
                                   for row in result['chart']['columns'][0]['elapsed']}, expected)
         self.assertEqual([(lane['start'] / 60, lane['end'] / 60, lane['projects']) for lane in result['sessions'][0]['lanes']],
                          [(0, 30, ['a']), (30, 40, ['a', 'b']), (40, 60, ['a'])])

@@ -212,19 +212,18 @@ def _raw_label(ledger: Ledger, session: Session, name: str) -> str | None:
     return '(multiple)' if len(labels) > 1 else next(iter(labels), None)
 
 
-def _together(session: Session, parts: Iterable[Part]) -> dict[frozenset[str], float]:
-    """Divide the elapsed time of some parts by which of their projects were worked on at once."""
-    chosen = {(part.project, part.tasks): part.project or NONE for part in parts if part.project != EXCLUDED}
+def _together(session: Session, chosen: Mapping[tuple, str]) -> dict[frozenset[str], float]:
+    """Divide the elapsed time of some parts, by project and tasks, by which of their names were worked on at once."""
     result: dict[frozenset[str], float] = defaultdict(float)
     if not session.shares:
         for part in session.parts:
-            if (part.project, part.tasks) in chosen:
-                result[frozenset((part.project or NONE,))] += part.elapsed
+            if name := chosen.get((part.project, part.tasks)):
+                result[frozenset((name,))] += part.elapsed
         return result
     length, matched = session.end - session.start, sum(share.end - share.start for share in session.shares)
     for share in session.shares:
-        if projects := frozenset(chosen[work] for work in share.works if work in chosen):
-            result[projects] += length * (share.end - share.start) / matched
+        if names := frozenset(chosen[work] for work in share.works if work in chosen):
+            result[names] += length * (share.end - share.start) / matched
     return result
 
 
@@ -351,7 +350,8 @@ def report(ledger: Ledger, query: Query) -> dict:
     task select whole sessions with a matching entry; those two select only
     matching parts. Unclaimed sessions only count when selected by project.
     Subtasks also count for their parent. Work is grouped by the `task` below
-    the selected one, and by the most specific `subtask` below that.
+    the selected one, and by the most specific `subtask` below that. The chart
+    is divided by the level below what is selected, or else by project.
     """
     after = midnight(query.start, query.zone) if query.start is not None else None
     before = midnight(query.end, query.zone) if query.end is not None else None
@@ -359,7 +359,8 @@ def report(ledger: Ledger, query: Query) -> dict:
     names = {row['id']: row['name'] for kind in ('projects', 'tasks') for row in ledger.records[kind]}
     names[SEVERAL] = 'Several projects'
     paths: dict[str, str] = {}
-    depth = max(len(ledger.tree.path(query.task)), 1)
+    selected = len(ledger.tree.path(query.task or query.project))
+    depth = max(selected, 1)
     increment = _increment(ledger.policy)
     totals = dict.fromkeys(('actual', 'rounded', 'elapsed', 'unassigned', 'conflict', 'excluded', 'unclaimed'), 0.0)
     rows: dict[tuple, _Row] = {}
@@ -419,24 +420,25 @@ def report(ledger: Ledger, query: Query) -> dict:
         for part, _ in parts:
             if not session.unclaimed and (state := part_status(part)) != 'assigned':
                 totals[state] += part.elapsed * overlap
-        for projects, time in _together(session, [part for part, _ in parts]).items():
+        shown = {(part.project, part.tasks): (_path(ledger, part)[:selected + 1] or (part.project or NONE,))[-1] for part, _ in parts}
+        for tasks, time in _together(session, shown).items():
             totals['elapsed'] += time * overlap
             for day, elapsed in calendar_slices(left, right, query.zone, unit):
-                together[day[:CALENDAR[unit]]][projects] += time * overlap * (elapsed / (right - left))
+                together[day[:CALENDAR[unit]]][tasks] += time * overlap * (elapsed / (right - left))
         labels = {name: _raw_label(ledger, session, name) for name in query.groups if name in _RAW}
         for part, time in parts:
             actual, billed = part.elapsed * overlap, time * overlap
             totals['actual'] += actual
             totals['rounded'] += billed
             for day, elapsed in calendar_slices(left, right, query.zone, unit):
-                columns[day[:CALENDAR[unit]]][part.project or NONE] += billed * (elapsed / (right - left))
+                columns[day[:CALENDAR[unit]]][shown[part.project, part.tasks]] += billed * (elapsed / (right - left))
             below = _path(ledger, part)[depth:]
-            tasks = {'task': below[0] if below else None, 'subtask': below[-1] if len(below) > 1 else None}
+            labels |= {'task': below[0] if below else None, 'subtask': below[-1] if len(below) > 1 else None}
             if len(below) > 1:
                 paths[below[-1]] = '/'.join(names[task] for task in below[1:])
             for day, elapsed in calendar_slices(left, right, query.zone, calendar):
                 key = tuple(day[:CALENDAR[name]] if name in CALENDAR else part.project if name == 'project'
-                            else tasks[name] if name in tasks else labels[name] for name in query.groups)
+                            else labels[name] for name in query.groups)
                 share = elapsed / (right - left)
                 row = rows.setdefault(key, _Row())
                 row.actual += actual * share
@@ -468,8 +470,8 @@ def report(ledger: Ledger, query: Query) -> dict:
         'review_count': review_count,
         'review_counts': review_counts,
         'chart': {'unit': unit, 'columns': [
-            {'date': name, 'projects': {project: _seconds(value) for project, value in values.items()},
-             'elapsed': [{'projects': sorted(projects), 'seconds': _seconds(value)} for projects, value in together[name].items()]}
+            {'date': name, 'tasks': {task: _seconds(value) for task, value in values.items()},
+             'elapsed': [{'tasks': sorted(tasks), 'seconds': _seconds(value)} for tasks, value in together[name].items()]}
             for name, values in columns.items()]},
         'sessions': sessions,
     }

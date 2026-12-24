@@ -1,6 +1,6 @@
 import {shade} from './colors.js';
 import {el, svg} from './dom.js';
-import {navigate, project, state} from './state.js';
+import {navigate, project, selected, state, task} from './state.js';
 import {formatDate, hours} from './time.js';
 
 const HEIGHT = 240;
@@ -13,16 +13,22 @@ const formats = {day: {long: {weekday: 'long', day: 'numeric', month: 'long'}, s
   month: {long: {month: 'long', year: 'numeric'}, short: {month: 'short'}}, year: {long: {year: 'numeric'}, short: {year: 'numeric'}}};
 const duration = elapsed => elapsed.reduce((total, {seconds}) => total + seconds, 0);
 
-/** The projects by their total, the largest at the bottom. The smallest share a color if there are many. */
+/** The tasks by their total, the largest at the bottom. The smallest share a color if there are many. */
 function seriesOf(columns) {
   const totals = new Map();
-  for (const {projects} of columns) {
-    for (const [id, seconds] of Object.entries(projects)) totals.set(id, (totals.get(id) ?? 0) + seconds);
+  for (const {tasks} of columns) {
+    for (const [id, seconds] of Object.entries(tasks)) totals.set(id, (totals.get(id) ?? 0) + seconds);
   }
   const ids = [...totals].filter(([, seconds]) => seconds > 0).sort(([, a], [, b]) => b - a).map(([id]) => id);
-  const special = {several: 'Several projects', none: 'No project'};
+  const special = {several: 'Several projects', none: 'No task'};
+  const above = selected();
   const shown = ids.length > SERIES ? ids.slice(0, SERIES - 1) : ids;
-  const series = shown.map(id => ({label: project(id)?.name ?? special[id] ?? id, color: shade(project(id)?.color), ids: [id]}));
+  const series = shown.map(id => {
+    const row = task(id) ?? project(id);
+    // What is on none of the tasks below.
+    const own = row && row === above && ids.length > 1;
+    return {label: own ? 'None' : row?.name ?? special[id] ?? id, color: shade(row?.color), ids: [id]};
+  });
   const rest = ids.slice(shown.length);
   if (rest.length) series.push({label: 'Other', color: 'var(--several)', ids: rest});
   return series;
@@ -31,9 +37,9 @@ function seriesOf(columns) {
 /** Divide the elapsed time of a column by which series were worked on at once, so that each stays together. */
 function stack(elapsed, series) {
   const groups = new Map();
-  for (const {projects, seconds} of elapsed) {
-    // Projects which round to nothing only count for the elapsed time.
-    const members = series.flatMap(({ids}, index) => ids.some(id => projects.includes(id)) ? [index] : []);
+  for (const {tasks, seconds} of elapsed) {
+    // Tasks which round to nothing only count for the elapsed time.
+    const members = series.flatMap(({ids}, index) => ids.some(id => tasks.includes(id)) ? [index] : []);
     const group = groups.get(members.join()) ?? {members, seconds: 0};
     group.seconds += seconds;
     groups.set(members.join(), group);
@@ -69,9 +75,9 @@ function draw({unit, columns}, series, tip) {
       svg('text', {x: MARGIN.left - 8, y: y(value) + 4, class: 'axis-label', 'text-anchor': 'end'}, `${value}h`));
   }
   const every = Math.ceil(46 / band);
-  const hits = columns.map(({date, projects, elapsed}, index) => {
+  const hits = columns.map(({date, tasks, elapsed}, index) => {
     const center = MARGIN.left + band * (index + .5);
-    const parts = series.map(item => ({...item, seconds: item.ids.reduce((sum, id) => sum + (projects[id] ?? 0), 0)})).filter(item => item.seconds > 0);
+    const parts = series.map(item => ({...item, seconds: item.ids.reduce((sum, id) => sum + (tasks[id] ?? 0), 0)})).filter(item => item.seconds > 0);
     const total = parts.reduce((sum, part) => sum + part.seconds, 0);
     const groups = stack(elapsed, series);
     const parallel = groups.some(({members}) => members.length > 1);
