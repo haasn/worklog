@@ -126,6 +126,15 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual([found('agent.command', data={'text': text}) for text in ('/exit', '/plan it')], [[None], ['b']])
         self.assertEqual([found('git.push', branch=branch) for branch in ('master', 'topic')], [[None], ['b']])
 
+    def test_shell_commands_do_not_prove_work_but_keep_a_session_going(self):
+        def command(minute, project=None):
+            return event(minute, project, source='fish', kind='shell.command')
+        for name, events, expected in (('alone', [command(0, 'b')], [[None]]), ('supported', [command(0, 'b'), event(5, 'b')], [['b']]),
+                                       ('other work', [event(0, 'a'), command(5, 'b'), event(10, 'a')], [['a']]),
+                                       ('before work', [command(0), command(8), event(16, 'c')], [['c']])):
+            with self.subTest(name):
+                self.assertEqual([[part.project for part in session.parts] for session in self.build(events)], expected)
+
     def test_a_gap_within_a_project_stays_in_the_session(self):
         for name, between, expected in (('unknown', event(10), [['a']]), ('another directory', event(10, 'other'), [[None]])):
             with self.subTest(name):
