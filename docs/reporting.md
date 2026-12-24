@@ -22,7 +22,7 @@ The detected project (`project`) is the one recorded with the observation. Other
 
 ## Sessions
 
-- A session ends after a gap longer than the inactivity grace, or once activity moves to another task, or outside all projects, for 15 minutes. Work without a task also ends once it moves to another project for that long. Shorter switches stay in the session, and so does unmatched activity of less than 30 minutes between matches of the same task or project.
+- A session ends after a gap longer than the inactivity grace, or once activity moves to another task, or outside all projects, for 15 minutes. Work without a task also ends once it moves to another project for that long. Shorter switches stay in the session, and so does unmatched activity of less than 30 minutes between matches of the same task or project, even if the task differs, unless it includes a prompt or commit from outside all projects.
 - Agent prompts are shown only for sessions in a project, both in the dashboard and over MCP. Patterns still match hidden prompts.
 - `lead_in` starts a detected session up to that much before its first activity, as most sources only record when something was finished. It never overlaps another session or recorded idle time.
 - Overlapping activity counts once, across sources and machines. Recorded desktop idle time ends measured activity on that machine; forge events and other single points are unaffected.

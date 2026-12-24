@@ -126,6 +126,12 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual([found('agent.command', data={'text': text}) for text in ('/exit', '/plan it')], [[None], ['b']])
         self.assertEqual([found('git.push', branch=branch) for branch in ('master', 'topic')], [[None], ['b']])
 
+    def test_a_gap_within_a_project_stays_in_the_session(self):
+        for name, between, expected in (('unknown', event(10), [['a']]), ('another directory', event(10, 'other'), [[None]])):
+            with self.subTest(name):
+                events = [event(0, 'a'), between, event(20, 'ab')]
+                self.assertEqual([[part.project for part in session.parts] for session in self.build(events, over={'a': ['b']})], expected)
+
     def test_excluded_activity_is_separate_from_work(self):
         def window(start, end, project=None):
             return event(start, project, until=end, kind='window.focus')

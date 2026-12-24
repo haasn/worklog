@@ -42,6 +42,7 @@ class Item(NamedTuple):
     index: int
     owners: Owners
     hard: bool = True
+    elsewhere: bool = False  # Known to be about something other than any project.
 
     @property
     def claimed(self) -> bool:
@@ -143,13 +144,16 @@ def _activity(entries: list[Entry], owners: list[Owners], soft: set[int]) -> lis
     for index, (entry, owner) in enumerate(zip(entries, owners, strict=True)):
         if entry.event['type'] in _PRESENCE:
             continue
+        hard = index not in soft
+        elsewhere = hard and not owner.projects and not owner.tasks and any(
+            field in ('project', 'data.cwd') for field, _ in entry.attributes)
         machine = entry.event['machine']
         # A point is a deliberate action, even if the desktop seemed idle. The
         # poller's machine says nothing about where a forge action happened.
         if entry.start == entry.end or machine not in idle or entry.event['source'] in FORGES:
-            result.append(Item(entry.start, entry.end, index, owner, index not in soft))
+            result.append(Item(entry.start, entry.end, index, owner, hard, elsewhere))
         else:
-            result.extend(Item(*window, index, owner, index not in soft)
+            result.extend(Item(*window, index, owner, hard, elsewhere)
                           for window in _subtract(entry.start, entry.end, idle[machine], ends[machine]))
     return sorted(result)
 
@@ -172,7 +176,7 @@ def _spans(items: list[Item], grace: int) -> list[Span]:
 
     Unmatched activity belongs to the match before it, unless it lasts long
     enough to stand on its own. It has to last longer between matches of the
-    same work.
+    same task or project, unless it is known to be about something else.
     """
     start, end = items[0].start, max(item.end for item in items)
     boundaries: dict[int, tuple[list[Item], list[Item]]] = defaultdict(lambda: ([], []))
@@ -183,6 +187,7 @@ def _spans(items: list[Item], grace: int) -> list[Span]:
     if not boundaries:
         return [Span(start, end, None, frozenset())]
     stamps = sorted(boundaries)
+    elsewhere = [item.start for item in items if item.elsewhere]
     active: list[Item] = []
     last = boundaries[stamps[0]][1][0]
     spans = []
@@ -212,8 +217,8 @@ def _spans(items: list[Item], grace: int) -> list[Span]:
         if active:
             add(stamp, following, last if last in active else active[-1])
         elif idle < MIN_SWITCH or (number + 1 < len(stamps) and (
-                idle <= grace or idle < MAX_GAP and any(
-                    _same_work(last.owners.tasks, last.owners.projects, item.owners.tasks, item.owners.projects)
+                idle <= grace or idle < MAX_GAP and bisect_left(elsewhere, stamp) == bisect_left(elsewhere, following) and any(
+                    not last.owners.projects.isdisjoint(item.owners.projects) or not last.owners.tasks.isdisjoint(item.owners.tasks)
                     for item in boundaries[following][1]))):
             add(stamp, following, last)
         else:
