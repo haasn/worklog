@@ -218,12 +218,15 @@ function navigation(current) {
 const COLLAPSED = 'collapsed-tasks';
 const collapsed = new Set(JSON.parse(localStorage.getItem(COLLAPSED) ?? '[]'));
 
+let showArchived = false;
+
 /** List projects with their tasks below them. `changed` renders the list again. */
 function shortcuts(manage, changed = show) {
   const active = selectedShortcut();
   const {projects = [], tasks = [], project_seconds: projectTimes = {}, task_seconds: taskTimes = {}, review_counts: reviews = {}} = state.report ?? {};
   const all = [...projects, ...tasks];
-  const shown = all.filter(row => row.id === active || pathOf(row).every(({archived}) => !archived));
+  const isArchived = row => pathOf(row).some(({archived}) => archived);
+  const shown = all.filter(row => showArchived || row.id === active || !isArchived(row));
   const rows = sortTasks(all.filter(row => shown.some(other => isWithin(other, row))));
   const visible = rows.filter(row => pathOf(row).slice(0, -1).every(({id}) => !collapsed.has(id)));
   const line = (key, id, changes, time, row, name) => {
@@ -237,7 +240,7 @@ function shortcuts(manage, changed = show) {
       }}, '›');
     const warning = key === 'project' && row && ambiguityButton(row);
     if (warning && manage) warning.dataset.focus = `nav-${warning.dataset.focus}`;
-    const node = el('div', {class: `nav-node ${warning ? 'nav-ambiguous' : ''}`}, toggle || el('span', {class: 'nav-toggle'}),
+    const node = el('div', {class: `nav-node ${warning ? 'nav-ambiguous' : ''} ${row && isArchived(row) ? 'nav-archived' : ''}`}, toggle || el('span', {class: 'nav-toggle'}),
       navLink(`${key}-${id}`, id === active, changes, 'report', row && dot(tint(row)), el('span', {class: 'nav-name'}, name),
         reviewCount(reviews[id]), time > 0 && el('span', {class: 'sum'}, hours(time))), warning);
     if (row) node.style.setProperty('--depth', pathOf(row).length - 1);
@@ -248,6 +251,10 @@ function shortcuts(manage, changed = show) {
   return el('section', {class: 'nav-group'}, el('h2', null, pages.projects),
     rows.length > 0 && line('project', 'none', {...select(), project: 'none'}, projectTimes.none, null, 'None'),
     visible.map(row => line('parent' in row ? 'task' : 'project', row.id, select(row), ('parent' in row ? taskTimes : projectTimes)[row.id], row, row.name)),
+    all.some(isArchived) && el('button', {type: 'button', class: 'quiet nav-archive', 'data-focus': `${manage ? 'nav' : 'jump'}-archived`, onclick: () => {
+      showArchived = !showArchived;
+      changed();
+    }}, showArchived ? 'Hide archived' : 'Show archived'),
     el('div', {class: 'nav-list-actions'}, add('projects', 'Project'), projects.length > 0 && add('tasks', 'Task'), manage));
 }
 
@@ -258,7 +265,7 @@ function openShortcuts(event) {
   const fill = () => content.replaceChildren(shortcuts(null, fill));
   fill();
   content.addEventListener('click', event => {
-    if (!event.target.closest('button, a') || event.target.closest('.nav-toggle') || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!event.target.closest('button, a') || event.target.closest('.nav-toggle, .nav-archive') || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     closePopover();
     anchor.focus({preventScroll: true});
   }, true);

@@ -17,6 +17,8 @@
 .nav-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .nav-item .sum { flex: none; color: var(--text-2); font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .nav-count { flex: none; margin-inline-start: auto; border-radius: 99px; padding: 0 6px; background: var(--warn-bg); color: var(--warn); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.nav-archived .nav-item:not([aria-current]) { opacity: .65; }
+.nav-archive { justify-self: start; min-height: 30px; padding: 2px 8px; font-size: 13px; }
 .nav-list-actions { display: flex; }
 .nav-list-actions .nav-item { width: auto; }
 .nav-add { color: var(--primary); font-size: 13px; }
