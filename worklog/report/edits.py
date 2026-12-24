@@ -86,13 +86,11 @@ def edit_task(ledger: Ledger, body: dict) -> list[Change]:
                 *(('tasks', dict(row, parent=above)) for row in ledger.records['tasks'] if row['parent'] == body.get('id'))]
     if not isinstance(body.get('name'), str) or not (name := body['name'].strip()) or name == overview.NONE:
         raise ValueError('enter a name')
-    if any(row['name'].casefold() == name.casefold() and row['id'] != body.get('id') for row in ledger.records['tasks']):
-        raise ValueError(f'{name} already exists')
     if (parent := body.get('parent')) not in ledger.tree or body.get('id') in ledger.tree.path(parent):
         raise ValueError('choose the project or another task which this is part of')
-    if len(ledger.tree.path(parent)) > 1 and (len(ledger.tree.path(parent)) > 2 or any(
-            row['parent'] == body.get('id') for row in ledger.records['tasks'])):
-        raise ValueError('a subtask cannot have subtasks')
+    if any(row['name'].casefold() == name.casefold() and row['parent'] == parent and row['id'] != body.get('id')
+           for row in ledger.records['tasks']):
+        raise ValueError(f'{name} already exists')
     return [('tasks', dict(body, name=name))]
 
 

@@ -8,7 +8,7 @@ import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {sessionDays} from './sessions.js';
 import {sourceList} from './sources.js';
-import {currentToast, defaultGroup, dismiss, edit, link, load, navigate, onChange, page, project, query, refresh, sortTasks, state, subtasks, task, taskName} from './state.js';
+import {currentToast, defaultGroup, depthOf, dismiss, edit, isWithin, link, load, navigate, onChange, page, project, query, refresh, sortTasks, state, subtasks, task, taskName} from './state.js';
 import {byName, countSessions} from './text.js';
 import {formatDate, hours} from './time.js';
 
@@ -246,11 +246,11 @@ function shortcutGroups(manage) {
     const times = state.report?.[`${key}_seconds`] ?? {};
     const shown = row => row.id === active || !row.archived;
     const all = state.report?.[kind] ?? [];
-    const rows = key === 'task' ? sortTasks(all.filter(row => shown(row) || subtasks(row.id).some(shown))) : all.filter(shown).sort(byName);
+    const rows = key === 'task' ? sortTasks(all.filter(row => all.some(other => shown(other) && isWithin(other, row)))) : all.filter(shown).sort(byName);
     const item = (id, row) => {
       const node = navLink(`${key}-${id}`, id === active, {[key]: id}, 'report', row && dot(row.color),
         el('span', {class: 'nav-name'}, row?.name ?? none), key === 'project' && row && reviewCount(state.report.review_counts[id]), times[id] > 0 && el('span', {class: 'sum'}, hours(times[id])));
-      if (task(row?.parent)) node.classList.add('nav-sub');
+      if (key === 'task' && row) node.style.setProperty('--depth', depthOf(row));
       const warning = key === 'project' && row && ambiguityButton(row);
       if (!warning) return node;
       if (manage) warning.dataset.focus = `nav-${warning.dataset.focus}`;

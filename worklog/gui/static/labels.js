@@ -5,7 +5,7 @@ import {fieldName, nextColor, patternName} from './fields.js';
 import {addRegex, addValue, listPatterns, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
 import {pickRule, regexText} from './rule-picker.js';
-import {edit, isWithin, keepFilter, link, pathOf, project, projectOf, sortTasks, state, subtasks, task, taskName, timezone} from './state.js';
+import {depthOf, edit, isWithin, keepFilter, link, pathOf, project, projectOf, sortTasks, state, task, taskName, timezone} from './state.js';
 import {byName, countSessions, plural} from './text.js';
 import {hours, timeLabel} from './time.js';
 import {dropdown, heading, showDialog} from './ui.js';
@@ -93,7 +93,7 @@ export function editLabel(kind, record = {}) {
   const nodeName = row => 'parent' in row ? `${projectOf(row)?.name ?? 'Deleted project'} › ${taskName(row)}` : row.name;
   const parentChoice = isTask && dropdown({label: 'Choose a project…', value: draft.parent, items:
     sortTasks([...state.report.projects, ...state.report.tasks]).filter(row => (!row.archived || row.id === record.parent) && projectOf(row) &&
-      !(record.id && isWithin(row, task(record.id))) && pathOf(row).length + (record.id && subtasks(record.id).length ? 1 : 0) < 3)
+      !(record.id && isWithin(row, task(record.id))))
       .map(row => ({value: row.id, label: nodeName(row), color: row.color})),
   onchange: value => {
     draft.parent = value;
@@ -375,7 +375,7 @@ export function ambiguityButton(row) {
 export function labelPage(kind) {
   const isTask = kind === 'tasks';
   // Subtasks stay below their parent, even if only one of them is archived.
-  const archived = row => (task(row.parent) ?? row).archived;
+  const archived = row => (isTask ? pathOf(row).find(other => 'parent' in other) : row).archived;
   const rows = (isTask ? sortTasks(state.report[kind]) : [...state.report[kind]].sort(byName)).sort((a, b) => archived(a) - archived(b));
   return [
     el('header', {class: 'row label-page-header'},
@@ -384,13 +384,15 @@ export function labelPage(kind) {
     rows.length ? el('ul', {class: 'card label-page-list'}, rows.map(row => {
       const open = () => editLabel(kind, row);
       const owners = isTask ? [projectOf(row)].filter(Boolean) : [];
-      return el('li', {class: `label-page-row ${task(row.parent) ? 'subtask' : ''}`, onclick: event => { if (!event.target.closest('button')) open(); }},
+      const node = el('li', {class: 'label-page-row', onclick: event => { if (!event.target.closest('button')) open(); }},
         el('div', {class: 'row'}, action([dot(row.color), row.name], 'quiet label-page-edit', open, {'data-focus': row.id, 'aria-haspopup': 'dialog'}),
           !isTask && ambiguityButton(row), row.archived && el('span', {class: 'badge'}, 'Archived')),
         el('div', {class: 'label-page-rules'}, owners.map(owner => el('span', {class: 'row'}, dot(owner.color), owner.name)),
           listPatterns(row.patterns).map(item => el('span', null, patternText(item))),
-          isTask && !task(row.parent) && action('+ Subtask', 'accent', () => editLabel(kind, {parent: row.id}),
+          isTask && action('+ Subtask', 'accent', () => editLabel(kind, {parent: row.id}),
             {'data-focus': `sub-${row.id}`, 'aria-haspopup': 'dialog', 'aria-label': `New subtask of ${row.name}`})));
+      if (isTask) node.style.setProperty('--depth', depthOf(row));
+      return node;
     })) : el('p', {class: 'card empty'}, `No ${kind} yet.`),
   ];
 }

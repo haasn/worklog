@@ -36,6 +36,9 @@ export function pathOf(row) {
 
 const isTask = row => 'parent' in row;
 
+/** How many other tasks a task is below. */
+export const depthOf = row => pathOf(row).filter(isTask).length - 1;
+
 /** Whether a project or task is another one, or below it. */
 export const isWithin = (row, other) => !!other && pathOf(row).includes(other);
 

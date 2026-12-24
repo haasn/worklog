@@ -44,20 +44,24 @@ class WorkspaceTest(unittest.TestCase):
     def undo(self, result):
         return self.change(result['undo']['action'], result['undo']['body'])
 
-    def test_subtasks_have_one_level_and_survive_deleting_their_parent(self):
+    def test_tasks_stay_in_the_tree_when_moved_or_deleted(self):
         def parents():
             return {row['name']: row['parent'] for row in self.workspace.catalog()['tasks']}
         top = self.task['id']
         sub, = self.change('tasks', {'name': 'Sub', 'parent': top})['saved']
         other, = self.change('tasks', {'name': 'Other', 'parent': 'work'})['saved']
-        for body in ({'name': 'New', 'parent': sub['id']}, {'name': 'New', 'parent': 'f' * 32}, {'name': 'New'},
-                     dict(self.task, parent=other['id']), dict(other, parent=other['id'])):
+        for body in ({'name': 'New', 'parent': 'f' * 32}, {'name': 'New'}, {'name': 'other', 'parent': 'work'},
+                     dict(self.task, parent=sub['id']), dict(other, parent=other['id'])):
             with self.subTest(body=body), self.assertRaises(ValueError):
                 self.change('tasks', body)
+        self.change('tasks', {'name': 'Deep', 'parent': sub['id'], 'patterns': {'project': ['^work$']}})
+        report = self.workspace.report(DATE | {'group_by': 'task,subtask', 'task': top})
+        self.assertEqual([row['group'] for row in report['summary']['rows']], [{'task': 'Task', 'subtask': 'Deep'}])
+        self.assertEqual(report['task_seconds'][sub['id']], report['project_seconds']['work'])
         deleted = self.change('tasks', {'id': top, 'revision': self.task['revision'], 'deleted': True})
-        self.assertEqual(parents(), {'Sub': 'work', 'Other': 'work'})
+        self.assertEqual(parents(), {'Sub': 'work', 'Other': 'work', 'Deep': sub['id']})
         self.undo(deleted)
-        self.assertEqual(parents(), {'Task': 'work', 'Sub': top, 'Other': 'work'})
+        self.assertEqual(parents(), {'Task': 'work', 'Sub': top, 'Other': 'work', 'Deep': sub['id']})
 
     def test_every_session_edit_can_be_undone(self):
         self.add('2026-03-02T15', 'other')

@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Iterable
+from itertools import takewhile
 
 
 class Tree:
@@ -50,6 +51,11 @@ class Tree:
         nodes = frozenset(nodes)
         lowest = nodes.difference(*(self._paths[node][:-1] for node in nodes))
         return lowest - self._divided or lowest
+
+    def shared(self, nodes: Iterable[str]) -> tuple[str, ...]:
+        """Return the part of their paths which all of some nodes have in common."""
+        paths = [self.path(node) for node in nodes]
+        return tuple(level[0] for level in takewhile(lambda level: len(set(level)) == 1, zip(*paths)))
 
     def name(self, node: str) -> str:
         """Name a node along with those above it."""
