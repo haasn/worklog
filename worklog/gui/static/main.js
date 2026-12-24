@@ -249,7 +249,7 @@ function shortcuts(manage, changed = show) {
   const all = [...projects, ...tasks];
   const shown = all.filter(row => row.id === active || pathOf(row).every(({archived}) => !archived));
   const rows = sortTasks(all.filter(row => shown.some(other => isWithin(other, row))));
-  const visible = rows.filter(row => pathOf(row).slice(0, -1).every(({id}) => !collapsed.has(id) || rows.some(other => other.id === active && isWithin(other, task(id) ?? project(id)))));
+  const visible = rows.filter(row => pathOf(row).slice(0, -1).every(({id}) => !collapsed.has(id)));
   const line = (key, id, changes, time, row, name) => {
     const parent = row && rows.some(other => other.parent === id);
     const open = parent && visible.some(other => other.parent === id);
