@@ -170,7 +170,7 @@ function reportPage() {
   if (!projects.length) return [toolbar(reportTitle()), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
   const outside = query().get('project') === 'none';
   const owner = project(query().get('project'));
-  const visible = outside || sessions.some(item => item.status !== 'unclaimed');
+  const visible = outside || sessions.some(item => item.status !== 'unclaimed' || item.needs_review);
   return [toolbar(reportTitle()), totals(),
     outside && suggestionPanel(), visible && el('div', {class: 'report-overview'}, chart(), summary.rows.length > 0 && breakdown()),
     owner && branchPanel(owner),
@@ -249,7 +249,7 @@ function shortcutGroups(manage) {
     const rows = key === 'task' ? sortTasks(all.filter(row => all.some(other => shown(other) && isWithin(other, row)))) : all.filter(shown).sort(byName);
     const item = (id, row) => {
       const node = navLink(`${key}-${id}`, id === active, {[key]: id}, 'report', row && dot(row.color),
-        el('span', {class: 'nav-name'}, row?.name ?? none), key === 'project' && row && reviewCount(state.report.review_counts[id]), times[id] > 0 && el('span', {class: 'sum'}, hours(times[id])));
+        el('span', {class: 'nav-name'}, row?.name ?? none), (row || key === 'project') && reviewCount(state.report.review_counts[id]), times[id] > 0 && el('span', {class: 'sum'}, hours(times[id])));
       if (key === 'task' && row) node.style.setProperty('--depth', depthOf(row));
       const warning = key === 'project' && row && ambiguityButton(row);
       if (!warning) return node;

@@ -33,7 +33,8 @@ The detected project (`project`) is the one recorded with the observation. Other
 - Work without a task belongs to the previous task of its project in the session, or else to the next one. Only entries which match several tasks conflict until you choose one.
 - Choosing a task for a part applies to all work on that project in the session. If the session has a single project, or the edit does not name one, it applies to the part of the task's project, or to the whole session if there is none. A task of another project moves the part there. Choosing a project itself says that the part belongs to none of its tasks.
 - Ignoring a project in a session means that nothing in it counts as work on that project. Its time goes to the other projects of the session, or is unclaimed if there are none. Choosing a task of that project counts it again. Ignoring `none` in a session outside all projects says that it is not work, whatever matches it later.
-- A session outside all projects without a task is **unclaimed** as a whole. Otherwise, all of its time counts towards its parts.
+- A session outside all projects is **unclaimed** as a whole. Otherwise, all of its time counts towards its parts.
+- A session needs review if one of its parts has several candidates, or is on a project or task which other tasks divide further, apart from archived ones. So does an unclaimed one. Choosing by hand settles it, also for a project, a task with subtasks or `none`. Sessions which round to zero never need review.
 
 ## Accounting
 

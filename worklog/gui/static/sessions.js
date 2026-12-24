@@ -785,7 +785,8 @@ export function sessionDays() {
   const slots = sessions.map((session, index) => {
     const start = ms(session.start);
     const date = localDate(start, zone);
-    const relevant = outside || (session.status !== 'unclaimed' && !isRuledOut(session));
+    // What is outside any project is only listed until it is decided.
+    const relevant = outside || (session.status === 'unclaimed' ? session.needs_review : !isRuledOut(session));
     const parts = shownParts(session);
     const short = relevant && isShort(session);
     const pending = session.needs_review && (parts.some(part => part.needs_review) || session.ambiguous.some(ids => !owner || ids.includes(owner.id)));
@@ -894,7 +895,7 @@ export function sessionDays() {
       const slot = slots[i];
       if (slot.end <= start || !hasDuration(slot.session)) continue;
       segments.push(slot);
-      if (slot.relevant) total += slot.rounded * (Math.min(slot.end, end) - Math.max(slot.start, start)) / (slot.end - slot.start);
+      if (slot.relevant && (outside || slot.session.status !== 'unclaimed')) total += slot.rounded * (Math.min(slot.end, end) - Math.max(slot.start, start)) / (slot.end - slot.start);
     }
     const view = sessionSelection(slotById, items, selection, selectedIds, owner?.id, {
       focusPrefix: `${date}-`, timeline: {slots: segments, start, end, zone}, observer, add: addButton(date),

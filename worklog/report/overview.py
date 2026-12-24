@@ -135,18 +135,24 @@ def is_settled(session: Session, part: Part) -> bool:
         'task_id' in session.record or 'ignored' in session.record)
 
 
+def _node(ledger: Ledger, part: Part) -> str | None:
+    """Return the most specific project or task which a part surely belongs to."""
+    return next(reversed(ledger.tree.shared(part.tasks)), part.project)
+
+
 def _needs_task(ledger: Ledger, session: Session, part: Part, time: int) -> bool:
-    """Whether a part needs a decision. Without any tasks, there is nothing to choose from."""
-    return bool(time) and not session.unclaimed and (
-        len(part.tasks) > 1 or bool(ledger.records['tasks']) and not part.tasks and not part.chosen)
+    """Whether a part needs a decision, unless made by hand. It does until no task divides its work any further."""
+    if not time or not ledger.records['projects'] or is_settled(session, part):
+        return False
+    return session.unclaimed or part.project == SEVERAL or len(part.tasks) > 1 or bool(ledger.tree.children(_node(ledger, part)))
 
 
 def needs_review(ledger: Ledger, session: Session, parts: Rounded) -> bool:
     """Whether a session needs a decision, either on a task or between projects."""
-    if session.unclaimed or not any(time for _, time in parts):
+    if not any(time for _, time in parts):
         return False
     return (any(_needs_task(ledger, session, part, time) for part, time in parts)
-            or any(len(item.owners.projects) > 1 for item in session.items))
+            or not session.unclaimed and any(len(item.owners.projects) > 1 for item in session.items))
 
 
 def undecided(ledger: Ledger, session: Session) -> list[str]:
@@ -156,12 +162,12 @@ def undecided(ledger: Ledger, session: Session) -> list[str]:
 
 
 def _to_review(ledger: Ledger, session: Session, parts: Rounded) -> set[str]:
-    """List the projects with a part of the session which needs a decision."""
+    """List the projects with a part of the session which needs a decision, and the tasks which it is on already."""
     if not needs_review(ledger, session, parts):
         return set()
     shared = set().union(*(item.owners.projects for item in session.items if len(item.owners.projects) > 1))
-    return {part.project or NONE for part, time in parts
-            if part.project in shared or _needs_task(ledger, session, part, time)}
+    return {node for part, time in parts if part.project in shared or _needs_task(ledger, session, part, time)
+            for node in (part.project or NONE, *_above(ledger, part))}
 
 
 def pending_dates(ledger: Ledger) -> list[str]:

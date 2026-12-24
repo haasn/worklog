@@ -130,17 +130,20 @@ class OverviewTest(unittest.TestCase):
                 self.assertEqual(result['project_seconds'], {'a': 7200})
                 self.assertEqual(result['task_seconds'], {'t': 7200, 'x': 3600, 'y': 1800})
 
-    def test_sessions_without_a_task_need_review_if_there_are_tasks(self):
+    def test_sessions_need_review_until_they_are_at_a_leaf(self):
         task = {'id': 't', 'name': 'T', 'parent': 'a', 'patterns': {'source': ['^git$']}}
         work = [('01-01T10:00', 60, 'a', 'git'), ('01-01T12:00', 30, 'a', 'pi'), ('01-01T14:00', 5, 'a', 'pi'),
                 ('01-01T16:00', 30, 'x', 'pi')]
-        for tasks, params, count in (([task], {}, 1), ([task], {'source': 'git'}, 1), ([], {}, 0)):
+        leaf = {'id': 'u', 'name': 'U', 'parent': 't', 'patterns': {}}
+        for tasks, params, counts, shown in (([task], {}, {'a': 1}, ['12', '16']), ([task], {'source': 'git'}, {'a': 1}, []),
+                                             ([task, leaf], {}, {'a': 2, 't': 1}, ['10', '12', '16']),
+                                             ([task, leaf | {'archived': True}], {}, {'a': 1}, ['12', '16']), ([], {}, {}, ['16'])):
             with self.subTest(tasks=tasks, params=params):
                 result = self.report({'date': 'all', **params}, *work, tasks=tasks)
-                self.assertEqual((result['review_count'], result['review_counts']), (count, {'a': 1} if count else {}))
+                self.assertEqual((result['review_count'], result['review_counts']), (counts.get('a', 0) + 1, counts | {'none': 1}))
                 self.assertEqual([session['start'][11:13] for session in result['sessions']
                                   if any(part['needs_review'] for part in session['parts'])],
-                                 ['12'] if count and not params else [])
+                                 shown)
 
     def test_sessions_explain_which_rules_detected_their_tasks(self):
         tasks = [{'id': name, 'name': name, 'parent': 'a', 'patterns': patterns}

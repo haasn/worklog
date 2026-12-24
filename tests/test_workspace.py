@@ -330,10 +330,10 @@ class WorkspaceTest(unittest.TestCase):
             session, = result['report']['sessions']
             return {part['project_id']: part['task_id'] for part in session['parts']}, session['needs_review']
         result = self.change('session', {'op': 'label', 'ids': ids, 'task_id': other['id'], 'undecided': True})
-        self.assertEqual(parts(result), ({'work': self.task['id'], 'other': other['id']}, False))
+        self.assertEqual(parts(result), ({'work': self.task['id'], 'other': other['id'], 'third': None}, False))
         self.undo(result)
         result = self.change('session', {'op': 'ignore', 'ids': ids, 'undecided': True})
-        self.assertEqual(parts(result), ({'work': self.task['id']}, False))
+        self.assertEqual(parts(result), ({'work': self.task['id'], 'third': None}, False))
         with self.assertRaisesRegex(ValueError, 'has changed'):
             self.change('session', {'op': 'ignore', 'ids': ids, 'undecided': True})
 
