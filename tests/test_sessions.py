@@ -37,7 +37,7 @@ class SessionsTest(unittest.TestCase):
 
     def build(self, events, *edits, tasks=('a', 'b'), assigned=(), lead=0, cache=None, over={}):
         projects = [{'id': name, 'over': over.get(name, []), 'patterns': {'project': [f'^{name}$', '^ab$'] if name in 'ab' else [f'^{name}$']}} for name in 'abc']
-        tasks = [{'id': name.upper(), 'projects': [name], 'patterns': {'project': [f'^{name}$']}}
+        tasks = [{'id': name.upper(), 'parent': name, 'patterns': {'project': [f'^{name}$']}}
                  for name in tasks]
         records = {'projects': projects, 'tasks': tasks, 'sessions': list(edits),
                    'exclude': [{'id': 'excluded', 'patterns': {'project': ['^x$']}}],
@@ -183,7 +183,7 @@ class SessionsTest(unittest.TestCase):
     def test_work_without_a_task_joins_a_task_of_the_same_project(self):
         plain = event(0, 'a', kind='plain')
         projects = [{'id': name, 'over': [], 'patterns': {'project': [f'^{name}$']}} for name in 'ac']
-        task = {'id': 'A', 'projects': ['a'], 'patterns': {'type': ['^tagged$']}}
+        task = {'id': 'A', 'parent': 'a', 'patterns': {'type': ['^tagged$']}}
         records = {'projects': projects, 'tasks': [task], 'entries': [], 'exclude': [], 'sessions': []}
         for other, expected in (('a', ['A']), ('c', [None, 'A'])):
             items = entries([dict(plain, project=other), dict(event(9, other), type='plain'),
@@ -255,7 +255,7 @@ class SessionsTest(unittest.TestCase):
 
     def test_tasks_of_one_project_have_separate_parts(self):
         projects = [{'id': 'a', 'over': [], 'patterns': {'project': ['^a$']}}]
-        tasks = [{'id': name, 'projects': ['a'], 'patterns': {'branch': [f'^{name}']}} for name in ('x', 'xy')]
+        tasks = [{'id': name, 'parent': 'a', 'patterns': {'branch': [f'^{name}']}} for name in ('x', 'xy')]
         for branches, expected in ((('x', None, 'z', 'x'), {('x',): 20}),
                                    ((None, 'x', None, 'xy'), {('x',): 15, ('x', 'xy'): 5})):
             items = entries([event(5 * number, 'a', until=5 * number + 5, **({'branch': name} if name else {}))
@@ -268,15 +268,17 @@ class SessionsTest(unittest.TestCase):
     def test_chosen_tasks_apply_to_their_projects(self):
         events = points(0, 60, 'a') + points(2, 60, 'c')
         self.assertEqual(self.parts(events, edit(0, 60, task_id='A')), [('a', 'A', 60), ('c', 60)])
-        self.assertEqual(self.parts(events, edit(0, 60, task_id='B')), [('a', 'B', 60), ('c', 'B', 60)])
+        self.assertEqual(self.parts(events, edit(0, 60, task_id='B')), [('b', 'B', 60)])
         self.assertEqual(self.parts(events, edit(0, 60, task_id=None)), [('a', 60), ('c', 60)])
+        self.assertEqual(self.parts(events, edit(0, 60, task_id='a')), [('a', 60), ('c', 60)])
+        self.assertEqual(self.parts(events, edit(0, 60, tasks={'c': 'a'}, task_id='a')), [('a', 60)])
         self.assertEqual(self.parts([], edit(0, 30, task_id='A')), [('a', 'A', 30)])
-        for tasks, expected in (({'c': 'B'}, [('a', 'A', 60), ('c', 'B', 60)]), ({'a': None}, [('a', 60), ('c', 60)]),
+        for tasks, expected in (({'c': 'B'}, [('a', 'A', 60), ('b', 'B', 60)]), ({'a': None}, [('a', 60), ('c', 60)]),
                                 ({'a': 'gone'}, [('a', 'A', 60), ('c', 60)])):
             with self.subTest(tasks=tasks):
                 self.assertEqual(self.parts(events, edit(0, 60, tasks=tasks)), expected)
         self.assertEqual(self.parts(events, edit(0, 60, task_id='A', tasks={'c': 'B'})),
-                         [('a', 'A', 60), ('c', 'B', 60)])
+                         [('a', 'A', 60), ('b', 'B', 60)])
 
     def test_edited_sessions_replace_what_they_cover(self):
         events = points(0, 60, 'a')

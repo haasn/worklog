@@ -12,7 +12,7 @@ from ..files import check_writable, replace_file, sync_dir
 from .patterns import validate_patterns
 
 _FIELDS = {
-    'tasks': {'name', 'color', 'archived', 'projects', 'patterns', 'parent'},
+    'tasks': {'name', 'color', 'archived', 'over', 'patterns', 'parent'},
     'sessions': {'start', 'end', 'cover_start', 'cover_end', 'task_id', 'tasks', 'ignored', 'excluded', 'merged_from'},
     'entries': {'ref', 'project_id'},
 }
@@ -56,11 +56,9 @@ def _validate_task(record: dict) -> None:
         raise ValueError('expected a task name')
     _validate_display(record)
     record['patterns'] = validate_patterns(record.get('patterns', {}))
-    _validate_ids(record, 'projects')
-    if record.get('parent') is None:
-        record.pop('parent', None)  # Older versions reject unknown fields.
-    elif not _id(record['parent']):
-        raise ValueError('expected a task ID or null for the parent')
+    _validate_ids(record, 'over')
+    if record.setdefault('parent', None) is not None and not _text(record['parent']):
+        raise ValueError('expected the ID of a project or task for the parent')
 
 
 def _validate_session(record: dict) -> None:
@@ -71,14 +69,14 @@ def _validate_session(record: dict) -> None:
     if (not record['start'] < record['end']
             or record.get('cover_start', record['start']) > record.get('cover_end', record['end'])):
         raise ValueError('session end must follow its start')
-    if record.get('task_id') is not None and not _id(record['task_id']):
-        raise ValueError('expected a task ID or null for the session')
+    if record.get('task_id') is not None and not _text(record['task_id']):
+        raise ValueError('expected the ID of a task or project, or null, for the session')
     # Overrides the task of the session for some of its projects.
     tasks = record.get('tasks', {})
     if not isinstance(tasks, dict) or not all(
-            _text(project) and (task is None or _id(task)) for project, task in tasks.items()):
-        raise ValueError('expected a task ID or null for each project')
-    # Projects which nothing in the session counts for, whatever matches them.
+            _text(project) and (task is None or _text(task)) for project, task in tasks.items()):
+        raise ValueError('expected the ID of a task or project, or null, for each project')
+    # Projects which nothing in the session counts for, whatever matches them. With "none", it is not work at all.
     if 'ignored' in record:
         _validate_ids(record, 'ignored')
     if type(record.setdefault('excluded', False)) is not bool:
@@ -148,13 +146,24 @@ def _record_paths(directory: Path) -> list[Path]:
     return paths
 
 
+def _upgrade_task(record: dict) -> dict:
+    """Read a task from before it had a single parent. The first of its projects becomes that, unless it was a subtask."""
+    if 'projects' not in record:
+        return record
+    result = {key: value for key, value in record.items() if key != 'projects'}
+    # Subtasks were linked to the projects of their parent, and now get those from it.
+    if result.get('parent') is None and isinstance(projects := record['projects'], list) and projects:
+        result |= {'parent': projects[0], 'over': projects[1:]}
+    return result
+
+
 def _read_record(path: Path, kind: str) -> dict:
     try:
         record = json.loads(path.read_bytes())
         if (not isinstance(record, dict) or not {'v', 'id', 'revision'} <= record.keys()
                 or record['id'] != path.stem or not (_FIELDS[kind] & record.keys())):
             raise ValueError('missing record fields or ID does not match filename')
-        return validate_record(kind, record)
+        return validate_record(kind, _upgrade_task(record) if kind == 'tasks' else record)
     except ValueError as exc:
         raise ValueError(f'{path}: {exc}') from exc
 

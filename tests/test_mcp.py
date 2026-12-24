@@ -74,7 +74,7 @@ class McpTest(unittest.IsolatedAsyncioTestCase):
         summary = await self.call(client, 'report_totals', query=query)
         self.assertNotIn('private-profile', str(summary))
         self.assertEqual(summary['totals'], before['summary']['totals'])
-        preview = await self.call(client, 'preview_rules', patterns={'branch': '^feature$'}, projects=['example'])
+        preview = await self.call(client, 'preview_rules', patterns={'branch': '^feature$'}, parent='example')
         self.assertEqual(preview['count'], 2)
         await self.call(client, 'preview_rules', error='branch', patterns={'branch': '['})
 
@@ -87,7 +87,7 @@ class McpTest(unittest.IsolatedAsyncioTestCase):
         await self.call(client, 'get_session', error='greater than or equal', id=row['id'], limit=0)
         session = {key: detail[key] for key in ('id', 'revision')}
 
-        task, = (await self.call(client, 'save_task', task={'name': 'Follow-up', 'projects': ['example']}))['saved']
+        task, = (await self.call(client, 'save_task', task={'name': 'Follow-up', 'parent': 'example'}))['saved']
         edit = {'op': 'label', 'sessions': [session], 'task_id': task['id']}
         await self.call(client, 'edit_session', error='has changed', edit=edit | {'project_id': 'missing'})
         old = self.activity / 'desktop/2025-01-01'

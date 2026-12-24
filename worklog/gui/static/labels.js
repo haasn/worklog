@@ -5,8 +5,8 @@ import {fieldName, nextColor, patternName} from './fields.js';
 import {addRegex, addValue, listPatterns, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
 import {pickRule, regexText} from './rule-picker.js';
-import {edit, keepFilter, link, project, sortTasks, state, subtasks, task, taskName, timezone} from './state.js';
-import {byName, countSessions, plural} from './text.js';
+import {edit, isWithin, keepFilter, link, pathOf, project, projectOf, sortTasks, state, task, taskName, timezone} from './state.js';
+import {countSessions, plural} from './text.js';
 import {hours, timeLabel} from './time.js';
 import {dropdown, heading, showDialog} from './ui.js';
 
@@ -32,9 +32,9 @@ function ruleEvidence({key, regex, count, values, distinct}) {
 
 const trunks = ['master', 'main', 'trunk', 'develop'];
 
-/** The branches of projects which were last used and no task matches, except perhaps the parent of a new subtask. */
-const freeBranches = async (projects, parent) => (await api(`/api/branches?${new URLSearchParams({projects: projects.join()})}`)).branches
-  .filter(row => !row.task && row.parents.every(id => id === parent) && row.projects.length && !trunks.includes(row.branch));
+/** The last used branches of a project which no task matches, or only the given one and those above it. */
+const freeBranches = async id => (await api(`/api/branches?${new URLSearchParams({task: id})}`)).branches
+  .filter(row => !row.task && row.projects.length && !trunks.includes(row.branch));
 
 /** Unlike the server, this may not understand all of Python's regex syntax. */
 const matchesBranch = (patterns, branch) => (patterns.branch ?? []).some(regex => {
@@ -51,8 +51,10 @@ let overlapId = 0;
 export function editLabel(kind, record = {}) {
   const isTask = kind === 'tasks';
   const noun = isTask ? 'task' : 'project';
-  const title = `${record.id ? 'Edit' : 'New'} ${record.parent ? 'subtask' : noun}`;
-  const draft = {name: '', color: nextColor(state.report[kind]), archived: false, patterns: {}, projects: [], ...record};
+  const title = `${record.id ? 'Edit' : 'New'} ${noun}`;
+  const above = () => task(draft.parent) ?? project(draft.parent);
+  const owner = () => above() && projectOf(above());
+  const draft = {name: '', color: nextColor(state.report[kind]), archived: false, patterns: {}, over: [], ...record};
   const winners = new Map();
   const winner = id => {
     const own = !!record.over?.includes(id);
@@ -75,27 +77,29 @@ export function editLabel(kind, record = {}) {
     el('summary', null, el('span', {class: 'spacer'}, 'Shared matches'), sharedStatus), sharedRows);
   review.addEventListener('toggle', () => { if (review.open) renderShared(); });
   const problem = el('p', {class: 'problem', role: 'alert', hidden: true});
-  const submit = el('button', {type: 'submit', class: 'primary'}, record.id ? 'Save changes' : `Create ${record.parent ? 'subtask' : noun}`);
+  const submit = el('button', {type: 'submit', class: 'primary'}, record.id ? 'Save changes' : `Create ${noun}`);
   const archive = record.id && action(record.archived ? 'Unarchive' : 'Archive', 'quiet', toggleArchived);
 
   const linked = el('div', {class: 'label-scope'});
+  const inherited = () => above() ? pathOf(above()).flatMap(row => 'parent' in row ? row.over : []) : [];
   const addProject = action('+ Project', 'add', event => openPicker(event.currentTarget, {
     label: 'Project', placeholder: 'Project…',
-    items: state.report.projects.filter(row => !row.archived && !draft.projects.includes(row.id)).map(row => ({
-      label: row.name, color: row.color, pick: () => setScope([...draft.projects, row.id]),
+    items: state.report.projects.filter(row => !row.archived && row !== owner() && ![...draft.over, ...inherited()].includes(row.id)).map(row => ({
+      label: row.name, color: row.color, pick: () => setOver([...draft.over, row.id]),
     })),
   }), {'aria-haspopup': 'listbox'});
-  const projectHeading = heading('Only in projects', 0, addProject);
+  const projectHeading = heading('Also claims work from', 0, addProject);
 
-  const family = isTask && !(record.id && subtasks(record.id).length) &&
-    sortTasks(state.report.tasks.filter(row => !row.parent && row.id !== record.id && (!row.archived || row.id === record.parent)));
-  const parentChoice = family && family.length > 0 && dropdown({label: 'Part of', value: draft.parent ?? '', items: [
-    {value: '', label: 'No other task'}, ...family.map(row => ({value: row.id, label: row.name, color: row.color})),
-  ], onchange: value => {
-    draft.parent = value || null;
-    // Its subtasks are usually about the same projects.
-    if (value && !draft.projects.length) setScope([...task(value).projects]);
-    else loadBranches();
+  const nodeName = row => 'parent' in row ? `${projectOf(row)?.name ?? 'Deleted project'} › ${taskName(row)}` : row.name;
+  const parentChoice = isTask && dropdown({label: 'Choose a project…', value: draft.parent, items:
+    sortTasks([...state.report.projects, ...state.report.tasks]).filter(row => (!row.archived || row.id === record.parent) && projectOf(row) &&
+      !(record.id && isWithin(row, task(record.id))))
+      .map(row => ({value: row.id, label: nodeName(row), color: row.color})),
+  onchange: value => {
+    draft.parent = value;
+    renderScope();
+    loadBranches();
+    countMatches();
   }});
 
   const branchRows = el('div', {class: 'label-branch-rows'});
@@ -119,19 +123,18 @@ export function editLabel(kind, record = {}) {
   const ruleHeading = heading(isTask ? 'Other rules' : 'Match any rule', 0, addRule);
 
   function renderScope() {
-    setCount(projectHeading, draft.projects.length);
-    linked.replaceChildren(...(draft.projects.length ? draft.projects.map(id => {
-      const owner = project(id);
-      const label = owner?.name ?? 'Deleted project';
-      return el('span', {class: 'row'}, dot(owner?.color), label,
-        removeButton(label, () => { setScope(draft.projects.filter(other => other !== id)); addProject.focus(); }));
-    }) : [el('span', {class: 'muted'}, 'All projects')]));
+    const rows = [...inherited().map(id => ({id, own: false})), ...draft.over.map(id => ({id, own: true}))].filter(({id}) => project(id));
+    setCount(projectHeading, rows.length);
+    linked.replaceChildren(...(rows.length ? rows.map(({id, own}) => {
+      const {name, color} = project(id);
+      return el('span', {class: `row ${own ? '' : 'muted'}`, title: own ? null : 'From the task which this is part of'}, dot(color), name,
+        own && removeButton(name, () => { setOver(draft.over.filter(other => other !== id)); addProject.focus(); }));
+    }) : [el('span', {class: 'muted'}, 'No other projects')]));
   }
 
-  function setScope(projects) {
-    draft.projects = projects;
+  function setOver(projects) {
+    draft.over = projects;
     renderScope();
-    loadBranches();
     countMatches();
   }
 
@@ -143,7 +146,7 @@ export function editLabel(kind, record = {}) {
   function renderRecent() {
     const rows = free.filter(({branch}) => !matchesBranch(draft.patterns, branch)).slice(0, 8);
     recent.hidden = !rows.length;
-    recent.replaceChildren(el('small', null, `Recent branches without a ${draft.parent ? 'subtask' : 'task'}`),
+    recent.replaceChildren(el('small', null, 'Recent branches without a task'),
       el('div', {class: 'label-branch-offers'}, rows.map(({branch}) => action(`+ ${branch}`, 'quiet', () => {
         draft.patterns = addValue(draft.patterns, 'branch', branch);
         if (!name.value) name.value = suggestedName(branch);
@@ -157,8 +160,9 @@ export function editLabel(kind, record = {}) {
     const request = ++branchRequest;
     free = [];
     renderRecent();
+    if (!owner()) return;
     try {
-      const rows = await freeBranches(draft.projects, draft.parent);
+      const rows = await freeBranches(draft.parent);
       if (request === branchRequest && dialog.open) {
         free = rows;
         renderRecent();
@@ -169,7 +173,7 @@ export function editLabel(kind, record = {}) {
   async function chooseRule(anchor, item, field) {
     const offered = await suggestions;
     if (!dialog.open || !anchor.isConnected) return;
-    pickRule(anchor, {...item, field, projects: isTask ? draft.projects.join() : '', suggestions: offered, onpick(key, regex, recordedValue) {
+    pickRule(anchor, {...item, field, projects: isTask ? owner()?.id ?? '' : '', suggestions: offered, onpick(key, regex, recordedValue) {
       if (item?.key === key && item.regex === regex) return;
       if (item?.key === key && !draft.patterns[key].includes(regex)) {
         draft.patterns = {...draft.patterns, [key]: draft.patterns[key].map(value => value === item.regex ? regex : value)};
@@ -271,7 +275,7 @@ export function editLabel(kind, record = {}) {
       return;
     }
     try {
-      const result = await post('/api/match', {patterns: draft.patterns, ...(draft.id && {id: draft.id}), ...(isTask && {projects: draft.projects})});
+      const result = await post('/api/match', {patterns: draft.patterns, ...(draft.id && {id: draft.id}), ...(isTask && {parent: draft.parent, over: draft.over})});
       if (request !== generation || !dialog.open) return;
       metric.replaceChildren(plural(result.count, 'match', 'matches'), result.last && el('small', null, `Last match · ${timeLabel(result.last, timezone(), true)}`));
       if (!isTask) updateShared(result.shared.sort((a, b) => !!chosen(a.project_id) - !!chosen(b.project_id)));
@@ -300,7 +304,7 @@ export function editLabel(kind, record = {}) {
     }
   }
 
-  const content = () => JSON.stringify([name.value.trim(), draft.color, draft.patterns, draft.projects, draft.parent, [...winners]]);
+  const content = () => JSON.stringify([name.value.trim(), draft.color, draft.patterns, draft.over, draft.parent, [...winners]]);
   const saved = content();
 
   /** Applies at once, but leaves any other changes to be saved or cancelled. */
@@ -331,6 +335,7 @@ export function editLabel(kind, record = {}) {
     event.preventDefault();
     draft.name = name.value.trim();
     const own = record.id ?? projectId(draft.name, projectIds());
+    if (isTask && !above()) return fail(new Error('Choose what this is part of.'));
     const steps = [isTask ? saveTask(draft) : saveProjects({id: own, draft, record})];
     for (const [id, value] of winners) {
       steps.push(['prefer', value === 'this' ? {project_id: own, over: [id]} : {project_id: id, over: [own]}]);
@@ -343,7 +348,8 @@ export function editLabel(kind, record = {}) {
     parentChoice && el('section', null, heading('Part of'), parentChoice),
     isTask && el('section', null, projectHeading, linked),
     isTask && el('section', null, branchHeading, branchSearch, branchRows, branchToggle, recent),
-    el('section', null, ruleHeading, ruleRows),
+    el('section', null, ruleHeading, ruleRows,
+      isTask && el('p', {class: 'hint'}, 'Branches, worktrees and files only match within the project. Anything else also claims activity which no project matches.')),
     !isTask && review,
     problem),
   el('footer', {class: 'dialog-footer label-editor-footer'}, archive,
@@ -367,47 +373,48 @@ export function ambiguityButton(row) {
     onclick: () => editLabel('projects', row)}, '⚠');
 }
 
-export function labelPage(kind) {
-  const isTask = kind === 'tasks';
-  // Subtasks stay below their parent, even if only one of them is archived.
-  const archived = row => (row.parent ? task(row.parent) : row).archived;
-  const rows = (isTask ? sortTasks(state.report[kind]) : [...state.report[kind]].sort(byName)).sort((a, b) => archived(a) - archived(b));
+/** List projects with their tasks below them. */
+export function labelPage() {
+  const archived = row => pathOf(row)[0].archived;
+  const rows = sortTasks([...state.report.projects, ...state.report.tasks]).sort((a, b) => archived(a) - archived(b));
   return [
     el('header', {class: 'row label-page-header'},
-      el('h1', {class: 'spacer'}, isTask ? 'Tasks' : 'Projects'), el('span', {class: 'count muted'}, rows.length.toLocaleString()),
-      action(isTask ? '+ Task' : '+ Project', 'add', () => editLabel(kind), {'data-focus': 'new', 'aria-haspopup': 'dialog'})),
+      el('h1', {class: 'spacer'}, 'Projects'), el('span', {class: 'count muted'}, rows.length.toLocaleString()),
+      action('+ Project', 'add', () => editLabel('projects'), {'data-focus': 'new', 'aria-haspopup': 'dialog'})),
     rows.length ? el('ul', {class: 'card label-page-list'}, rows.map(row => {
-      const open = () => editLabel(kind, row);
-      const owners = isTask ? row.projects.map(id => project(id)).filter(Boolean) : [];
-      return el('li', {class: `label-page-row ${row.parent ? 'subtask' : ''}`, onclick: event => { if (!event.target.closest('button')) open(); }},
+      const isTask = 'parent' in row;
+      const open = () => editLabel(isTask ? 'tasks' : 'projects', row);
+      const node = el('li', {class: 'label-page-row', onclick: event => { if (!event.target.closest('button')) open(); }},
         el('div', {class: 'row'}, action([dot(row.color), row.name], 'quiet label-page-edit', open, {'data-focus': row.id, 'aria-haspopup': 'dialog'}),
-          !isTask && ambiguityButton(row), row.archived && el('span', {class: 'badge'}, 'Archived')),
-        el('div', {class: 'label-page-rules'}, owners.map(owner => el('span', {class: 'row'}, dot(owner.color), owner.name)),
-          listPatterns(row.patterns).map(item => el('span', null, patternText(item))),
-          isTask && !row.parent && action('+ Subtask', 'accent', () => editLabel(kind, {parent: row.id, projects: [...row.projects]}),
-            {'data-focus': `sub-${row.id}`, 'aria-haspopup': 'dialog', 'aria-label': `New subtask of ${row.name}`})));
-    })) : el('p', {class: 'card empty'}, `No ${kind} yet.`),
+          !isTask && ambiguityButton(row), row.archived && el('span', {class: 'badge'}, 'Archived'),
+          !projectOf(row) && el('span', {class: 'badge'}, 'Without a project')),
+        el('div', {class: 'label-page-rules'}, listPatterns(row.patterns).map(item => el('span', null, patternText(item))),
+          projectOf(row) && action('+ Task', 'accent', () => editLabel('tasks', {parent: row.id}),
+            {'data-focus': `sub-${row.id}`, 'aria-haspopup': 'dialog', 'aria-label': `New task in ${row.name}`})));
+      node.style.setProperty('--depth', pathOf(row).length - 1);
+      return node;
+    })) : el('p', {class: 'card empty'}, 'No projects yet.'),
   ];
 }
 
-/** Offer a branch as a new task, or as a pattern of an existing one. */
-function pickBranchTask(anchor, row) {
-  const tasks = state.report.tasks.filter(task => !task.archived && (!task.projects.length || task.projects.some(id => row.projects.includes(id))));
+/** Offer a branch as a new part of a project or task, or as a pattern of an existing one. */
+function pickBranchTask(anchor, row, parent) {
+  const tasks = state.report.tasks.filter(task => !task.archived && task !== parent && isWithin(task, parent));
   openPicker(anchor, {
     label: 'Task', placeholder: 'Add to task…',
     items: [
-      {label: 'New task…', pick: () => editLabel('tasks', {name: row.branch, patterns: addValue({}, 'branch', row.branch), projects: row.projects.length === 1 ? row.projects : []})},
+      {label: 'New task…', pick: () => editLabel('tasks', {name: row.branch, patterns: addValue({}, 'branch', row.branch), parent: parent.id})},
       ...sortTasks(tasks).map(task => ({label: taskName(task), color: task.color, heading: 'Add to',
         pick: () => edit(`Added to ${task.name}`, saveTask({...task, patterns: addValue(task.patterns, 'branch', row.branch)})).catch(() => {})})),
     ],
   });
 }
 
-function branchRow(row, name, detail) {
+function branchRow(row, parent, name, detail) {
   return el('li', {class: 'label-assignment'},
     el('div', {class: 'spacer'}, el('span', {class: 'row label-assignment-name'}, row.projects.map(id => dot(project(id)?.color)), name),
       detail && el('small', null, detail)),
-    action('+ Task', 'add', event => pickBranchTask(event.currentTarget, row), {
+    action('+ Task', 'add', event => pickBranchTask(event.currentTarget, row, parent), {
       'data-focus': `branch-${row.branch}`, 'aria-haspopup': 'listbox', 'aria-label': `Assign task for ${row.branch}`,
     }));
 }
@@ -416,12 +423,13 @@ const BRANCHES = 5;
 let known = {rows: []};
 let allBranches = null;
 
-/** List the branches of a project in the sessions on screen which no task matches. */
-export function branchPanel({id}) {
+/** List the branches in the sessions on screen which no task matches, or only the given one. */
+export function branchPanel(row) {
+  const {id} = row;
   if (known.id !== id) known = {id, rows: []};
   const seen = new Map();
   for (const session of state.report.sessions) {
-    const seconds = session.parts.filter(part => part.project_id === id && part.needs_review).reduce((sum, part) => sum + part.rounded_seconds, 0);
+    const seconds = session.parts.filter(part => part.needs_review && (part.task_id ?? part.project_id) === id).reduce((sum, part) => sum + part.rounded_seconds, 0);
     for (const branch of new Set(session.tags.map(tag => tag.branch).filter(Boolean))) {
       const item = seen.get(branch) ?? {last: '', sessions: 0, seconds: 0};
       seen.set(branch, {last: session.end > item.last ? session.end : item.last, sessions: item.sessions + (seconds > 0), seconds: item.seconds + seconds});
@@ -439,15 +447,15 @@ export function branchPanel({id}) {
     const rows = known.rows.filter(row => seen.has(row.branch)).map(row => ({...row, ...seen.get(row.branch)}))
       .sort((a, b) => b.seconds - a.seconds || b.last.localeCompare(a.last));
     setCount(title, rows.length);
-    list.replaceChildren(...rows.slice(0, allBranches === id ? rows.length : BRANCHES).map(row => branchRow(row,
-      link({branch: row.branch}, 'report', row.branch), row.seconds > 0 && `${countSessions(row.sessions)}, ${hours(row.seconds)} without a task`)));
+    list.replaceChildren(...rows.slice(0, allBranches === id ? rows.length : BRANCHES).map(item => branchRow(item, row,
+      link({branch: item.branch}, 'report', item.branch), item.seconds > 0 && `${countSessions(item.sessions)}, ${hours(item.seconds)} without a task`)));
     more.hidden = allBranches === id || rows.length <= BRANCHES;
     more.textContent = `Show ${(rows.length - BRANCHES).toLocaleString()} more`;
     panel.hidden = !rows.length;
   }
   // Show what is known already, so that nothing moves unless it changed.
   fill();
-  freeBranches([id]).then(rows => {
+  freeBranches(id).then(rows => {
     if (known.id !== id) return;
     known.rows = rows;
     if (panel.isConnected) fill();

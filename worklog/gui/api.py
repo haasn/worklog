@@ -10,7 +10,7 @@ def _read(name: str, query: dict[str, str]) -> dict | None:
     if name == 'report':
         return _workspace.report(query)
     arguments = {'session': {'id'}, 'fields': set(), 'suggestions': set(), 'pending': set(),
-                 'branches': {'projects', 'regex'}, 'commit': {'hash', 'project'},
+                 'branches': {'projects', 'regex', 'task'}, 'commit': {'hash', 'project'},
                  'values': {'field', 'search', 'projects', 'regex'}}
     if name not in arguments:
         return None
@@ -25,7 +25,7 @@ def _read(name: str, query: dict[str, str]) -> dict | None:
     if name == 'suggestions':
         return _workspace.suggestions()
     if name == 'branches':
-        return _workspace.branches(query.get('projects', ''), query.get('regex', ''))
+        return _workspace.branches(query.get('projects', ''), query.get('regex', ''), query.get('task', ''))
     if name == 'commit':
         return find_commit(query.get('hash', ''), query.get('project', ''))
     return _workspace.values(query.get('field', ''), query.get('search', ''), query.get('projects', ''),

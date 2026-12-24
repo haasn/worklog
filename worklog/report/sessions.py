@@ -12,6 +12,7 @@ from ..config import FORGES
 from ..model import TRUNKS, Event
 from .matching import SECOND, Entry, Owners, is_routine, microseconds, prefer
 from .patterns import EXCLUDED
+from .tree import Tree
 
 # Shorter runs of another task do not end a session.
 MIN_SWITCH = 15 * 60 * SECOND
@@ -33,6 +34,7 @@ NONE = 'none'
 # outside any project (None).
 Key = frozenset[str] | None
 Window = tuple[int, int]
+Work = tuple[str | None, frozenset[str]]  # A project and the tasks in it.
 
 
 class Item(NamedTuple):
@@ -61,14 +63,14 @@ class Part(NamedTuple):
     project: str | None  # Or SEVERAL or EXCLUDED.
     tasks: frozenset[str]  # Several tasks are alternatives.
     elapsed: int
-    chosen: bool = False  # The task was chosen or removed by hand.
+    chosen: bool = False  # By hand, also if it is the project itself.
 
 
 class Share(NamedTuple):
     """A time in which the same projects and tasks were worked on, all at once."""
     start: int
     end: int
-    works: frozenset[tuple[str | None, frozenset[str]]]
+    works: frozenset[Work]
 
 
 @dataclass
@@ -257,17 +259,17 @@ def _merge_equal(runs: list[Run]) -> list[Run]:
     return result
 
 
-def _linked(tasks: Key, projects: set[str], links: dict[str, set[str]]) -> bool:
-    return bool(tasks) and all(not links[task] or projects <= links[task] for task in tasks if task in links)
+def _linked(tasks: Key, projects: set[str], roots: dict[str, str]) -> bool:
+    return bool(tasks) and all(projects <= {roots[task]} for task in tasks if task in roots)
 
 
-def _runs(spans: list[Span], links: dict[str, set[str]]) -> list[Run]:
+def _runs(spans: list[Span], roots: dict[str, str]) -> list[Run]:
     runs = _merge_equal([Run(span.start, span.end, span.key, set(span.projects)) for span in spans])
     # Work without a task belongs to an adjacent task in the same project.
     for neighbors in (runs, runs[::-1]):
         previous = None
         for run in neighbors:
-            if run.key == frozenset() and previous is not None and _linked(previous.key, run.projects, links):
+            if run.key == frozenset() and previous is not None and _linked(previous.key, run.projects, roots):
                 run.key = previous.key
             previous = run
     runs = _merge_equal(runs)
@@ -290,10 +292,10 @@ def _measured(items: Iterable[Item], start: int, end: int) -> int:
                if left < end and right > start)
 
 
-def _detect(items: list[Item], grace: int, links: dict[str, set[str]]) -> Iterator[Session]:
+def _detect(items: list[Item], grace: int, roots: dict[str, str]) -> Iterator[Session]:
     for block in _blocks(items, grace):
         spans = _spans(block, grace)
-        runs = _runs(spans, links)
+        runs = _runs(spans, roots)
         starts = [run.start for run in runs]
         parts: list[list[Item]] = [[] for _ in runs]
         for item in block:
@@ -307,26 +309,29 @@ def _detect(items: list[Item], grace: int, links: dict[str, set[str]]) -> Iterat
                           items=part, spans=within)
 
 
-def _ignore(record: dict, items: list[Item], links: dict[str, set[str]]) -> list[Item]:
-    """Drop matches of the projects ignored in a session, along with the tasks which depend on them."""
+def _ignore(record: dict, items: list[Item], roots: dict[str, str]) -> list[Item]:
+    """Drop matches of the projects ignored in a session, along with the tasks which depend on them.
+
+    If it was said not to be work at all, that includes whatever matches it later.
+    """
     ignored = set(record.get('ignored', ()))
     if not ignored:
         return items
     result = []
     for item in items:
-        projects = item.owners.projects - ignored
+        projects = item.owners.projects & {EXCLUDED} if NONE in ignored else item.owners.projects - ignored
         if SEVERAL in ignored and len(projects) > 1:
             projects = frozenset()
         if projects != item.owners.projects:
-            tasks = frozenset(task for task in item.owners.tasks if not links.get(task) or links[task] & projects)
+            tasks = frozenset(task for task in item.owners.tasks if roots.get(task) in projects)
             item = item._replace(owners=Owners(projects, tasks))
         result.append(item)
     return result
 
 
-def _edited(record: dict, cover: Window, items: list[Item], grace: int, links: dict[str, set[str]]) -> Session:
+def _edited(record: dict, cover: Window, items: list[Item], grace: int, roots: dict[str, str]) -> Session:
     start, end = max(microseconds(record['start']), cover[0]), min(microseconds(record['end']), cover[1])
-    items = _ignore(record, items, links)
+    items = _ignore(record, items, roots)
     chosen = (record.get('task_id'), *record.get('tasks', {}).values())
     if any(task is not None for task in chosen) and all(
             item.owners.projects == {EXCLUDED} for item in items if item.claimed):
@@ -363,35 +368,40 @@ def _main_tasks(session: Session, project: str) -> frozenset[str]:
     return max(elapsed, key=lambda tasks: (elapsed[tasks], sorted(tasks)), default=frozenset())
 
 
-def _same_main_work(edited: Session, detected: Session) -> bool:
+def _is_project(node: str | None, roots: dict[str, str]) -> bool:
+    return node is not None and roots.get(node) == node
+
+
+def _same_main_work(edited: Session, detected: Session, roots: dict[str, str]) -> bool:
     """Compare what most of the time went to, as sessions can contain a little of anything."""
     projects = _main_projects(edited)
     if edited.excluded or len(projects) != 1 or EXCLUDED in projects or projects != _main_projects(detected):
         return False
     project, = projects
     chosen = edited.record.get('tasks', {})
-    tasks = frozenset((chosen[project],)) - {None} if project in chosen else _main_tasks(edited, project)
+    tasks = (_main_tasks(edited, project) if project not in chosen else frozenset()
+             if _is_project(chosen[project], roots) else frozenset((chosen[project],)) - {None})
     later = _main_tasks(detected, project)
     return tasks == later or bool(tasks) and not later
 
 
-def _continues(edited: Session, detected: Session, links: dict[str, set[str]]) -> bool:
+def _continues(edited: Session, detected: Session, roots: dict[str, str]) -> bool:
     task = edited.record.get('task_id')
-    if task is None:
+    if task is None or _is_project(task, roots):
         # With a task per project, the session was meant to be about several.
         projects = _main_projects if edited.record.get('tasks') else _candidates
         return (_same_work(edited.key, projects(edited), detected.key, projects(detected))
-                or _same_main_work(edited, detected))
+                or _same_main_work(edited, detected, roots))
     if detected.key is None:
         return edited.key is None
     if not detected.key:
-        return _linked(frozenset((task,)), _candidates(detected), links)
+        return _linked(frozenset((task,)), _candidates(detected), roots)
     return detected.key == {task}
 
 
-def _extend(edited: Session, detected: Session, grace: int, links: dict[str, set[str]]) -> None:
+def _extend(edited: Session, detected: Session, grace: int, roots: dict[str, str]) -> None:
     edited.start, edited.end = min(edited.start, detected.start), max(edited.end, detected.end)
-    items = _ignore(edited.record, detected.items, links)
+    items = _ignore(edited.record, detected.items, roots)
     spans = detected.spans if items == detected.items else _spans(items, grace)
     edited.items = sorted(edited.items + items)
     edited.spans = sorted(edited.spans + spans, key=lambda span: span[:2])
@@ -429,23 +439,36 @@ def _unclaimed(session: Session) -> bool:
     return owned < MIN_SWITCH and owned * 2 < session.end - session.start
 
 
-def _choice(record: dict, projects: set[str | None], links: dict[str, set[str]]) -> dict[str | None, frozenset[str]]:
-    """Return the tasks chosen by hand for some of the projects in a session."""
-    result: dict[str | None, frozenset[str]] = {}
+def _work(task: str | None, project: str | None, roots: dict[str, str]) -> Work:
+    """Return what choosing a task for a project makes of it. Another project, or a task of one, moves it there."""
+    if task is None:
+        return project, frozenset()
+    return roots[task], frozenset() if _is_project(task, roots) else frozenset((task,))
+
+
+def _choice(record: dict, projects: set[str | None], roots: dict[str, str]) -> dict[str | None, Work]:
+    """Return what was chosen by hand for some of the projects in a session."""
+    tasks: dict[str | None, str | None] = {}
     if 'task_id' in record:
         task = record['task_id']
-        if task is None:
-            result = dict.fromkeys(projects, frozenset())
-        else:
-            # If the task does not belong to anything in the session, all of it was meant.
-            result = dict.fromkeys(projects & links[task] or projects, frozenset((task,)))
+        # If the task does not belong to anything in the session, all of it was meant.
+        tasks = dict.fromkeys(projects if task is None else projects & {roots[task]} or projects, task)
     # A project whose task was deleted falls back to detection.
-    return result | {None if project == NONE else project: frozenset() if task is None else frozenset((task,))
-                     for project, task in record.get('tasks', {}).items() if task is None or task in links}
+    tasks |= {None if project == NONE else project: task
+              for project, task in record.get('tasks', {}).items() if task is None or task in roots}
+    return {project: _work(task, project, roots) for project, task in tasks.items()}
 
 
-def _clear(works: set[tuple[str | None, frozenset[str]]],
-           over: dict[str, set[str]]) -> set[tuple[str | None, frozenset[str]]]:
+def origins(session: Session, projects: Iterable[str | None], roots: dict[str, str]) -> list[str]:
+    """List the projects which matched what now counts for some projects, as choices are stored by the former."""
+    matched = {SEVERAL if len(item.owners.projects) > 1 else next(iter(item.owners.projects), None)
+               for item in session.items if item.claimed}
+    choice = _choice(session.record or {}, matched, roots)
+    found = {project for project in matched if choice.get(project, (project,))[0] in projects}
+    return sorted(project or NONE for project in found or projects)
+
+
+def _clear(works: set[Work], over: dict[str, set[str]]) -> set[Work]:
     """Drop work which loses to another project, or is ambiguous if something else explains the same time."""
     found = frozenset(project for project, _ in works if project in over)
     lost = found - prefer(found, over)
@@ -465,28 +488,27 @@ def _merge_time_sources(record: dict) -> Iterator[dict]:
             yield from _merge_time_sources(source)
 
 
-def _manual_merge_parts(session: Session, record: dict, links: dict[str, set[str]]) -> list[Part]:
+def _manual_merge_parts(session: Session, record: dict, roots: dict[str, str]) -> list[Part]:
     """Use manual time as evidence of the project when there are no matching entries."""
     elapsed: dict[str | None, int] = defaultdict(int)
     for source in _merge_time_sources(record):
-        projects = links.get(source.get('task_id'))
-        if projects is None:
+        project = roots.get(source.get('task_id'))
+        if project is None:
             continue
         start = max(microseconds(source['start']), session.start)
         end = min(microseconds(source['end']), session.end)
         if start < end:
-            project = next(iter(projects)) if len(projects) == 1 else None
             elapsed[project] += end - start
-    choice = _choice(record, set(elapsed), links)
+    choice = _choice(record, set(elapsed), roots)
     if elapsed.keys().isdisjoint(choice):
         return []
     matched, length = sum(elapsed.values()), session.end - session.start
     # As with matched entries, divide the remaining time in proportion to the evidence.
-    return [Part(project, choice.get(project, frozenset()), length * time // matched, project in choice)
+    return [Part(*choice.get(project, (project, frozenset())), length * time // matched, project in choice)
             for project, time in sorted(elapsed.items(), key=lambda item: (-item[1], item[0] or ''))]
 
 
-def _divide(session: Session, links: dict[str, set[str]], block: int, over: dict[str, set[str]]) -> tuple[list[Part], list[Share]]:
+def _divide(session: Session, roots: dict[str, str], block: int, over: dict[str, set[str]]) -> tuple[list[Part], list[Share]]:
     """Divide a session between everything worked on, which can add up to more than its length.
 
     Whatever matches during a block gets all of it, except projects which another one wins over. That takes more than soft
@@ -504,15 +526,15 @@ def _divide(session: Session, links: dict[str, set[str]], block: int, over: dict
         span = max((span for span in session.spans if span.key is not None),
                    key=lambda span: span.end - span.start, default=None)
         if span is None:
-            if record.get('tasks') and (parts := _manual_merge_parts(session, record, links)):
+            if record.get('tasks') and (parts := _manual_merge_parts(session, record, roots)):
                 return parts, []
             span = Span(0, 0, frozenset(), frozenset())
-        projects = span.projects or (links[chosen] if chosen is not None else frozenset())
-        project = next(iter(projects), None) if len(projects) < 2 else SEVERAL if span.projects else None
-        tasks = _choice(record, {project}, links).get(project)
-        return [Part(project, tasks if tasks is not None else span.key, length, tasks is not None)], []
+        projects = span.projects or (frozenset((roots[chosen],)) if chosen is not None else frozenset())
+        project = next(iter(projects), None) if len(projects) < 2 else SEVERAL
+        work = _choice(record, {project}, roots).get(project)
+        return [Part(*(work or (project, span.key)), length, work is not None)], []
     projects = [SEVERAL if len(item.owners.projects) > 1 else next(iter(item.owners.projects), None) for item in items]
-    choice = _choice(record, set(projects) - {EXCLUDED}, links)
+    choice = _choice(record, set(projects) - {EXCLUDED}, roots)
     # Work without a task belongs to the last task of its project, or else to the next.
     tasks = [item.owners.tasks for item in items]
     for order in (range(len(items)), range(len(items) - 1, -1, -1)):
@@ -525,13 +547,14 @@ def _divide(session: Session, links: dict[str, set[str]], block: int, over: dict
     blocks = [set() for _ in range(max(-(-length // block), 1))]
     winners: list[set[str | None]] = [set() for _ in blocks]
     for item, project, found in zip(items, projects, tasks):
+        work = choice.get(project, (project, found))
         first = min((max(item.start, session.start) - session.start) // block, len(blocks) - 1)
         last = (min(item.end, session.end) - session.start - 1) // block
         for number in range(first, max(first, last) + 1):
-            blocks[number].add((project, choice.get(project, found)))
+            blocks[number].add(work)
             if item.hard or project in choice:
-                winners[number].add(project)
-    elapsed: dict[tuple[str | None, frozenset[str]], int] = defaultdict(int)
+                winners[number].add(work[0])
+    elapsed: dict[Work, int] = defaultdict(int)
     matched = 0
     shares: list[Share] = []
     for number, works in enumerate(blocks):
@@ -546,15 +569,15 @@ def _divide(session: Session, links: dict[str, set[str]], block: int, over: dict
             if shares and shares[-1].end == start and shares[-1].works == clear:
                 start = shares.pop().start
             shares.append(Share(start, session.start + number * block + size, clear))
-    parts = [Part(project, found, length * time // matched if matched else 0, project in choice)
-             for (project, found), time in elapsed.items()]
+    chosen = set(choice.values())
+    parts = [Part(*work, length * time // matched if matched else 0, work in chosen) for work, time in elapsed.items()]
     return sorted(parts, key=lambda part: (-part.elapsed, part.project or '', sorted(part.tasks))), shares
 
 
 def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], records: list[dict],
-              links: dict[str, set[str]], grace: int, block: int, over: dict[str, set[str]]) -> list[Session]:
+              roots: dict[str, str], grace: int, block: int, over: dict[str, set[str]]) -> list[Session]:
     covers = _covers(record for record in records
-                     if record.get('task_id') is None or record['task_id'] in links)
+                     if record.get('task_id') is None or record['task_id'] in roots)
     windows = [window for window, _ in covers]
     ends = [end for _, end in windows]
     covered: list[list[Item]] = [[] for _ in covers]
@@ -577,14 +600,14 @@ def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], record
         first = position
         while position < len(free) and (left is None or free[position].start < left):
             position += 1
-        detected.extend(_detect(free[first:position], grace, links))
-    edited = [_edited(record, window, items, grace, links) for (window, record), items in zip(covers, covered)]
+        detected.extend(_detect(free[first:position], grace, roots))
+    edited = [_edited(record, window, items, grace, roots) for (window, record), items in zip(covers, covered)]
     # A point at the very end starts the next session, unless there is none.
     closing = dict(zip(ends, edited))
     for session in detected:
         if session.start == session.end and session.start in closing:
             edit = closing[session.start]
-            edit.items.extend(_ignore(edit.record, session.items, links))
+            edit.items.extend(_ignore(edit.record, session.items, roots))
     detected = [session for session in detected if session.start < session.end or session.start not in closing]
     sessions = sorted(edited + detected, key=lambda session: (session.start, session.end))
     result: list[Session] = []
@@ -593,25 +616,25 @@ def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], record
         if previous is not None and session.start - previous.end <= grace:
             if (previous.record is not None and session.record is None
                     and previous.record['end'] == previous.record.get('cover_end')
-                    and _continues(previous, session, links)):
-                _extend(previous, session, grace, links)
+                    and _continues(previous, session, roots)):
+                _extend(previous, session, grace, roots)
                 continue
             if (previous.record is None and session.record is not None
                     and session.record['start'] == session.record.get('cover_start')
-                    and _continues(session, previous, links)):
-                _extend(session, previous, grace, links)
+                    and _continues(session, previous, roots)):
+                _extend(session, previous, grace, roots)
                 result.pop()
         result.append(session)
     for session in result:
         session.unclaimed = _unclaimed(session)
-        session.parts, session.shares = _divide(session, links, block, over)
+        session.parts, session.shares = _divide(session, roots, block, over)
         if not session.id:
             first = min(session.items)
             session.id = sha256('\0'.join((*entries[first.index].ref, str(session.start))).encode()).hexdigest()[:32]
     return result
 
 
-def _lead_in(sessions: list[Session], entries: list[Entry], links: dict[str, set[str]], lead: int, block: int,
+def _lead_in(sessions: list[Session], entries: list[Entry], roots: dict[str, str], lead: int, block: int,
              over: dict[str, set[str]]) -> None:
     """Add the time before the first activity, unless something else is known about it."""
     idle = _idle(entries)
@@ -627,7 +650,7 @@ def _lead_in(sessions: list[Session], entries: list[Entry], links: dict[str, set
             if start < session.start:
                 session.start = start
                 session.spans[0] = session.spans[0]._replace(start=start)
-                session.parts, session.shares = _divide(session, links, block, over)
+                session.parts, session.shares = _divide(session, roots, block, over)
         previous = max(previous, session.end)
 
 
@@ -665,7 +688,7 @@ def _often(items: Iterable[Item], of: Callable[[Owners], frozenset[str]]) -> set
 
 
 def _confirm(sessions: list[Session], owners: list[Owners], soft: set[int], visits: set[int],
-             links: dict[str, set[str]], grace: int) -> list[Owners]:
+             roots: dict[str, str], grace: int) -> list[Owners]:
     """Limit soft evidence to the projects and tasks which something proves in the same stretch."""
     kept: dict[int, Owners] = {}
     for stretch in _stretches(sessions, grace):
@@ -677,9 +700,9 @@ def _confirm(sessions: list[Session], owners: list[Owners], soft: set[int], visi
         projects |= _often(read, lambda owner: owner.projects)
         tasks |= _often(read, lambda owner: owner.tasks)
         for record in (session.record for session in stretch if session.record is not None):
-            chosen = {record.get('task_id'), *record.get('tasks', {}).values()} & links.keys()
+            chosen = {record.get('task_id'), *record.get('tasks', {}).values()} & roots.keys()
             tasks |= chosen
-            projects |= set(record.get('tasks', {})).union(*(links[task] for task in chosen))
+            projects |= {*record.get('tasks', {}), *(roots[task] for task in chosen)}
         for item in items:
             if item.index in soft:
                 # Edits can divide an entry between several stretches.
@@ -695,7 +718,7 @@ class _Segment(NamedTuple):
     entries: list[Entry]
     owners: list[Owners]
     sessions: list[dict]
-    links: dict[str, set[str]]
+    roots: dict[str, str]
     overridden: list[int]
 
 
@@ -741,6 +764,11 @@ def _shift(sessions: list[Session], by: int) -> list[Session]:
     return [replace(session, items=[item._replace(index=item.index + by) for item in session.items]) for session in sessions]
 
 
+def projects_of(tree: Tree) -> dict[str, str]:
+    """Return the project of whatever can be chosen for a session, which is a task or a project itself."""
+    return {node: tree.root(node) for node in tree}
+
+
 def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[dict]],
           grace: int, block: int = MIN_SWITCH // 3, lead: int = 0, cache: Cache | None = None) -> list[Session]:
     """Return disjoint sessions in order.
@@ -761,7 +789,7 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
 
     With a cache, only build what has changed since the last call with it.
     """
-    links = {task['id']: set(task['projects']) for task in records['tasks']}
+    roots = projects_of(Tree(records['projects'], records['tasks']))
     refs = {tuple(entry['ref']) for entry in records['entries']}
     overridden = [index for index, entry in enumerate(entries) if entry.ref in refs] if refs else []
     policy = grace, block, lead, {project['id']: set(project['over']) for project in records['projects']}
@@ -776,7 +804,7 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
         for record in edits:
             if record.get('tasks'):
                 tasks.update(source.get('task_id') for source in _merge_time_sources(record))
-        segment = _Segment(first, entries[first:last], part, edits, {task: links[task] for task in tasks & links.keys()},
+        segment = _Segment(first, entries[first:last], part, edits, {task: roots[task] for task in tasks & roots.keys()},
                            [index - first for index in overridden[bisect_left(overridden, first):bisect_left(overridden, last)]])
         known, sessions = previous.get(start, (None, []))
         if known is None or known[1:] != segment[1:]:
@@ -791,17 +819,17 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
 
 
 def _build(segment: _Segment, grace: int, block: int, lead: int, over: dict[str, set[str]]) -> list[Session]:
-    _, entries, owners, edits, links, overridden = segment
+    _, entries, owners, edits, roots, overridden = segment
     soft = {index for index, entry in enumerate(entries) if _is_soft(entry.event)}.difference(overridden)
     visits = {index for index in soft if _is_visit(entries[index].event)}
     # A command is still something done by hand, so it keeps a session going without a project.
     passive = {index for index in soft if entries[index].event['type'] != 'shell.command'}
     while True:
-        sessions = _sessions(entries, owners, passive, edits, links, grace, block, over)
-        confirmed = _confirm(sessions, owners, soft, visits, links, grace)
+        sessions = _sessions(entries, owners, passive, edits, roots, grace, block, over)
+        confirmed = _confirm(sessions, owners, soft, visits, roots, grace)
         if confirmed == owners:
             # Only now, as it does not shorten the gaps between sessions.
-            _lead_in(sessions, entries, links, lead, block, over)
+            _lead_in(sessions, entries, roots, lead, block, over)
             return sessions
         # Without some of the matches, sessions can end elsewhere.
         owners = confirmed

@@ -3,6 +3,7 @@ import unittest
 from worklog.report.matching import classify, entries
 from worklog.report.overview import Ledger, detail, parse, pending_dates, report
 from worklog.report.sessions import build
+from worklog.report.tree import Tree
 
 POLICY = {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '30m'}
 
@@ -17,7 +18,7 @@ class OverviewTest(unittest.TestCase):
                   for start, minutes, project, source in activity]
         items = entries(events)
         owners = classify(items, records)
-        return Ledger(items, owners, build(items, owners, records, 600 * 10**6), records, policy)
+        return Ledger(items, owners, build(items, owners, records, 600 * 10**6), records, policy, Tree(records['projects'], records['tasks']))
 
     def report(self, params, *activity, **kwargs):
         ledger = self.ledger(*activity, **kwargs)
@@ -99,7 +100,7 @@ class OverviewTest(unittest.TestCase):
                 self.assertEqual(result['project_seconds'], {'a': 900, 'b': 900, 'none': 2400})
 
     def test_time_per_task_ignores_filters(self):
-        task = {'id': 't', 'name': 'T', 'projects': [], 'patterns': {'source': ['^git$']}}
+        task = {'id': 't', 'name': 'T', 'parent': 'a', 'patterns': {'source': ['^git$']}}
         work = [('01-01T10:00', 60, 'a', 'git'), ('01-01T12:00', 30, 'a', 'pi'), ('01-01T14:00', 30, 'b', 'pi')]
         for params in ({}, {'task': 'T'}, {'task': 'none', 'project': 'A'}, {'source': 'git'}):
             with self.subTest(params=params):
@@ -108,41 +109,45 @@ class OverviewTest(unittest.TestCase):
 
     def subtasks(self):
         """One subtask takes 60 minutes, and another one 15 of them."""
-        tasks = [{'id': name, 'name': name.upper(), 'projects': [], 'patterns': {'source': [f'^{source}$']}} | parent
-                 for name, source, parent in (('t', 'fish', {}), ('x', 'pi', {'parent': 't'}), ('y', 'git', {'parent': 't'}))]
+        tasks = [{'id': name, 'name': name.upper(), 'parent': parent, 'patterns': {'source': [f'^{source}$']}} 
+                 for name, source, parent in (('t', 'fish', 'a'), ('x', 'pi', 't'), ('y', 'git', 't'))]
         return [('01-01T10:00', 60, 'a', 'pi'), ('01-01T10:20', 14, 'a', 'git'), ('01-01T12:00', 30, 'a', 'fish')], tasks
 
-    def test_parallel_work_on_subtasks_counts_once_for_their_parent(self):
+    def test_subtasks_add_up_to_their_parent(self):
         work, tasks = self.subtasks()
-        for params, rows in (({}, [('T', 90, 90)]), ({'task': 'T'}, [('T', 90, 90)]), ({'task': 'Y'}, [('T', 15, 30)]),
-                             ({'task': 'T', 'subtask': 'none'}, [('T', 30, 30)]),
-                             ({'group_by': 'subtask'}, [('X', 60, 60), ('Y', 15, 30), (None, 30, 30)]),
-                             ({'group_by': 'project'}, [('A', 90, 90)])):
+        divided = [('X', 60, 60), ('Y', 15, 30), (None, 30, 30)]
+        for params, rows in (({}, [('T', 105, 120)]), ({'task': 'A'}, [('T', 105, 120)]), ({'task': 'T'}, divided),
+                             ({'task': 'A/T'}, divided), ({'task': 'Y'}, [(None, 15, 30)]),
+                             ({'task': 'T', 'subtask': 'none'}, [(None, 30, 30)]), ({'group_by': 'subtask'}, divided),
+                             ({'group_by': 'project'}, [('A', 105, 120)])):
             with self.subTest(params=params):
                 result = self.report({'date': 'all', 'group_by': 'task'} | params, *work, tasks=tasks)
                 self.assertEqual([(*row['group'].values(), row['actual_seconds'] / 60, row['rounded_seconds'] / 60)
                                   for row in result['summary']['rows']], rows)
                 totals = result['summary']['totals']
-                expected = (rows[0][1:] if len(rows) == 1 else (90, 90))
-                self.assertEqual((totals['elapsed_seconds'] / 60, totals['rounded_seconds'] / 60), expected)
-                self.assertEqual(sum(session['selected_rounded_seconds'] for session in result['sessions']) / 60, expected[1])
-                self.assertEqual(result['project_seconds'], {'a': 5400})
-                self.assertEqual(result['task_seconds'], {'t': 5400, 'x': 3600, 'y': 1800})
+                elapsed, total = sum(row[1] for row in rows), sum(row[2] for row in rows)
+                self.assertEqual((totals['elapsed_seconds'] / 60, totals['rounded_seconds'] / 60), (min(elapsed, 90), total))
+                self.assertEqual(sum(session['selected_rounded_seconds'] for session in result['sessions']) / 60, total)
+                self.assertEqual(result['project_seconds'], {'a': 7200})
+                self.assertEqual(result['task_seconds'], {'t': 7200, 'x': 3600, 'y': 1800})
 
-    def test_sessions_without_a_task_need_review_if_there_are_tasks(self):
-        task = {'id': 't', 'name': 'T', 'projects': [], 'patterns': {'source': ['^git$']}}
+    def test_sessions_need_review_until_they_are_at_a_leaf(self):
+        task = {'id': 't', 'name': 'T', 'parent': 'a', 'patterns': {'source': ['^git$']}}
         work = [('01-01T10:00', 60, 'a', 'git'), ('01-01T12:00', 30, 'a', 'pi'), ('01-01T14:00', 5, 'a', 'pi'),
                 ('01-01T16:00', 30, 'x', 'pi')]
-        for tasks, params, count in (([task], {}, 1), ([task], {'source': 'git'}, 1), ([], {}, 0)):
+        leaf = {'id': 'u', 'name': 'U', 'parent': 't', 'patterns': {}}
+        for tasks, params, counts, shown in (([task], {}, {'a': 1}, ['12', '16']), ([task], {'source': 'git'}, {'a': 1}, []),
+                                             ([task, leaf], {}, {'a': 2, 't': 1}, ['10', '12', '16']),
+                                             ([task, leaf | {'archived': True}], {}, {'a': 1}, ['12', '16']), ([], {}, {}, ['16'])):
             with self.subTest(tasks=tasks, params=params):
                 result = self.report({'date': 'all', **params}, *work, tasks=tasks)
-                self.assertEqual((result['review_count'], result['review_counts']), (count, {'a': 1} if count else {}))
+                self.assertEqual((result['review_count'], result['review_counts']), (counts.get('a', 0) + 1, counts | {'none': 1}))
                 self.assertEqual([session['start'][11:13] for session in result['sessions']
                                   if any(part['needs_review'] for part in session['parts'])],
-                                 ['12'] if count and not params else [])
+                                 shown)
 
     def test_sessions_explain_which_rules_detected_their_tasks(self):
-        tasks = [{'id': name, 'name': name, 'projects': ['a'], 'patterns': patterns}
+        tasks = [{'id': name, 'name': name, 'parent': 'a', 'patterns': patterns}
                  for name, patterns in (('x', {'source': ['^p'], 'machine': ['i$', 'none']}), ('y', {'type': ['other']}))]
         ledger = self.ledger(('01-01T10:00', 20, 'a', 'pi'), ('01-01T10:20', 20, 'a', 'git'),
                              ('01-01T10:40', 20, 'a', 'pi'), tasks=tasks)
@@ -151,7 +156,7 @@ class OverviewTest(unittest.TestCase):
                          [('x', 'machine', 'i$', 2, [['machine', 'pi']]), ('x', 'source', '^p', 2, [['source', 'pi']])])
 
     def test_pending_dates_are_local(self):
-        task = {'id': 't', 'name': 'T', 'projects': [], 'patterns': {'source': ['^git$']}}
+        task = {'id': 't', 'name': 'T', 'parent': 'a', 'patterns': {'source': ['^git$']}}
         ledger = self.ledger(('01-01T23:30', 60, 'a', 'pi'), ('01-05T10:00', 60, 'a', 'git'), tasks=[task],
                              policy=POLICY | {'timezone': 'Europe/Berlin'})
         self.assertEqual(pending_dates(ledger), ['2026-01-02'])

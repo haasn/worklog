@@ -155,6 +155,7 @@ dialog.sheet { padding: 0; border-radius: 18px; background: var(--bg); }
 .dropdown-menu [aria-checked=true]::after { content: '✓' / ''; margin-inline-start: auto; }
 .picker:popover-open { display: flex; flex-direction: column; width: 21rem; padding: .4rem; overflow: hidden; }
 .picker input { flex: none; }
+.picker-back { align-self: flex-start; min-height: 0; padding: .15rem .5rem .35rem; font-weight: 600; }
 .picker-list { max-height: 20rem; margin-top: .3rem; overflow: auto; }
 .picker-list li { display: flex; align-items: center; gap: .5rem; padding: .3rem .5rem; border-radius: 6px; }
 .picker-list [role=option] { cursor: pointer; }

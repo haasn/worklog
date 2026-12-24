@@ -11,7 +11,7 @@ def event(identity, **fields):
 
 def record(identity, *patterns, **fields):
     patterns = {field: [f'^{value}$'] for field, value in patterns}
-    return {'id': identity, 'patterns': patterns, 'over': [], 'projects': [], **fields}
+    return {'id': identity, 'patterns': patterns, 'over': [], **fields}
 
 
 class MatchingTest(unittest.TestCase):
@@ -107,7 +107,7 @@ class MatchingTest(unittest.TestCase):
     def converse(self, *rows, sessions=()):
         """Each prompt is `(conversation, hour, project, branch, text)`. Tasks match a branch or `T2` in the text."""
         records = {'projects': [record('p', ('project', 'p')), record('q', ('project', 'q'))], 'exclude': [record('excluded', ('project', 'x'))],
-                   'tasks': [record('T1', ('branch', 'one'), projects=['p']), record('T2', ('branch', 'two'), ('text', '.*T2.*'), projects=['p'])],
+                   'tasks': [record('T1', ('branch', 'one'), parent='p'), record('T2', ('branch', 'two'), ('text', '.*T2.*'), parent='p')],
                    'entries': [], 'sessions': list(sessions)}
         items = entries([event(f'desktop:{talk}:{number}', ts=f'2026-01-01T{hour:02d}:00:00Z',
                                type='agent.command' if text.startswith('/') else 'agent.prompt', data={'text': text},
@@ -162,18 +162,33 @@ class MatchingTest(unittest.TestCase):
             self.assertEqual(self.classify(item, [a, b], overrides=[override])[0], expected)
 
     def test_tasks_with_subtasks_only_get_what_nothing_else_matches_equally_well(self):
-        tasks = [record('top', ('branch', 'x.*')), record('sub', ('branch', 'xa'), ('text', '.*sub.*')) | {'parent': 'top'},
-                 record('other', ('branch', 'xb'))]
+        projects = [record('p', ('source', 'pi'))]
+        tasks = [record('top', ('branch', 'x.*'), parent='p'), record('sub', ('branch', 'xa'), ('text', '.*sub.*'), parent='top'),
+                 record('other', ('branch', 'xb'), parent='p')]
         for branch, expected in (('x', 'top'), ('xa', 'sub'), ('xb', 'other')):
             with self.subTest(branch=branch):
-                self.assertEqual(self.classify(event('e', branch=branch, data={'text': 'sub'}), tasks=tasks)[1], {expected})
+                self.assertEqual(self.classify(event('e', branch=branch, data={'text': 'sub'}), projects, tasks)[1], {expected})
 
     def test_tasks_only_match_inside_their_projects(self):
         projects = [record('p', ('project', 'x')), record('q', ('project', 'y'))]
-        tasks = [record('linked', ('source', 'pi'), projects=['p', 'q']), record('free', ('source', 'pi')),
-                 record('orphan', ('source', 'pi'), projects=['deleted'])]
-        self.assertEqual(self.classify(event('e', project='y'), projects, tasks)[1], {'linked', 'free'})
-        self.assertEqual(self.classify(event('e', project='z'), projects, tasks)[1], {'free'})
+        tasks = [record('T', ('branch', 'one'), ('text', 'one'), parent='p', over=['q']), record('S', ('branch', 'two'), parent='T'),
+                 record('U', ('branch', '.*'), parent='q'), record('orphan', ('source', 'pi'), parent='deleted')]
+        override = [{'ref': ['pi', 'e'], 'project_id': 'q'}]
+        for project, branch, overrides, expected in (
+                ('x', 'one', (), 'pT'), ('y', 'one', (), 'pT'), ('y', 'two', (), 'pS'), ('y', 'other', (), 'qU'),
+                ('y', 'one', override, 'qU'), ('z', 'one', (), '')):
+            with self.subTest(project=project, branch=branch, overrides=overrides):
+                owners, found = self.classify(event('e', project=project, branch=branch), projects, tasks, overrides)
+                self.assertEqual(''.join(sorted(owners) + sorted(found)), expected)
+        # Other attributes than a branch also claim what no project matches.
+        tasks = [record('C', ('cwd', '/c'), ('branch', 'one'), parent='T'), *tasks]
+        for project, attributes, expected in (('z', {'data': {'cwd': '/c'}}, 'pC'), ('y', {'data': {'cwd': '/c'}}, 'pC'),
+                                              ('z', {'branch': 'one'}, ''), ('x', {'branch': 'one'}, 'pC')):
+            with self.subTest(project=project, attributes=attributes):
+                owners, found = self.classify(event('e', project=project, **attributes), projects, tasks)
+                self.assertEqual(''.join(sorted(owners) + sorted(found)), expected)
+        # Only mentioning it is not enough.
+        self.assertEqual(self.classify(event('e', project='y', data={'text': 'one'}), projects, tasks[1:3]), ({'q'}, set()))
 
     def test_visited_issues_and_pull_requests(self):
         for page, expected in (

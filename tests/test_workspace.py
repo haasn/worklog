@@ -24,7 +24,7 @@ class WorkspaceTest(unittest.TestCase):
         self.add('2026-03-02T10', 'work')
         self.workspace = Workspace()
         self.configure('work', {'name': 'Work', 'project': 'work'})
-        self.task = self.change('tasks', {'name': 'Task', 'projects': ['work']})['saved'][0]
+        self.task = self.change('tasks', {'name': 'Task', 'parent': 'work'})['saved'][0]
 
     def add(self, hour, project, *, step=5):
         self.journal.append([{'v': 1, 'source': 'pi', 'id': f'{hour}:{project}:{minute}', 'machine': 'machine',
@@ -44,20 +44,24 @@ class WorkspaceTest(unittest.TestCase):
     def undo(self, result):
         return self.change(result['undo']['action'], result['undo']['body'])
 
-    def test_subtasks_have_one_level_and_survive_deleting_their_parent(self):
+    def test_tasks_stay_in_the_tree_when_moved_or_deleted(self):
         def parents():
-            return {row['name']: row.get('parent') for row in self.workspace.catalog()['tasks']}
+            return {row['name']: row['parent'] for row in self.workspace.catalog()['tasks']}
         top = self.task['id']
         sub, = self.change('tasks', {'name': 'Sub', 'parent': top})['saved']
-        other, = self.change('tasks', {'name': 'Other'})['saved']
-        for body in ({'name': 'New', 'parent': sub['id']}, {'name': 'New', 'parent': 'f' * 32},
-                     dict(self.task, parent=other['id']), dict(other, parent=other['id'])):
+        other, = self.change('tasks', {'name': 'Other', 'parent': 'work'})['saved']
+        for body in ({'name': 'New', 'parent': 'f' * 32}, {'name': 'New'}, {'name': 'other', 'parent': 'work'},
+                     dict(self.task, parent=sub['id']), dict(other, parent=other['id'])):
             with self.subTest(body=body), self.assertRaises(ValueError):
                 self.change('tasks', body)
+        self.change('tasks', {'name': 'Deep', 'parent': sub['id'], 'patterns': {'project': ['^work$']}})
+        report = self.workspace.report(DATE | {'group_by': 'task,subtask', 'task': top})
+        self.assertEqual([row['group'] for row in report['summary']['rows']], [{'task': 'Sub', 'subtask': 'Deep'}])
+        self.assertEqual(report['task_seconds'][sub['id']], report['project_seconds']['work'])
         deleted = self.change('tasks', {'id': top, 'revision': self.task['revision'], 'deleted': True})
-        self.assertEqual(parents(), {'Sub': None, 'Other': None})
+        self.assertEqual(parents(), {'Sub': 'work', 'Other': 'work', 'Deep': sub['id']})
         self.undo(deleted)
-        self.assertEqual(parents(), {'Task': None, 'Sub': top, 'Other': None})
+        self.assertEqual(parents(), {'Task': 'work', 'Sub': top, 'Other': 'work', 'Deep': sub['id']})
 
     def test_every_session_edit_can_be_undone(self):
         self.add('2026-03-02T15', 'other')
@@ -111,7 +115,7 @@ class WorkspaceTest(unittest.TestCase):
 
     def test_merge_counts_manually_added_time_for_each_project_without_entries(self):
         self.configure('other', {'name': 'Other', 'project': 'other'})
-        other = self.change('tasks', {'name': 'Other task', 'projects': ['other']})['saved'][0]
+        other = self.change('tasks', {'name': 'Other task', 'parent': 'other'})['saved'][0]
         date = '2026-03-03'
         ids = []
         for start, end, task in (('08:00', '09:00', self.task), ('10:00', '12:00', other)):
@@ -261,7 +265,7 @@ class WorkspaceTest(unittest.TestCase):
     def test_labelling_one_project_of_a_session(self):
         self.configure('other', {'name': 'Other', 'project': 'other'})
         self.add('2026-03-02T10', 'other', step=7)
-        other = self.change('tasks', {'name': 'Else', 'projects': []})['saved'][0]
+        other = self.change('tasks', {'name': 'Else', 'parent': 'other'})['saved'][0]
 
         def parts(report):
             session, = report['sessions']
@@ -280,7 +284,7 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(parts(everything['report'])[1], {'work': (None, True), 'other': (None, True)})
         with self.assertRaisesRegex(ValueError, 'has changed'):
             self.change('session', label | {'ids': [session], 'task_id': None, 'project_id': 'missing'})
-        evidence = {'ids': [session], 'patterns': {}, 'projects': []}
+        evidence = {'ids': [session], 'patterns': {}}
         for project, values in ((None, {'work', 'other'}), ('work', {'work'})):
             found = self.workspace.evidence(evidence | ({'project_id': project} if project else {}))['attributes']
             self.assertEqual({row['value'] for row in found if row['field'] == 'project'}, values)
@@ -319,17 +323,17 @@ class WorkspaceTest(unittest.TestCase):
             self.add('2026-03-02T10', name, step=7)
         session, = self.workspace.report(DATE)['sessions']
         result = self.change('session', {'op': 'label', 'ids': [session['id']], 'task_id': self.task['id'], 'project_id': 'work'})
-        other = self.change('tasks', {'name': 'Else', 'projects': ['other']})['saved'][0]
+        other = self.change('tasks', {'name': 'Else', 'parent': 'other'})['saved'][0]
         ids = [result['report']['sessions'][0]['id']]
 
         def parts(result):
             session, = result['report']['sessions']
             return {part['project_id']: part['task_id'] for part in session['parts']}, session['needs_review']
         result = self.change('session', {'op': 'label', 'ids': ids, 'task_id': other['id'], 'undecided': True})
-        self.assertEqual(parts(result), ({'work': self.task['id'], 'other': other['id'], 'third': other['id']}, False))
+        self.assertEqual(parts(result), ({'work': self.task['id'], 'other': other['id'], 'third': None}, False))
         self.undo(result)
         result = self.change('session', {'op': 'ignore', 'ids': ids, 'undecided': True})
-        self.assertEqual(parts(result), ({'work': self.task['id']}, False))
+        self.assertEqual(parts(result), ({'work': self.task['id'], 'third': None}, False))
         with self.assertRaisesRegex(ValueError, 'has changed'):
             self.change('session', {'op': 'ignore', 'ids': ids, 'undecided': True})
 
@@ -376,15 +380,50 @@ class WorkspaceTest(unittest.TestCase):
             self.assertEqual(len(self.workspace.report(DATE)['sessions']), 3)
             read.assert_called_once()
 
-    def test_deleting_a_project_unlinks_its_tasks_unless_nothing_is_left(self):
-        self.configure('other', {'project': 'other'})
-        self.change('tasks', {'name': 'Both', 'projects': ['work', 'other']})
+    def test_a_task_moves_the_part_of_another_project_until_it_changes_again(self):
+        self.configure('other', {'name': 'Other', 'project': 'other'})
+        self.add('2026-03-02T10', 'other', step=7)
+        self.configure('third', {'name': 'Third', 'project': 'third'})
+        task = self.change('tasks', {'name': 'Else', 'parent': 'third'})['saved'][0]
 
-        def links(result):
-            return {row['name']: row['projects'] for row in result['report']['tasks']}
+        def edit(**body):
+            session, = self.workspace.report(DATE)['sessions']
+            session, = self.change('session', {'ids': [session['id']], **body})['report']['sessions']
+            return {part['project_id']: part['task_id'] for part in session['parts']}
+        self.assertEqual(edit(op='label', task_id=self.task['id'], project_id='other'), {'work': self.task['id']})
+        self.assertEqual(edit(op='reset'), {'work': None, 'other': None})
+        self.assertEqual(edit(op='label', task_id=task['id'], project_id='other'), {'work': None, 'third': task['id']})
+        self.assertEqual(edit(op='label', task_id=self.task['id'], project_id='third'), {'work': self.task['id']})
+        self.assertEqual(edit(op='reset'), {'work': None, 'other': None})
+        edit(op='label', task_id=task['id'], project_id='other')
+        self.assertEqual(edit(op='ignore', project_id='third'), {'work': None})
+
+    def test_sessions_can_be_settled_at_the_top_or_as_not_work(self):
+        self.add('2026-03-03T10', 'other')
+
+        def edit(**body):
+            day = {'date': '2026-03-03'}
+            session, = self.workspace.report(day)['sessions']
+            result = self.workspace.change('session', {'ids': [session['id']], **body}, day)
+            session, = result['report']['sessions']
+            part, = session['parts']
+            return part['project_id'], part['task_id'], part['labelled'], session['status']
+        self.assertEqual(edit(op='ignore', project_id='none'), (None, None, True, 'unclaimed'))
+        # Also not once something matches it.
+        self.configure('other', {'project': 'other'})
+        self.assertEqual(edit(op='ignore', project_id='none'), (None, None, True, 'unclaimed'))
+        self.assertEqual(edit(op='label', task_id='work'), ('work', None, True, 'unassigned'))
+        self.assertEqual(edit(op='label', task_id=self.task['id']), ('work', self.task['id'], True, 'assigned'))
+        self.assertEqual(edit(op='ignore', project_id='work'), (None, None, True, 'unclaimed'))
+        self.assertEqual(edit(op='reset'), ('other', None, False, 'unassigned'))
+
+    def test_tasks_of_a_deleted_project_stop_matching(self):
+        task = {**self.task, 'patterns': {'project': ['work']}}
+        self.task = self.change('tasks', task)['saved'][0]
+        self.configure('other', {'project': 'work'})
         deleted = self.configure('work', None, {'name': 'Work', 'project': 'work'})
-        self.assertEqual(links(deleted), {'Task': ['work'], 'Both': ['other']})
-        self.assertEqual(links(self.undo(deleted)), {'Task': ['work'], 'Both': ['work', 'other']})
+        self.assertEqual([(row['name'], row['parent']) for row in deleted['report']['tasks']], [('Task', 'work')])
+        self.assertEqual(deleted['report']['sessions'][0]['task_id'], None)
 
     def test_deleting_a_project_removes_it_from_the_others(self):
         before = (self.root / 'config.toml').read_text()
@@ -432,7 +471,7 @@ class WorkspaceTest(unittest.TestCase):
             {'field': 'project', 'value': 'notes', 'count': 6}])
 
     def test_branches_are_listed_by_last_use(self):
-        self.change('tasks', {'name': 'Other', 'patterns': {'branch': ['^new']}, 'projects': ['work']})
+        other, = self.change('tasks', {'name': 'Other', 'patterns': {'branch': ['^new']}, 'parent': 'work'})['saved']
         self.journal.append([{'v': 1, 'source': 'git', 'id': str(day), 'machine': 'machine', 'type': 'git.commit',
                               'ts': f'2026-03-0{day}T10:00:00Z', 'project': project, 'branch': branch}
                              for day, project, branch in ((4, 'work', 'old'), (5, 'work', 'new_v2'), (6, 'other', 'new'),
@@ -441,12 +480,16 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual([(row['branch'], row['count'], row['projects'], row['task']) for row in rows],
                          [('old', 2, ['work'], False), ('new', 1, [], False), ('new_v2', 1, ['work'], True)])
         self.assertEqual([row['branch'] for row in self.workspace.branches('work', '^N')['branches']], ['new_v2'])
+        # A task only matches branches in general for what is below it.
+        sub, = self.change('tasks', {'name': 'Sub', 'patterns': {'branch': ['^old']}, 'parent': other['id']})['saved']
+        for task, expected in (('work', (True, True)), (other['id'], (True, False)), (sub['id'], (False, False))):
+            self.assertEqual(tuple(row['task'] for row in self.workspace.branches(task=task)['branches']), expected)
 
     def test_labelling_can_save_the_task_in_the_same_edit(self):
         before = self.workspace.report(DATE)
         session = before['sessions'][0]['id']
         rules = {'patterns': {'project': ['^work$']}}
-        for task in ({'name': 'New', **rules}, {**self.task, **rules}):
+        for task in ({'name': 'New', 'parent': 'work', **rules}, {**self.task, **rules}):
             with self.subTest(task=task['name']):
                 result = self.change('session', {'op': 'label', 'ids': [session], 'task': task})
                 saved = result['saved'][0]
@@ -465,7 +508,7 @@ class WorkspaceTest(unittest.TestCase):
         ids = [row['id'] for row in self.workspace.report({'date': '2026-03-04'})['sessions']]
         def values(**body):
             return [(row['field'], row['value']) for row in self.workspace.evidence({'ids': ids, **body})['attributes']]
-        self.assertEqual(values(patterns={'branch': ['^one$']}, projects=['work']), [('branch', 'two')])
+        self.assertEqual(values(patterns={'branch': ['^one$']}, parent='work'), [('branch', 'two'), ('project', 'other')])
         self.assertEqual(values(patterns={}), [('project', 'work'), ('project', 'other'), ('branch', 'one'),
                                                ('branch', 'two'), ('branch', 'three')])
 

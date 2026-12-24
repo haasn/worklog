@@ -54,15 +54,20 @@ let count = 0;
  * Choose from a searchable list of {label, detail, color, heading, pick}.
  *
  * `items` is a list, or a function which searches for a text. `create` turns a
- * text without an exact match into another item.
+ * text without an exact match into another item. Instead of `pick`, `open`
+ * returns another {title, items, create} to choose from next. The current
+ * choice is `checked`, and one which is `last` is never preselected by itself.
  */
 export function openPicker(anchor, {items, create, placeholder = 'Search…', label = placeholder}) {
   const id = `picker-${++count}`;
   let shown = [];
   let active = 0;
+  const levels = [];  // The ones to go back to.
   let generation = 0;
   let timer;
   const list = el('ul', {id, role: 'listbox', class: 'picker-list', 'aria-label': label});
+  const title = el('span');
+  const back = el('button', {type: 'button', class: 'quiet picker-back', hidden: true, onclick: () => { goBack(); input.focus(); }}, '‹ ', title);
   const input = el('input', {
     type: 'text', role: 'combobox', autocomplete: 'off', spellcheck: 'false', placeholder, 'aria-label': label,
     'aria-controls': id, 'aria-expanded': 'true', 'aria-autocomplete': 'list',
@@ -75,6 +80,8 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
       if (event.isComposing) return;
       if (event.key === 'ArrowDown') move(active + 1);
       else if (event.key === 'ArrowUp') move(active - 1);
+      else if (levels.length && !input.value && ['Backspace', 'ArrowLeft'].includes(event.key)) goBack();
+      else if (!input.value && event.key === 'ArrowRight' && shown[active]?.open) choose(shown[active]);
       else if (event.key === 'Enter') {
         event.preventDefault();
         clearTimeout(timer);
@@ -84,12 +91,31 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
       event.preventDefault();
     },
   });
-  const node = openPopover(anchor, [input, list], {label, className: 'picker', room: 380, onclose: () => { generation++; clearTimeout(timer); }});
+  const node = openPopover(anchor, [back, input, list], {label, className: 'picker', room: 380, onclose: () => { generation++; clearTimeout(timer); }});
 
   function choose(item) {
     if (!item) return;
+    if (item.open) {
+      levels.push({items, create, title: title.textContent});
+      show(item.open());
+      input.focus();
+      return;
+    }
     closePopover();
     item.pick();
+  }
+
+  const goBack = () => show(levels.pop());
+
+  function show(level) {
+    ({items, create} = level);
+    title.textContent = level.title;
+    back.hidden = !levels.length;
+    back.setAttribute('aria-label', `Back from ${level.title}`);
+    input.value = '';
+    searched = undefined;
+    clearTimeout(timer);
+    update();
   }
 
   function move(index) {
@@ -105,7 +131,7 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
   }
 
   let searched;
-  async function update(index = 0) {
+  async function update(index) {
     const text = input.value.trim();
     if (text === searched) return true;
     const search = text.toLowerCase();
@@ -133,8 +159,10 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
       el('li', {id: `${id}-${number}`, role: 'option', 'aria-selected': 'false', class: item.checked ? 'checked' : null,
         title: item.label, onclick: () => choose(item), onpointermove: () => { if (active !== number) move(number); }},
       item.color !== undefined && dot(item.color), el('span', {class: 'picker-label'}, item.label, item.below && el('small', null, item.below)),
-      item.detail != null && el('small', null, item.detail)),
+      item.detail != null && el('small', null, item.detail), item.open && el('span', {class: 'muted', 'aria-hidden': 'true'}, '›')),
     ]).filter(Boolean), ...(shown.length ? [] : [el('li', {class: 'picker-empty'}, 'Nothing found')]));
+    if (search) index ??= 0;
+    index ??= shown.indexOf(shown.find(item => item.checked) ?? shown.find(item => !item.last) ?? shown[0]);
     if (shown.length) move(Math.min(index, shown.length - 1));
     else input.removeAttribute('aria-activedescendant');
     return true;
