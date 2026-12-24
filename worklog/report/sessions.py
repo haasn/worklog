@@ -1,5 +1,6 @@
 """Detect sessions in classified activity and apply the user's edits to them."""
 
+import re
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
@@ -8,6 +9,7 @@ from hashlib import sha256
 from typing import NamedTuple
 
 from ..config import FORGES
+from ..model import Event
 from .matching import SECOND, Entry, Owners, microseconds, prefer
 from .patterns import EXCLUDED
 
@@ -18,6 +20,8 @@ MAX_GAP = 30 * 60 * SECOND
 _PRESENCE = {'desktop.idle', 'desktop.active'}
 # Focus can be accidental, so it only extends work which something else proves.
 _SOFT = {'window.focus'}
+# So can visits to a chat, which often shows another channel first.
+_CHAT = re.compile(r'(?:www\.irccloud\.com|app\.slack\.com)(?:/|$)')
 # Stands in for a project where several match.
 SEVERAL = 'several'
 NONE = 'none'
@@ -620,6 +624,11 @@ def _stretches(sessions: list[Session], grace: int) -> Iterator[list[Session]]:
         yield group
 
 
+def _is_soft(event: Event) -> bool:
+    return event['type'] in _SOFT or (
+        event['type'] == 'web.visit' and _CHAT.match(str(event.get('data', {}).get('page', ''))) is not None)
+
+
 def _confirm(sessions: list[Session], owners: list[Owners], soft: set[int],
              links: dict[str, set[str]], grace: int) -> list[Owners]:
     """Limit soft evidence to the projects and tasks which have other evidence in the same stretch."""
@@ -703,8 +712,8 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
     another project without a task. Several tasks which overlap or alternate
     for that long stay in one session.
 
-    Focused windows only count for what has other evidence in the same stretch
-    of work.
+    Focused windows and chats only count for what has other evidence in the same
+    stretch of work.
 
     An edited session keeps growing with matching activity, unless that edge
     was moved or the session was added by hand.
@@ -744,7 +753,7 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
 
 def _build(segment: _Segment, grace: int, block: int, lead: int, over: dict[str, set[str]]) -> list[Session]:
     _, entries, owners, edits, links, overridden = segment
-    soft = {index for index, entry in enumerate(entries) if entry.event['type'] in _SOFT}.difference(overridden)
+    soft = {index for index, entry in enumerate(entries) if _is_soft(entry.event)}.difference(overridden)
     while True:
         sessions = _sessions(entries, owners, edits, links, grace, block, over)
         confirmed = _confirm(sessions, owners, soft, links, grace)
