@@ -1,5 +1,7 @@
+#home { justify-self: start; }
 .brand { display: flex; align-items: center; gap: 6px; color: var(--primary); font-size: 19px; letter-spacing: .25em; }
 .brand img { width: 34px; height: 34px; }
+.brand:hover { text-decoration: none; }
 .brand .accent { color: var(--text-2); }
 .nav-group { display: grid; align-content: start; gap: 2px; min-width: 0; }
 .nav-group h2 { margin: 5px 8px 4px; color: var(--text-2); font-size: .75rem; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
@@ -36,33 +38,20 @@
   }
   #sidebar-edge { position: absolute; inset-block: 0; inset-inline-end: -4px; z-index: 1; width: 8px; cursor: col-resize; touch-action: none; }
   #sidebar-edge:is(:hover, :active, :focus-visible) { background: linear-gradient(var(--primary), var(--primary)) center / 2px 100% no-repeat; outline: none; }
-  .brand { padding-inline: 8px; }
+  #home { padding-inline: 8px; }
   #quick-navigation { display: none; }
-  #navigation { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; }
-  .nav-pages { display: grid; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
-  .nav-pages .nav-item, .nav-settings .nav-item { font-weight: 600; }
+  #navigation { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; }
+  .nav-settings .nav-item { font-weight: 600; }
   .sidebar-shortcuts { overflow-y: auto; overscroll-behavior: contain; }
   .sidebar-shortcuts :focus-visible { outline-offset: -2px; }
   .nav-settings { padding-top: 8px; border-top: 1px solid var(--border); }
 }
 @media (width <= 800px) {
-  #sidebar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 20px; padding: 13px clamp(14px, 3vw, 36px); }
-  #navigation {
-    grid-column: 1 / -1;
-    justify-self: center;
-    display: flex;
-    gap: 3px;
-    padding: 4px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--bg-2);
-  }
-  .nav-pages, .nav-settings { display: contents; }
+  #sidebar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 13px clamp(14px, 3vw, 36px); }
   .sidebar-shortcuts, #sidebar-edge { display: none; }
   #navigation .nav-item { padding-inline: clamp(7px, 1.2vw, 15px); color: var(--text-2); font-size: .86rem; font-weight: 600; white-space: nowrap; }
   #navigation .nav-item:not([aria-current]):hover { background: var(--bg); color: var(--text); }
   #navigation .nav-item[aria-current] { color: var(--bg); }
-  #navigation .nav-item.nav-scoped { background: var(--bg-3); color: var(--primary); }
 }
 
 #app-main { width: 100%; padding: clamp(12px, 2vw, 24px) clamp(14px, 3vw, 36px) 4rem; }
@@ -205,7 +194,6 @@ a.stat:hover { border-color: var(--primary); text-decoration: none; }
   .report-toolbar .filters { margin-inline-start: 0; justify-content: flex-start; }
 }
 @media (max-width: 480px) {
-  #navigation { justify-self: stretch; justify-content: space-evenly; flex-wrap: wrap; gap: 1px; }
   #navigation .nav-item { width: auto; padding-inline: 4px; font-size: .82rem; }
   .nav-count { padding-inline: 4px; }
   .calendar { flex-direction: column-reverse; }
