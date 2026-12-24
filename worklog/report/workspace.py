@@ -132,6 +132,7 @@ class Workspace:
         self._journal = _Journal()
         self._inherited: tuple[object, list[Entry], Lookup] = (None, [], Lookup(()))
         self._revealed: tuple[object, list[Entry], Lookup] = (None, [], Lookup(()))
+        self._matches: tuple[object, list[Owners]] = (None, [])
         self._owners: tuple[object, list[Owners]] = (None, [])
         self._sessions: tuple[object, list[sessions.Session]] = (None, [])
         self._segments = sessions.Cache()
@@ -149,11 +150,16 @@ class Workspace:
                        [(row['id'], row['patterns'], row['over']) for row in records['projects']],
                        [(row['id'], row['patterns'], row['projects']) for row in records['tasks']],
                        records['exclude'], records['entries'])
-        if self._owners[0] != key:
+        if self._matches[0] != key:
             self._reveal(trailers, Titles(config, records['projects'] + records['tasks'] + records['exclude']))
             _, entries, index = self._revealed
-            self._owners = key, matching.converse(entries, matching.classify(entries, records, index), records, index)
-        entries, owners = self._revealed[1], self._owners[1]
+            self._matches = key, matching.classify(entries, records, index)
+        _, entries, index = self._revealed
+        # The other edits of sessions do not affect what their entries are about.
+        key = key, [(row['start'], row['end'], row.get('cover_end'), row.get('task_id'), row.get('tasks')) for row in records['sessions']]
+        if self._owners[0] != key:
+            self._owners = key, matching.converse(entries, self._matches[1], records, index)
+        owners = self._owners[1]
         grace = seconds('report.inactivity_grace', policy['inactivity_grace']) * SECOND
         block = seconds('report.block', policy['block']) * SECOND
         lead = seconds('report.lead_in', policy['lead_in']) * SECOND if policy['lead_in'] != '0m' else 0

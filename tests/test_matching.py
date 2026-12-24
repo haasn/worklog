@@ -129,6 +129,21 @@ class MatchingTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.converse(*rows)[1][1], expected)
 
+    def test_labels_of_sessions_tell_the_task_of_a_conversation(self):
+        def label(**fields):
+            return [{'start': '2026-01-01T09:30:00Z', 'end': '2026-01-01T10:30:00Z', **fields},
+                    {'start': '2026-01-01T13:30:00Z', 'end': '2026-01-01T14:30:00Z'}]
+        later = ('c', 12, 'p', None, 'more')
+        for name, rows, fields, expected in (('a session', [('c', 10, 'p', None, 'x'), later], {'task_id': 'T2'}, 'T2'),
+                                             ('a project', [('c', 10, 'p', None, 'x'), later], {'tasks': {'p': 'T2'}}, 'T2'),
+                                             ('another project', [('c', 10, 'q', None, 'x'), later], {'task_id': 'T2'}, ''),
+                                             ('own task', [('c', 10, 'p', 'one', 'x'), later], {'task_id': 'T2'}, 'T1'),
+                                             ('no task', [('c', 10, 'p', None, 'x'), later], {'tasks': {'p': None}}, ''),
+                                             ('deleted', [('c', 10, 'p', None, 'x'), later], {'task_id': 'gone'}, '')):
+            with self.subTest(name):
+                self.assertEqual(self.converse(*rows, sessions=label(**fields))[1][1], expected)
+        self.assertEqual(self.converse(('c', 10, 'p', None, 'x'), ('c', 14, 'p', None, 'edited'), sessions=label(task_id='T2'))[1][1], '')
+
     def test_prompts_from_outside_any_project_get_that_of_their_conversation(self):
         for name, rows, expected in (('nowhere', [('c', 10, 'p', 'one', 'do it'), ('c', 12, None, None, 'more')], ('p', 'T1')),
                                      ('unknown project', [('c', 10, 'p', 'one', 'do it'), ('c', 12, 'other', None, 'more')], ('', '')),

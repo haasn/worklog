@@ -1,7 +1,7 @@
 """Attribute observations to user-defined projects and tasks."""
 
 import re
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from datetime import datetime
@@ -414,11 +414,27 @@ def _conversation(event: Event) -> str:
     return ':'.join((event['source'], *event['id'].split(':')[:2]))
 
 
+def _labelled(items: list[Entry], records: dict[str, list[dict]]) -> dict[int, dict[str, str]]:
+    """Return the tasks by project which were chosen by hand for the session around each entry, if it was edited."""
+    links = {task['id']: task['projects'] or [project['id'] for project in records['projects']] for task in records['tasks']}
+    result: dict[int, dict[str, str]] = {}
+    for session in records.get('sessions', ()):
+        chosen = {project: session['task_id'] for project in links.get(session.get('task_id'), ())}
+        chosen |= {project: task for project, task in session.get('tasks', {}).items() if task in links}
+        start, end = (microseconds(session[key]) for key in ('start', 'end'))
+        # An edge set by hand ends before an entry at the same time.
+        until = bisect_right if session.get('cover_end') == session['end'] else bisect_left
+        for number in range(bisect_left(items, start, key=lambda item: item.start), until(items, end, key=lambda item: item.start)):
+            result[number] = chosen
+    return result
+
+
 def converse(items: list[Entry], owners: list[Owners], records: dict[str, list[dict]], found: Lookup | None = None) -> list[Owners]:
     """Let agent prompts without a task have the one of the closest prompt about the same project in their conversation.
 
     It also wins over a task which only the text of a prompt matches. Prompts from outside any project, such as the home
-    directory, first get the project of the closest prompt, unless it is excluded.
+    directory, first get the project of the closest prompt, unless it is excluded. A task chosen by hand for a session also
+    counts as the one of its prompts without a task, but not in other edited sessions, where it was not chosen.
     """
     talks: dict[str, list[int]] = defaultdict(list)
     for number, entry in enumerate(items):
@@ -428,6 +444,7 @@ def converse(items: list[Entry], owners: list[Owners], records: dict[str, list[d
         found = index(items)
     strong = {task: matches.strong for task, matches in found.find(records['tasks']).items()}
     chosen = {tuple(entry['ref']) for entry in records['entries']}
+    labelled = _labelled(items, records)
     result = list(owners)
 
     def closest(number: int, others: Iterable[int]) -> int | None:
@@ -442,12 +459,21 @@ def converse(items: list[Entry], owners: list[Owners], records: dict[str, list[d
                 other = closest(number, inside)
                 if other is not None:
                     result[number] = owners[other]
-        known = [number for number in numbers if not is_routine(items[number].event)
-                 and any(number in strong[task] for task in owners[number].tasks)]
+        known: dict[int, Owners] = {}
+        learned = set()
+        for number in numbers:
+            if not is_routine(items[number].event):
+                own = owners[number]
+                if any(number in strong[task] for task in own.tasks):
+                    known[number] = own
+                elif len(own.projects) == 1 and (task := labelled.get(number, {}).get(*own.projects)):
+                    known[number] = own._replace(tasks=frozenset((task,)))
+                    learned.add(number)
         for number in numbers:
             own = result[number]
             if own.projects and not any(number in strong[task] for task in own.tasks):
-                other = closest(number, (other for other in known if not own.projects.isdisjoint(owners[other].projects)))
+                other = closest(number, (other for other in known if not own.projects.isdisjoint(known[other].projects)
+                                         and not (number in labelled and other in learned)))
                 if other is not None:
-                    result[number] = own._replace(tasks=owners[other].tasks)
+                    result[number] = own._replace(tasks=known[other].tasks)
     return result
