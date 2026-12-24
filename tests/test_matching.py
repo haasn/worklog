@@ -74,6 +74,8 @@ class MatchingTest(unittest.TestCase):
                   for number, (branch, subject) in enumerate(rows)]
         found = [dict(item.attributes).get('branch') for item in name_branches(entries(events))]
         self.assertEqual(found, ['one', 'one', 'one', 'two', None, 'master', None, 'one', None])
+        authored = event('9', source='git', type='git.authored', project='p', branch='stacked', data={'subject': 'a'})
+        self.assertIn(('branch', 'one'), next(item for item in name_branches(entries([*events, authored])) if item.event['id'] == '9').attributes)
 
     def test_trailers_are_inherited_by_commits_and_typical_branches(self):
         rows = [('topic', 'fixup! a', None, 'X'), ('topic', 'a', 'X', 'X'), ('topic', 'b', None, 'X'),

@@ -206,14 +206,16 @@ def name_branches(items: list[Entry]) -> list[Entry]:
         return (_value(entry, 'project'), _REWRITE.sub('', found)) if found and not found.startswith(_SQUASHING) else None
     known: dict[tuple, list[tuple[int, str]]] = defaultdict(list)
     for entry in items:
-        branch = entry.event.get('branch')
+        branch = entry.event.get('branch') if entry.event['type'] != 'git.authored' else None
         if branch and branch not in TRUNKS and (key := subject(entry)):
             known[key].append((entry.start, branch))
     result = []
     for entry in items:
-        if 'branch' not in entry.event and (commits := known.get(subject(entry) or ())):
+        # Several branches can contain an authored commit, so where it was made says more than the recorded one.
+        if ('branch' not in entry.event or entry.event['type'] == 'git.authored') and (commits := known.get(subject(entry) or ())):
             _, branch = min(commits, key=lambda commit: abs(commit[0] - entry.start))
-            entry = entry._replace(event=entry.event | {'branch': branch}, attributes=(*entry.attributes, ('branch', branch)))
+            entry = entry._replace(event=entry.event | {'branch': branch}, attributes=(
+                *((field, value) for field, value in entry.attributes if field != 'branch'), ('branch', branch)))
         result.append(entry)
     return result
 

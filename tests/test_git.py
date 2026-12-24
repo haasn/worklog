@@ -104,6 +104,16 @@ class GitTest(unittest.TestCase):
         for found, _ in (poll(cursor), poll(machine='laptop')):
             self.assertEqual([(e['id'], e['data']['sponsored-by']) for e in found], [(first['id'], ['Me'])])
 
+    def test_authored_commits_have_a_branch_until_they_are_merged(self):
+        for name, seconds in (('main', 1000), ('topic', 2000), ('side', 3000)):
+            self.run_git('checkout', '-q', '-B', name)
+            self.run_git('commit', '-q', '--allow-empty', '-m', name, f'--date=@{seconds} +0000')
+        self.run_git('checkout', '-q', '-b', 'backup')
+        self.run_git('commit', '-q', '--allow-empty', '-m', 'copy', '--date=@1000 +0000')
+        events = [e for batch in Git(str(self.root), ['private@example.org']).poll('desktop', None) for e in batch.events]
+        self.assertEqual({e['data']['subject']: e.get('branch') for e in events if e['type'] == 'git.authored'},
+                         {'copy': None, 'topic': 'topic', 'side': 'side'})
+
     def test_branches(self):
         commit = b'a' * 40
         history = [(b'commit: x', 'main'),
