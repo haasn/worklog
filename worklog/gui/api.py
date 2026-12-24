@@ -1,5 +1,6 @@
 """Route loopback requests to the workspace."""
 
+from ..commits import find_commit
 from ..report.workspace import Workspace
 
 _workspace = Workspace()
@@ -9,7 +10,7 @@ def _read(name: str, query: dict[str, str]) -> dict | None:
     if name == 'report':
         return _workspace.report(query)
     arguments = {'session': {'id'}, 'fields': set(), 'suggestions': set(), 'pending': set(),
-                 'branches': {'projects', 'regex'},
+                 'branches': {'projects', 'regex'}, 'commit': {'hash', 'project'},
                  'values': {'field', 'search', 'projects', 'regex'}}
     if name not in arguments:
         return None
@@ -25,6 +26,8 @@ def _read(name: str, query: dict[str, str]) -> dict | None:
         return _workspace.suggestions()
     if name == 'branches':
         return _workspace.branches(query.get('projects', ''), query.get('regex', ''))
+    if name == 'commit':
+        return find_commit(query.get('hash', ''), query.get('project', ''))
     return _workspace.values(query.get('field', ''), query.get('search', ''), query.get('projects', ''),
                              query.get('regex', ''))
 

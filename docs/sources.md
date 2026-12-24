@@ -39,6 +39,8 @@ Each entry records its local ref update time, the main repository directory name
 - With `identities`, your commits in any ref are also recorded as `git.authored`, at their author date. Unlike reflogs, these don't expire. All copies of a commit count once.
 - Trailers are often only added in the end. With `worklog config git inherit=sponsored-by`, reports apply that trailer to earlier versions of a commit with the same subject, and to branches where it is typical, but never to `master` or `main`. Agent prompts get it if the closest commits of the project within 30 minutes before and after them have it. This doesn't change the journal.
 
+The dashboard looks up hashes in commands and prompts in the same repositories when you click them. This is only shown: mentioning a commit of another project or branch does not make it part of the session.
+
 Each worktree resumes independently. Rewritten logs are replayed; expired entries cannot be recovered unless previously imported. Identical transitions of the same kind within a second are distinguished by occurrence. Moving the main repository changes the log identities and can cause reimports.
 
 ## Firefox history
