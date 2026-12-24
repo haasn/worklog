@@ -45,13 +45,13 @@ The detected project (`project`) is the one recorded with the observation. Other
 - The time of a task is that of its subtasks and of the work on none of them. Parallel work on several subtasks counts for each, as it does for tasks and projects.
 - Rounded time is divided by elapsed time between local dates. Parts of a session therefore need not be multiples of the increment.
 - Totals include sessions without a task or with conflicting ones. They leave out excluded sessions and activity, and unclaimed sessions unless filtered for.
-- The project and task filters select matching parts, and those of a task include its subtasks. `subtask=none` leaves out the work on any subtask. Any other filter selects whole sessions with a matching entry. Its value is exact, except that a directory includes everything below it and `*` matches anything. Different filters must match the same entry.
+- The project and task filters select matching parts, and those of a task include its subtasks. `subtask=none` only selects work directly on the task, or else on a project. Any other filter selects whole sessions with a matching entry. Its value is exact, except that a directory includes everything below it and `*` matches anything. Different filters must match the same entry.
 
 ## JSON summaries
 
-`worklog report --json` defaults to the current month grouped by project and task. Use `--date YYYY`, `YYYY-MM`, `YYYY-MM-DD` or `all`, or `--after` (inclusive) and `--before` (exclusive). Group by any of `year`, `month`, `day`, `project`, `task`, `subtask`, `source`, `machine`, `repository` and `branch`. A subtask is grouped by `task` as its parent. Use `--task` and `--where project=` with a name, an ID or `none`, `--where project=excluded` for what is excluded, and `--where FIELD=VALUE` for other attributes.
+`worklog report --json` defaults to the current month grouped by project and task. Use `--date YYYY`, `YYYY-MM`, `YYYY-MM-DD` or `all`, or `--after` (inclusive) and `--before` (exclusive). Group by any of `year`, `month`, `day`, `project`, `task`, `subtask`, `source`, `machine`, `repository` and `branch`. Work is grouped by the `task` just below the selected one, or else below the project, and `subtask` is the most specific one below that. Use `--task` with a name, an ID, `none`, or a path such as `Project/Task`, which can also be a project. Use `--where project=` with a name, an ID or `none`, `--where project=excluded` for what is excluded, and `--where FIELD=VALUE` for other attributes.
 
-In version 3:
+In version 4:
 
 - `period` contains `start`, `end_exclusive` and `timezone`; an open bound is `null`. `policy` contains the settings used, and `group_by` the grouping.
 - Each of the `rows` contains its `group` labels, `actual_seconds`, `rounded_seconds` and `session_count`, along with `project_id`, `task_id` and `subtask_id` when grouped by those. Rows can add up to more than the elapsed time. Missing labels are `null`, and several repositories, sources or machines in one session are `(multiple)`. Time matching several projects has the `project_id` `several`. A session can count in several rows.

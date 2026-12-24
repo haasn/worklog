@@ -94,7 +94,7 @@ def parse_args(argv):
     report.add_argument('--group-by', metavar='DIMENSION[,DIMENSION...]', action='append',
                         help='group by year, month, day, project, task, subtask, branch, repository, source or machine '
                              '(default: project,task)')
-    report.add_argument('--task', metavar='NAME', help='only this task and its subtasks, by name or ID, or none')
+    report.add_argument('--task', metavar='NAME', help='only this task and its subtasks, by name, path (Project/Task) or ID, or none')
     report.add_argument('--where', dest='selectors', metavar='FIELD=VALUE', action='append', type=selector,
                         help='only sessions with a matching entry (* is a wildcard), or project=NAME for a single project')
     report.add_argument('--json', action='store_true', help='emit the versioned report as JSON')

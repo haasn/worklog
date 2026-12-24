@@ -115,9 +115,10 @@ class OverviewTest(unittest.TestCase):
 
     def test_subtasks_add_up_to_their_parent(self):
         work, tasks = self.subtasks()
-        for params, rows in (({}, [('T', 105, 120)]), ({'task': 'T'}, [('T', 105, 120)]), ({'task': 'Y'}, [('T', 15, 30)]),
-                             ({'task': 'T', 'subtask': 'none'}, [('T', 30, 30)]),
-                             ({'group_by': 'subtask'}, [('X', 60, 60), ('Y', 15, 30), (None, 30, 30)]),
+        divided = [('X', 60, 60), ('Y', 15, 30), (None, 30, 30)]
+        for params, rows in (({}, [('T', 105, 120)]), ({'task': 'A'}, [('T', 105, 120)]), ({'task': 'T'}, divided),
+                             ({'task': 'A/T'}, divided), ({'task': 'Y'}, [(None, 15, 30)]),
+                             ({'task': 'T', 'subtask': 'none'}, [(None, 30, 30)]), ({'group_by': 'subtask'}, divided),
                              ({'group_by': 'project'}, [('A', 105, 120)])):
             with self.subTest(params=params):
                 result = self.report({'date': 'all', 'group_by': 'task'} | params, *work, tasks=tasks)

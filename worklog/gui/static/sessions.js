@@ -10,7 +10,7 @@ import {taskRecord} from './patterns.js';
 import {regexText} from './rule-picker.js';
 import {askRules} from './rules.js';
 import {addSession, adjustTime, canMerge, excludeSessions, mergeSessions, splitSession} from './session-edit.js';
-import {edit, isWithin, link, project, projectOf, query, sortTasks, state, task, taskName, timezone, update} from './state.js';
+import {edit, isWithin, link, nodeOf, pathOf, project, projectOf, query, sortTasks, state, task, taskName, timezone, update} from './state.js';
 import {byName, countSessions, plural} from './text.js';
 import {addDays, dayStart, formatDate, hours, localDate, sessionTimes, timeLabel} from './time.js';
 import {heading, showDialog} from './ui.js';
@@ -31,12 +31,10 @@ const isRuledOut = session => session.parts.every(part => part.project_id === 'e
 /** Match the selected project and task once before processing a list. */
 function reportParts(params = query()) {
   const owner = params.get('project') === 'excluded' ? 'excluded' : project(params.get('project'))?.id ?? null;
-  const label = task(params.get('task'));
-  // Several subtasks of one task are a choice between those, but still work on that task.
-  const tasks = part => (part.task_id ? [part.task_id] : part.candidates).map(task);
+  const label = task(params.get('task')) ?? project(params.get('task'));
   return session => owner === 'excluded' && session.status === 'excluded' ? session.parts : session.parts.filter(part =>
-    (!params.has('project') || owner === part.project_id) && (!params.has('task') || (label ? tasks(part).length > 0 && tasks(part).every(row => row && isWithin(row, label)) : tasks(part).length !== 1)) &&
-    (!params.has('subtask') || !part.task_id || task(part.task_id) === label));
+    (!params.has('project') || owner === part.project_id) && (!params.has('task') || (label ? isWithin(nodeOf(part), label) : pathOf(nodeOf(part)).length < 2)) &&
+    (!params.has('subtask') || nodeOf(part) === (label ?? projectOf(nodeOf(part)))));
 }
 
 const filtersParts = params => ['project', 'task', 'subtask'].some(key => params.has(key));

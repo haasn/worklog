@@ -8,7 +8,7 @@ import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {sessionDays} from './sessions.js';
 import {sourceList} from './sources.js';
-import {currentToast, defaultGroup, depthOf, dismiss, edit, isWithin, link, load, navigate, onChange, page, project, query, refresh, sortTasks, state, subtasks, task, taskName} from './state.js';
+import {currentToast, defaultGroup, depthOf, dismiss, edit, isWithin, link, load, navigate, onChange, page, project, query, refresh, selected, sortTasks, state, subtasks, task, taskName} from './state.js';
 import {byName, countSessions} from './text.js';
 import {formatDate, hours} from './time.js';
 
@@ -96,13 +96,12 @@ function breakdown() {
     const record = {project, task, subtask: task}[key]?.(row[`${key}_id`]);
     if (key === 'subtask') {
       if (value != null) return link({task: record?.id ?? value, subtask: null}, 'report', record && dot(record.color), value);
-      const divided = 'task_id' in row ? row.task_id && subtasks(row.task_id).length : state.report.tasks.some(item => task(item.parent));
-      return divided ? link({subtask: 'none', ...(row.task_id && {task: row.task_id})}, 'report', 'No subtask') : el('span', {class: 'muted'}, '—');
+      return row.task_id && subtasks(row.task_id).length ? link({subtask: 'none', task: row.task_id}, 'report', 'No subtask') : el('span', {class: 'muted'}, '—');
     }
     if (row.project_id === 'several' && key === 'project') return el('span', null, value);
     if (key === 'day') return link({date: value, after: null, before: null}, 'report', formatDate(value, {weekday: 'short', day: 'numeric', month: 'short'}));
     if (key === 'month' || key === 'year') return link({date: value, after: null, before: null}, 'report', key === 'year' ? value : formatDate(value, {month: 'long', year: 'numeric'}));
-    if (value == null) return key === 'task' ? link({task: 'none', subtask: null}, 'report', 'No task') : el('span', {class: 'muted'}, key === 'project' ? 'No project' : '—');
+    if (value == null) return key === 'task' ? link({subtask: 'none', ...(row.project_id && {project: row.project_id})}, 'report', task(query().get('task')) ? 'No subtask' : 'No task') : el('span', {class: 'muted'}, key === 'project' ? 'No project' : '—');
     if (value === '(multiple)') return el('span', {class: 'muted'}, 'Several');
     return link({[key]: record?.id ?? value, ...(key === 'task' && {subtask: null})}, 'report', record && dot(record.color), value);
   };
@@ -114,7 +113,7 @@ function breakdown() {
     if (!row.rounded_seconds) return null;
     const node = el('span', {class: 'bar'});
     node.style.width = `${100 * row.rounded_seconds / longest}%`;
-    const color = colorBy === 'subtask' ? task(row.subtask_id ?? row.task_id ?? query().get('task'))?.color : {project, task}[colorBy]?.(row[`${colorBy}_id`])?.color;
+    const color = colorBy && (task(row.subtask_id ?? row.task_id) ?? (colorBy !== 'project' && selected()) ?? project(row.project_id))?.color;
     node.style.background = color ? shade(color) : 'var(--primary)';
     return node;
   };
@@ -169,8 +168,8 @@ function reportPage() {
   const {projects, summary, sessions} = state.report;
   if (!projects.length) return [toolbar(reportTitle()), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
   const outside = query().get('project') === 'none';
-  const label = task(query().get('task'));
-  const divided = label ? subtasks(label.id).length > 0 && label : !query().has('task') && project(query().get('project'));
+  const row = selected();
+  const divided = row && ('config' in row || subtasks(row.id).length > 0) && row;
   const visible = outside || sessions.some(item => item.status !== 'unclaimed' || item.needs_review);
   return [toolbar(reportTitle()), totals(),
     outside && suggestionPanel(), visible && el('div', {class: 'report-overview'}, chart(), summary.rows.length > 0 && breakdown()),

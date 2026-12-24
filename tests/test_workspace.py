@@ -56,7 +56,7 @@ class WorkspaceTest(unittest.TestCase):
                 self.change('tasks', body)
         self.change('tasks', {'name': 'Deep', 'parent': sub['id'], 'patterns': {'project': ['^work$']}})
         report = self.workspace.report(DATE | {'group_by': 'task,subtask', 'task': top})
-        self.assertEqual([row['group'] for row in report['summary']['rows']], [{'task': 'Task', 'subtask': 'Deep'}])
+        self.assertEqual([row['group'] for row in report['summary']['rows']], [{'task': 'Sub', 'subtask': 'Deep'}])
         self.assertEqual(report['task_seconds'][sub['id']], report['project_seconds']['work'])
         deleted = self.change('tasks', {'id': top, 'revision': self.task['revision'], 'deleted': True})
         self.assertEqual(parents(), {'Sub': 'work', 'Other': 'work', 'Deep': sub['id']})

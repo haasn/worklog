@@ -20,8 +20,8 @@ export const page = () => location.hash.slice(1).replace(/^review$/, '') || 'rep
 export const timezone = () => state.report?.policy.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const currentToast = () => toast;
 
-/** Find a project or task by ID, or by name as accepted in links. */
-const find = (rows, id) => rows.find(row => row.id === id) ?? rows.find(row => row.name === id);
+/** Find a project or task by ID, or by path or name as accepted in links. */
+const find = (rows, id) => rows.find(row => row.id === id) ?? (id && rows.find(row => pathOf(row).map(({name}) => name).join('/') === id)) ?? rows.find(row => row.name === id);
 export const project = id => find(state.report.projects, id);
 export const task = id => find(state.report.tasks, id);
 
@@ -48,6 +48,15 @@ export const projectOf = row => pathOf(row).find(other => !isTask(other));
 /** Name a task along with those above it, or else a project. */
 export const taskName = row => row && (isTask(row) ? pathOf(row).filter(isTask) : [row]).map(({name}) => name).join(' › ');
 
+/** The project and task selected in the report which are most specific. */
+export const selected = () => task(query().get('task')) ?? project(query().get('task') ?? query().get('project'));
+
+/** The most specific project or task which a part of a session surely belongs to. */
+export function nodeOf(part) {
+  const [first, ...rest] = (part.task_id ? [part.task_id] : part.candidates).map(id => pathOf(task(id)));
+  return first?.findLast(row => rest.every(path => path.includes(row))) ?? project(part.project_id);
+}
+
 /** Sort projects or tasks by name, each below its parent. */
 export function sortTasks(rows) {
   const paths = new Map(rows.map(row => [row, pathOf(row)]));
@@ -58,10 +67,10 @@ export function sortTasks(rows) {
   });
 }
 
-/** Divide the report of a task with subtasks by those. */
+/** Divide the report of a project or task by those below it. */
 export const defaultGroup = () => {
-  const row = state.report && task(query().get('task'));
-  return row && subtasks(row.id).length ? 'subtask' : 'project';
+  const row = state.report && selected();
+  return row && subtasks(row.id).length ? 'task' : 'project';
 };
 
 function reportQuery() {
