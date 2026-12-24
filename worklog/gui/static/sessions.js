@@ -661,8 +661,8 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {focus
     return new Set(ordered.slice(Math.min(first, last), Math.max(first, last) + 1));
   }
   function setSelection(ids) {
-    onSelect();
     select(ids);
+    onSelect();
   }
   function selectTarget(event) {
     const button = event.target.closest('[data-session]');
@@ -744,7 +744,12 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {focus
     const {top, bottom} = row.getBoundingClientRect(), view = scroll.getBoundingClientRect();
     if (top < view.top || bottom > view.bottom) scroll.scrollTop += (top + bottom - view.top - view.bottom) / 2;
   }
-  return {node, scroll, evidence, reveal};
+  function open(id) {
+    selection.anchor = id;
+    setSelection(new Set([id]));
+    reveal();
+  }
+  return {node, scroll, evidence, reveal, open};
 }
 
 /** All sessions of the report by day, the latest day first. */
@@ -836,6 +841,42 @@ export function sessionDays() {
       sessions.length > 0 && action('Assign all…', anchor => pickTask(anchor, {sessions, owner: owner?.id, undecided: !owner}),
         {class: 'add', 'data-focus': `assign-${date}`, 'aria-haspopup': 'listbox'})].filter(Boolean);
   };
+  const toReview = shownDates.flatMap(date => (groups.get(date) ?? []).filter(slot => slot.pending));
+  /** Find the closest session to review above or below what is selected on a day, or else its header. */
+  function nextReview(date, down) {
+    const chosen = browser.selections.get(date)?.selected.map(({id}) => slotById.get(id)?.index).filter(index => index !== undefined) ?? [];
+    const edge = chosen.length ? (down ? Math.max : Math.min)(...chosen) : -1;
+    // Days are listed latest first, but the sessions of each in order of time.
+    const matches = slot => slot.date === date ? (down ? slot.index > edge : slot.index < edge) : down === slot.date < date;
+    return down ? toReview.find(matches) : toReview.findLast(matches);
+  }
+  const arrows = new Map();
+  function updateArrows(date) {
+    for (const {button, down} of arrows.get(date) ?? []) button.disabled = !nextReview(date, down);
+  }
+  function goToReview(date, down) {
+    const slot = nextReview(date, down);
+    if (!slot) return;
+    const [from, to] = [date, slot.date].map(day => cards.get(day).node.parentElement);
+    const {top} = from.getBoundingClientRect();
+    cards.get(slot.date).open(slot.session.id);
+    if (from !== to) {
+      // Keep the arrows under the pointer, as long as all of the day fits below them.
+      const target = to.getBoundingClientRect();
+      window.scrollBy(0, target.top - Math.max(0, Math.min(top, window.innerHeight - target.height)));
+    }
+    const buttons = arrows.get(slot.date);
+    (buttons.find(item => item.down === down && !item.button.disabled) ?? buttons.find(({button}) => !button.disabled))?.button.focus({preventScroll: true});
+  }
+  function reviewArrows(date) {
+    if (!toReview.length) return null;
+    const buttons = [false, true].map(down => {
+      const label = `${down ? 'Next' : 'Previous'} session to review`;
+      return {down, button: action(down ? '↓' : '↑', () => goToReview(date, down), {title: label, 'aria-label': label, 'data-focus': `review-${down ? 'next' : 'previous'}-${date}`})};
+    });
+    arrows.set(date, buttons);
+    return el('div', {class: 'segmented session-review-arrows'}, buttons.map(({button}) => button));
+  }
   const node = el('section', {class: 'session-days'}, title);
   for (const date of shownDates) {
     const items = groups.get(date) ?? [];
@@ -859,13 +900,17 @@ export function sessionDays() {
     }
     const view = sessionSelection(slotById, items, selection, selectedIds, owner?.id, {
       focusPrefix: `${date}-`, timeline: {slots: segments, start, end, zone}, observer, add: addButton(date),
-      onSelect: () => browser.selections.set(date, selection),
+      onSelect: () => {
+        browser.selections.set(date, selection);
+        updateArrows(date);
+      },
     });
     cards.set(date, view);
     if (preselected) chosen.push(view);
     node.append(el('section', {class: 'card session-browser session-browser-day', 'data-date': date},
-      el('header', {class: 'row session-day-header'}, heading(dayLabel(date), hours(total)), reviewActions(date, items)),
+      el('header', {class: 'row session-day-header'}, heading(dayLabel(date), hours(total)), reviewArrows(date), reviewActions(date, items)),
       view.node));
+    updateArrows(date);
   }
   if (!shownDates.length) node.append(el('div', {class: 'card row session-empty'}, el('span', {class: 'hint spacer'}, 'No sessions to show.'), addButton(localDate(Date.now(), zone))));
   if (dates.length > browser.shownDays) node.append(action(`Show ${dates.length - browser.shownDays} more days`, () => {
