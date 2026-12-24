@@ -15,8 +15,8 @@ export const onChange = listener => listeners.push(listener);
 export const update = () => listeners.forEach(listener => listener());
 
 export const query = () => new URLSearchParams(location.search);
-// The report has replaced #review.
-export const page = () => location.hash.slice(1).replace(/^review$/, '') || 'report';
+// The report has replaced #review, and tasks are listed below their project.
+export const page = () => location.hash.slice(1).replace(/^review$/, '').replace(/^tasks$/, 'projects') || 'report';
 export const timezone = () => state.report?.policy.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const currentToast = () => toast;
 
@@ -35,9 +35,6 @@ export function pathOf(row) {
 }
 
 const isTask = row => 'parent' in row;
-
-/** How many other tasks a task is below. */
-export const depthOf = row => pathOf(row).filter(isTask).length - 1;
 
 /** Whether a project or task is another one, or below it. */
 export const isWithin = (row, other) => !!other && pathOf(row).includes(other);

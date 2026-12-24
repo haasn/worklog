@@ -155,7 +155,7 @@ function lanes(session, from, to) {
 
 const describe = session => [
   sessionTimes(session, timezone()), hours(session.actual_seconds), taskName(task(session.task_id)),
-  session.status === 'unclaimed' ? 'Outside your projects' : session.parts.map(partName).filter((name, index, all) => all.indexOf(name) === index).join(', '),
+  session.status === 'unclaimed' ? 'No task' : session.parts.map(partName).filter((name, index, all) => all.indexOf(name) === index).join(', '),
 ].filter(Boolean).join(' · ');
 
 function taskButton(session, part, focusPrefix) {
