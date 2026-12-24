@@ -169,11 +169,12 @@ function reportPage() {
   const {projects, summary, sessions} = state.report;
   if (!projects.length) return [toolbar(reportTitle()), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
   const outside = query().get('project') === 'none';
-  const owner = project(query().get('project'));
+  const label = task(query().get('task'));
+  const divided = label ? subtasks(label.id).length > 0 && label : !query().has('task') && project(query().get('project'));
   const visible = outside || sessions.some(item => item.status !== 'unclaimed' || item.needs_review);
   return [toolbar(reportTitle()), totals(),
     outside && suggestionPanel(), visible && el('div', {class: 'report-overview'}, chart(), summary.rows.length > 0 && breakdown()),
-    owner && branchPanel(owner),
+    divided && branchPanel(divided),
     visible ? sessionDays() : el('p', {class: 'card empty'}, 'Nothing here. Try another period or remove a filter.')];
 }
 

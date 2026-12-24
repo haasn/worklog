@@ -471,7 +471,7 @@ class WorkspaceTest(unittest.TestCase):
             {'field': 'project', 'value': 'notes', 'count': 6}])
 
     def test_branches_are_listed_by_last_use(self):
-        self.change('tasks', {'name': 'Other', 'patterns': {'branch': ['^new']}, 'parent': 'work'})
+        other, = self.change('tasks', {'name': 'Other', 'patterns': {'branch': ['^new']}, 'parent': 'work'})['saved']
         self.journal.append([{'v': 1, 'source': 'git', 'id': str(day), 'machine': 'machine', 'type': 'git.commit',
                               'ts': f'2026-03-0{day}T10:00:00Z', 'project': project, 'branch': branch}
                              for day, project, branch in ((4, 'work', 'old'), (5, 'work', 'new_v2'), (6, 'other', 'new'),
@@ -480,6 +480,10 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual([(row['branch'], row['count'], row['projects'], row['task']) for row in rows],
                          [('old', 2, ['work'], False), ('new', 1, [], False), ('new_v2', 1, ['work'], True)])
         self.assertEqual([row['branch'] for row in self.workspace.branches('work', '^N')['branches']], ['new_v2'])
+        # A task only matches branches in general for what is below it.
+        sub, = self.change('tasks', {'name': 'Sub', 'patterns': {'branch': ['^old']}, 'parent': other['id']})['saved']
+        for task, expected in (('work', (True, True)), (other['id'], (True, False)), (sub['id'], (False, False))):
+            self.assertEqual(tuple(row['task'] for row in self.workspace.branches(task=task)['branches']), expected)
 
     def test_labelling_can_save_the_task_in_the_same_edit(self):
         before = self.workspace.report(DATE)

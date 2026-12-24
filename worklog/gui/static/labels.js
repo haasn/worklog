@@ -32,9 +32,9 @@ function ruleEvidence({key, regex, count, values, distinct}) {
 
 const trunks = ['master', 'main', 'trunk', 'develop'];
 
-/** The branches of projects which were last used and no task matches, except perhaps the parent of a new subtask. */
-const freeBranches = async (projects, parent) => (await api(`/api/branches?${new URLSearchParams({projects: projects.join()})}`)).branches
-  .filter(row => !row.task && row.parents.every(id => id === parent) && row.projects.length && !trunks.includes(row.branch));
+/** The last used branches of a project which no task matches, or only the given one and those above it. */
+const freeBranches = async id => (await api(`/api/branches?${new URLSearchParams({task: id})}`)).branches
+  .filter(row => !row.task && row.projects.length && !trunks.includes(row.branch));
 
 /** Unlike the server, this may not understand all of Python's regex syntax. */
 const matchesBranch = (patterns, branch) => (patterns.branch ?? []).some(regex => {
@@ -162,7 +162,7 @@ export function editLabel(kind, record = {}) {
     renderRecent();
     if (!owner()) return;
     try {
-      const rows = await freeBranches([owner().id], draft.parent);
+      const rows = await freeBranches(draft.parent);
       if (request === branchRequest && dialog.open) {
         free = rows;
         renderRecent();
@@ -397,24 +397,24 @@ export function labelPage(kind) {
   ];
 }
 
-/** Offer a branch as a new task, or as a pattern of an existing one. */
-function pickBranchTask(anchor, row) {
-  const tasks = state.report.tasks.filter(task => !task.archived && row.projects.includes(projectOf(task)?.id));
+/** Offer a branch as a new part of a project or task, or as a pattern of an existing one. */
+function pickBranchTask(anchor, row, parent) {
+  const tasks = state.report.tasks.filter(task => !task.archived && task !== parent && isWithin(task, parent));
   openPicker(anchor, {
     label: 'Task', placeholder: 'Add to task…',
     items: [
-      {label: 'New task…', pick: () => editLabel('tasks', {name: row.branch, patterns: addValue({}, 'branch', row.branch), parent: row.projects[0]})},
+      {label: 'New task…', pick: () => editLabel('tasks', {name: row.branch, patterns: addValue({}, 'branch', row.branch), parent: parent.id})},
       ...sortTasks(tasks).map(task => ({label: taskName(task), color: task.color, heading: 'Add to',
         pick: () => edit(`Added to ${task.name}`, saveTask({...task, patterns: addValue(task.patterns, 'branch', row.branch)})).catch(() => {})})),
     ],
   });
 }
 
-function branchRow(row, name, detail) {
+function branchRow(row, parent, name, detail) {
   return el('li', {class: 'label-assignment'},
     el('div', {class: 'spacer'}, el('span', {class: 'row label-assignment-name'}, row.projects.map(id => dot(project(id)?.color)), name),
       detail && el('small', null, detail)),
-    action('+ Task', 'add', event => pickBranchTask(event.currentTarget, row), {
+    action('+ Task', 'add', event => pickBranchTask(event.currentTarget, row, parent), {
       'data-focus': `branch-${row.branch}`, 'aria-haspopup': 'listbox', 'aria-label': `Assign task for ${row.branch}`,
     }));
 }
@@ -423,12 +423,13 @@ const BRANCHES = 5;
 let known = {rows: []};
 let allBranches = null;
 
-/** List the branches of a project in the sessions on screen which no task matches. */
-export function branchPanel({id}) {
+/** List the branches in the sessions on screen which no task matches, or only the given one. */
+export function branchPanel(row) {
+  const {id} = row;
   if (known.id !== id) known = {id, rows: []};
   const seen = new Map();
   for (const session of state.report.sessions) {
-    const seconds = session.parts.filter(part => part.project_id === id && part.needs_review).reduce((sum, part) => sum + part.rounded_seconds, 0);
+    const seconds = session.parts.filter(part => part.needs_review && (part.task_id ?? part.project_id) === id).reduce((sum, part) => sum + part.rounded_seconds, 0);
     for (const branch of new Set(session.tags.map(tag => tag.branch).filter(Boolean))) {
       const item = seen.get(branch) ?? {last: '', sessions: 0, seconds: 0};
       seen.set(branch, {last: session.end > item.last ? session.end : item.last, sessions: item.sessions + (seconds > 0), seconds: item.seconds + seconds});
@@ -446,15 +447,15 @@ export function branchPanel({id}) {
     const rows = known.rows.filter(row => seen.has(row.branch)).map(row => ({...row, ...seen.get(row.branch)}))
       .sort((a, b) => b.seconds - a.seconds || b.last.localeCompare(a.last));
     setCount(title, rows.length);
-    list.replaceChildren(...rows.slice(0, allBranches === id ? rows.length : BRANCHES).map(row => branchRow(row,
-      link({branch: row.branch}, 'report', row.branch), row.seconds > 0 && `${countSessions(row.sessions)}, ${hours(row.seconds)} without a task`)));
+    list.replaceChildren(...rows.slice(0, allBranches === id ? rows.length : BRANCHES).map(item => branchRow(item, row,
+      link({branch: item.branch}, 'report', item.branch), item.seconds > 0 && `${countSessions(item.sessions)}, ${hours(item.seconds)} without a task`)));
     more.hidden = allBranches === id || rows.length <= BRANCHES;
     more.textContent = `Show ${(rows.length - BRANCHES).toLocaleString()} more`;
     panel.hidden = !rows.length;
   }
   // Show what is known already, so that nothing moves unless it changed.
   fill();
-  freeBranches([id]).then(rows => {
+  freeBranches(id).then(rows => {
     if (known.id !== id) return;
     known.rows = rows;
     if (panel.isConnected) fill();
