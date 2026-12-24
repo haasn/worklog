@@ -46,7 +46,7 @@ function totals() {
   };
   return el('section', {class: 'stats', 'aria-label': 'Work totals'},
     el('div', {class: 'stat', title: 'Work on several tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total time', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
-    !outside && sums.unclaimed_seconds > 0 && tileLink({...select(), project: 'none'}, 'report', tile('None', hours(sums.unclaimed_seconds), 'Not in the total')),
+    !outside && sums.unclaimed_seconds > 0 && tileLink({...select(), project: 'none'}, 'report', tile('No task', hours(sums.unclaimed_seconds), 'Not in the total')),
     sums.excluded_seconds > 0 && tileLink({...select(), project: 'excluded'}, 'report', tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
 }
 
@@ -56,8 +56,8 @@ function subject() {
   const row = selected();
   // Only work on none of the tasks below.
   const own = row && (params.has('subtask') || params.get('task') === 'none');
-  if (row) return [...pathOf(row), ...(own ? ['None'] : [])];
-  return params.get('project') === 'excluded' ? ['Excluded'] : params.has('project') || params.has('task') ? ['None'] : [];
+  if (row) return [...pathOf(row), ...(own ? ['No task'] : [])];
+  return params.get('project') === 'excluded' ? ['Excluded'] : params.has('project') || params.has('task') ? ['No task'] : [];
 }
 
 /** Click a project or task in the title to open it, or the last one to edit it. */
@@ -179,7 +179,7 @@ function shortcuts(prefix, changed = show) {
     return node;
   };
   return el('section', {class: 'nav-group'}, el('h2', null, 'Tasks'),
-    rows.length > 0 && line('project', 'none', {...select(), project: 'none'}, projectTimes.none, null, 'None'),
+    rows.length > 0 && line('project', 'none', {...select(), project: 'none'}, projectTimes.none, null, 'No task'),
     visible.map(row => line('parent' in row ? 'task' : 'project', row.id, select(row), ('parent' in row ? taskTimes : projectTimes)[row.id], row, row.name)),
     all.some(isArchived) && el('button', {type: 'button', class: 'quiet nav-archive', 'data-focus': `${prefix}-archived`, onclick: () => {
       showArchived = !showArchived;

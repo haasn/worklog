@@ -18,9 +18,9 @@ const duration = elapsed => elapsed.reduce((total, {seconds}) => total + seconds
 /** Name a project or task, or work on none of those below the selected one. */
 export function taskEntry(id, divided) {
   const row = task(id) ?? project(id);
-  const special = {several: 'Several tasks', none: 'None'};
+  const special = {several: 'Several tasks', none: 'No task'};
   // Neutral, as subtasks can look much like the task above them.
-  if (divided && row && row === selected()) return {id, label: 'None', color: 'var(--stripe)'};
+  if (divided && row && row === selected()) return {id, label: 'No task', color: 'var(--stripe)'};
   return {id, label: row?.name ?? special[id] ?? id, color: tint(row)};
 }
 
