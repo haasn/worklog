@@ -178,9 +178,33 @@ function shortcuts(prefix, changed = show) {
     if (row) node.style.setProperty('--depth', pathOf(row).length - 1);
     return node;
   };
+  const add = parent => {
+    const label = parent ? `New task in ${parent.name}` : 'New task';
+    const node = el('div', {class: 'nav-node'}, el('span', {class: 'nav-toggle'}),
+      el('button', {type: 'button', class: 'nav-item nav-add', 'data-focus': `${prefix}-new-${parent?.id ?? ''}`, 'aria-haspopup': 'dialog', 'aria-label': label, title: label,
+        onclick: () => parent ? editLabel('tasks', {parent: parent.id}) : editLabel('projects')}, '+ New task'));
+    if (parent) node.style.setProperty('--depth', pathOf(parent).length);
+    return node;
+  };
+  /** List every task, and a button for a new one after the last of each section which is open. */
+  const sections = () => {
+    const nodes = [];
+    const open = [];
+    const close = () => {
+      const row = open.pop();
+      if (projectOf(row) && !isArchived(row)) nodes.push(add(row));
+    };
+    for (const row of visible) {
+      while (open.length && !isWithin(row, open.at(-1))) close();
+      nodes.push(line('parent' in row ? 'task' : 'project', row.id, select(row), ('parent' in row ? taskTimes : projectTimes)[row.id], row, row.name));
+      if (visible.some(other => other.parent === row.id)) open.push(row);
+    }
+    while (open.length) close();
+    return nodes;
+  };
   return el('section', {class: 'nav-group', 'aria-label': 'Tasks'},
     rows.length > 0 && line('project', 'none', {...select(), project: 'none'}, projectTimes.none, null, 'No task'),
-    visible.map(row => line('parent' in row ? 'task' : 'project', row.id, select(row), ('parent' in row ? taskTimes : projectTimes)[row.id], row, row.name)),
+    sections(), rows.length > 0 && add(),
     all.some(isArchived) && el('button', {type: 'button', class: 'quiet nav-archive', 'data-focus': `${prefix}-archived`, onclick: () => {
       showArchived = !showArchived;
       changed();
