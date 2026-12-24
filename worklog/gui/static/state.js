@@ -70,13 +70,14 @@ export function tint(row) {
   return above.reduce((color, parent) => `color-mix(in oklab, ${shade(parent.color)} 25%, ${color})`, shade(own?.color));
 }
 
-/** Sort projects or tasks by name, each below its parent. */
+/** Sort projects or tasks below their parent, those with subtasks first and then by name. */
 export function sortTasks(rows) {
   const paths = new Map(rows.map(row => [row, pathOf(row)]));
+  const divided = new Set(rows.filter(row => !row.archived).map(row => row.parent));
   return [...rows].sort((a, b) => {
     const [left, right] = [paths.get(a), paths.get(b)];
     const index = left.findIndex((row, position) => row !== right[position]);
-    return index < 0 ? left.length - right.length : right[index] ? byName(left[index], right[index]) : 1;
+    return index < 0 ? left.length - right.length : right[index] ? divided.has(right[index].id) - divided.has(left[index].id) || byName(left[index], right[index]) : 1;
   });
 }
 
