@@ -1,5 +1,5 @@
 import {el, svg} from './dom.js';
-import {navigate, project, selected, state, task, timezone, tint} from './state.js';
+import {isDivided, navigate, project, selected, state, task, timezone, tint} from './state.js';
 import {formatDate, hours, timeLabel} from './time.js';
 
 const HEIGHT = 240;
@@ -40,7 +40,7 @@ function columnSeries(columns) {
   for (const {tasks} of columns) {
     for (const [id, seconds] of Object.entries(tasks)) totals.set(id, (totals.get(id) ?? 0) + seconds);
   }
-  return seriesOf([...totals].map(([id, seconds]) => ({...taskEntry(id, totals.size > 1), seconds})))
+  return seriesOf([...totals].map(([id, seconds]) => ({...taskEntry(id, isDivided()), seconds})))
     .map(({items, ...series}) => ({...series, ids: items.map(({id}) => id)}));
 }
 
