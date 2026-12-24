@@ -45,7 +45,7 @@ export function patternTable(patterns, table = {}) {
 /** Make an ID from a name, which is the name of the table. Several new tasks also need those `taken` by the others. */
 export function newTaskId(name, taken = []) {
   const base = name.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'task';
-  const used = [...state.report.tasks.map(row => row.id), ...taken, 'none', 'several', 'excluded'];
+  const used = [...state.report.tasks.map(row => row.id), ...taken, 'none', 'several', 'excluded', 'unclaimed'];
   let id = base;
   for (let number = 2; used.includes(id); number++) id = `${base}-${number}`;
   return id;

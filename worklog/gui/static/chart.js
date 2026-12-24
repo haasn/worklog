@@ -1,5 +1,5 @@
 import {el, svg} from './dom.js';
-import {isDivided, navigate, selected, state, task, timezone, tint} from './state.js';
+import {isDivided, navigate, selected, state, task, timezone, tint, uncounted} from './state.js';
 import {formatDate, hours, timeLabel} from './time.js';
 
 const HEIGHT = 240;
@@ -19,6 +19,7 @@ const duration = elapsed => elapsed.reduce((total, {seconds}) => total + seconds
 export function taskEntry(id, divided) {
   const row = task(id);
   const special = {several: 'Several tasks', none: 'No task'};
+  if (Object.hasOwn(uncounted, id)) return {id, label: uncounted[id], color: id === 'excluded' ? 'var(--stripe)' : 'var(--unclaimed)'};
   // Neutral, as subtasks can look much like the task above them.
   if (divided && row && row === selected()) return {id, label: 'No task', color: 'var(--stripe)'};
   return {id, label: row?.name ?? special[id] ?? id, color: tint(row)};

@@ -10,7 +10,7 @@ import {pie} from './pie.js';
 import {sessionDays} from './sessions.js';
 import './sidebar.js';
 import {sourceList} from './sources.js';
-import {currentToast, dismiss, edit, filters, groupBy, isProject, isWithin, link, load, navigate, onChange, page, pathOf, projectOf, query, refresh, select, selected, sortTasks, state, subtasks, tint} from './state.js';
+import {currentToast, dismiss, edit, filters, groupBy, isProject, isUncounted, isWithin, link, load, navigate, onChange, page, pathOf, projectOf, query, refresh, select, selected, sortTasks, state, subtasks, tint, uncounted} from './state.js';
 import {countSessions} from './text.js';
 import {hours} from './time.js';
 
@@ -38,7 +38,8 @@ function filterBar() {
 
 function totals() {
   const {totals: sums} = state.report.summary;
-  const outside = query().get('project') === 'none';
+  const outside = isUncounted();
+  const other = sums.unclaimed_seconds + sums.excluded_seconds;
   const tile = (label, value, detail) => [el('small', null, label), el('strong', null, value), detail && el('small', null, detail)];
   const tileLink = (...args) => {
     const node = link(...args);
@@ -47,8 +48,7 @@ function totals() {
   };
   return el('section', {class: 'stats', 'aria-label': 'Work totals'},
     el('div', {class: 'stat', title: 'Work on several tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total time', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
-    !outside && sums.unclaimed_seconds > 0 && tileLink({...select(), project: 'none'}, 'report', tile('No task', hours(sums.unclaimed_seconds), 'Not in the total')),
-    sums.excluded_seconds > 0 && tileLink({...select(), project: 'excluded'}, 'report', tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
+    !outside && other > 0 && tileLink({...select(), project: 'none'}, 'report', tile('No task', hours(other), 'Not in the total')));
 }
 
 /** Name what the report is about, one entry for each level, or nothing if that is everything. */
@@ -58,7 +58,8 @@ function subject() {
   // Only work on none of the tasks below.
   const own = row && (params.has('subtask') || params.get('task') === 'none');
   if (row) return [...pathOf(row), ...(own ? ['No task'] : [])];
-  return params.get('project') === 'excluded' ? ['Excluded'] : params.has('project') || params.has('task') ? ['No task'] : [];
+  const kind = uncounted[params.get('project')];
+  return kind ? ['No task', kind] : params.has('project') || params.has('task') ? ['No task'] : [];
 }
 
 /** Click a task in the title to open it, or the last one to edit it. */
@@ -70,7 +71,7 @@ function reportTitle() {
     title: last ? `New task in ${last.name}` : 'New task', 'aria-label': last ? `New task in ${last.name}` : 'New task',
     onclick: () => last ? editLabel({parent: last.id}) : editLabel()}, '+');
   if (!last) return [pages.report, add];
-  return [path.map(row => typeof row === 'string' ? [dot('var(--stripe)'), row] : row !== last ? link(select(row), 'report', dot(tint(row)), row.name) :
+  return [path.map((row, index) => typeof row === 'string' ? index < path.length - 1 ? link({...select(), project: 'none'}, 'report', dot('var(--stripe)'), row) : [dot('var(--stripe)'), row] : row !== last ? link(select(row), 'report', dot(tint(row)), row.name) :
     el('button', {type: 'button', class: 'title-edit', 'data-focus': 'edit', 'aria-haspopup': 'dialog', title: `Edit ${row.name}`,
       onclick: () => editLabel(row)}, dot(tint(row)), row.name)), add];
 }
@@ -78,12 +79,12 @@ function reportTitle() {
 function reportPage() {
   const {tasks, summary, sessions} = state.report;
   if (!tasks.length) return [toolbar(reportTitle()), summary.totals.unclaimed_seconds || !sessions.length ? firstRun(hours(summary.totals.unclaimed_seconds)) : null, sessions.length > 0 && sessionDays()];
-  const outside = query().get('project') === 'none';
+  const outside = isUncounted();
   const row = selected();
   const divided = row && (isProject(row) || subtasks(row.id).length > 0) && row;
   const visible = outside || sessions.some(item => item.status !== 'unclaimed' || item.needs_review);
   return [toolbar(reportTitle()), totals(),
-    outside && suggestionPanel(), visible && el('div', {class: 'report-overview'}, chart(groupBy() !== 'task'), pie()),
+    outside && query().get('project') !== 'excluded' && suggestionPanel(), visible && el('div', {class: 'report-overview'}, chart(groupBy() !== 'task'), pie()),
     divided && branchPanel(divided),
     visible ? sessionDays() : el('p', {class: 'card empty'}, 'Nothing here. Try another period or remove a filter.')];
 }
@@ -164,8 +165,8 @@ function shortcuts(prefix, changed = show) {
   const rows = sortTasks(all.filter(row => shown.some(other => isWithin(other, row))));
   const visible = rows.filter(row => pathOf(row).slice(0, -1).every(({id}) => !collapsed.has(id)));
   const line = (id, changes, time, row, name) => {
-    const parent = row && rows.some(other => other.parent === id);
-    const open = parent && visible.some(other => other.parent === id);
+    const parent = row ? rows.some(other => other.parent === id) : id === 'none';
+    const open = parent && !collapsed.has(id);
     const toggle = parent && el('button', {type: 'button', class: 'quiet nav-toggle', 'data-focus': `${prefix}-toggle-${id}`, 'aria-expanded': String(open),
       'aria-label': `Tasks of ${name}`, onclick: () => {
         if (!collapsed.delete(id)) collapsed.add(id);
@@ -176,7 +177,8 @@ function shortcuts(prefix, changed = show) {
     if (warning) warning.dataset.focus = `${prefix}-${warning.dataset.focus}`;
     const node = el('div', {class: `nav-node ${warning ? 'nav-ambiguous' : ''} ${row && isArchived(row) ? 'nav-archived' : ''}`}, toggle || el('span', {class: 'nav-toggle'}),
       navLink(`task-${id}`, id === active, changes, 'report', row && dot(tint(row)), el('span', {class: 'nav-name'}, name),
-        reviewCount(reviews[id]), time > 0 && el('span', {class: 'sum'}, hours(time))), warning);
+        reviewCount(reviews[id === 'unclaimed' ? 'none' : id]), time > 0 && el('span', {class: 'sum'}, hours(time))), warning);
+    if (Object.hasOwn(uncounted, id)) node.style.setProperty('--depth', 1);
     if (row) {
       node.dataset.task = id;
       node.style.setProperty('--depth', pathOf(row).length - 1);
@@ -212,6 +214,7 @@ function shortcuts(prefix, changed = show) {
   };
   return el('section', {class: 'nav-group', 'aria-label': 'Tasks'},
     rows.length > 0 && line('none', {...select(), project: 'none'}, projectTimes.none, null, 'No task'),
+    rows.length > 0 && !collapsed.has('none') && Object.entries(uncounted).map(([id, name]) => line(id, {...select(), project: id}, projectTimes[id], null, name)),
     sections(), rows.length > 0 && add(),
     all.some(isArchived) && el('button', {type: 'button', class: 'quiet nav-archive', 'data-focus': `${prefix}-archived`, onclick: () => {
       showArchived = !showArchived;
