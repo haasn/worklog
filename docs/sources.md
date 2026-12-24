@@ -34,9 +34,10 @@ Each entry records its local ref update time, the main repository directory name
 - `branch` is derived from later checkouts in the same log, or else the current branch. A rebase belongs to the branch it returns to. It is missing with a detached `HEAD`; `data.worktree` names the linked worktree.
 - New commits have their `data.subject`, up to 64 changed `data.files`, and the trailers `data.fixes`, `data.closes` and `data.see-also`. `data.component` is the prefix of a subject like `component: title`, split at commas. Commits which no longer exist have none of these.
 - Agent prompts and Zed windows without a recorded branch get the one their directory was on, according to these entries. In a linked worktree, that also replaces a recorded one, which can be out of date. This only affects reports.
+- Commits without a branch get the one of the closest commit with the same subject in the project, except `master` or `main`. This also only affects reports.
 - To record other trailers, list all of them with `worklog config git trailers=fixes,reviewed-by`. Commits which are already imported only get the new ones with `worklog import git --rescan`, and keep any others.
 
-- With `identities`, your commits in any ref are also recorded as `git.authored`, at their author date. Unlike reflogs, these don't expire. All copies of a commit count once.
+- With `identities`, your commits in any ref are also recorded as `git.authored`, at their author date. Unlike reflogs, these don't expire. All copies of a commit count once. Their `branch` is the shortest local one which contains the commit, unless `master` or `main` has a copy of it.
 - Trailers are often only added in the end. With `worklog config git inherit=sponsored-by`, reports apply that trailer to earlier versions of a commit with the same subject, and to branches where it is typical, but never to `master` or `main`. Agent prompts get it if the closest commits of the project within 30 minutes before and after them have it. This doesn't change the journal.
 
 The dashboard looks up hashes in commands and prompts in the same repositories when you click them. This is only shown: mentioning a commit of another project or branch does not make it part of the session.

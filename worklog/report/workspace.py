@@ -9,7 +9,7 @@ from threading import Lock
 
 from ..config import data_path, inherited, load_config, seconds, sources
 from ..journal import Index, day_files, load
-from ..model import Event
+from ..model import TRUNKS, Event
 from . import matching, overview, sessions, settings, store
 from .edits import (config_changes, edit_entries, edit_session, edit_task, find_session, prefer_project, save_config,
                     save_records, session_revision, undo_edit)
@@ -132,6 +132,7 @@ class Workspace:
         self._journal = _Journal()
         self._inherited: tuple[object, list[Entry], Lookup] = (None, [], Lookup(()))
         self._revealed: tuple[object, list[Entry], Lookup] = (None, [], Lookup(()))
+        self._matches: tuple[object, list[Owners]] = (None, [])
         self._owners: tuple[object, list[Owners]] = (None, [])
         self._sessions: tuple[object, list[sessions.Session]] = (None, [])
         self._segments = sessions.Cache()
@@ -149,11 +150,16 @@ class Workspace:
                        [(row['id'], row['patterns'], row['over']) for row in records['projects']],
                        [(row['id'], row['patterns'], row['projects']) for row in records['tasks']],
                        records['exclude'], records['entries'])
-        if self._owners[0] != key:
+        if self._matches[0] != key:
             self._reveal(trailers, Titles(config, records['projects'] + records['tasks'] + records['exclude']))
             _, entries, index = self._revealed
-            self._owners = key, matching.classify(entries, records, index)
-        entries, owners = self._revealed[1], self._owners[1]
+            self._matches = key, matching.classify(entries, records, index)
+        _, entries, index = self._revealed
+        # The other edits of sessions do not affect what their entries are about.
+        key = key, [(row['start'], row['end'], row.get('cover_end'), row.get('task_id'), row.get('tasks')) for row in records['sessions']]
+        if self._owners[0] != key:
+            self._owners = key, matching.converse(entries, self._matches[1], records, index)
+        owners = self._owners[1]
         grace = seconds('report.inactivity_grace', policy['inactivity_grace']) * SECOND
         block = seconds('report.block', policy['block']) * SECOND
         lead = seconds('report.lead_in', policy['lead_in']) * SECOND if policy['lead_in'] != '0m' else 0
@@ -166,7 +172,7 @@ class Workspace:
         """Update the entries, unless only rules which cannot affect them have changed."""
         key: object = self._journal.revision, trailers
         if self._inherited[0] != key:
-            entries = matching.inherit(matching.locate(matching.link_visits(self._journal.entries)), trailers)
+            entries = matching.inherit(matching.name_branches(matching.locate(matching.link_visits(self._journal.entries))), trailers)
             self._inherited = key, entries, matching.index(entries)
         key = key, titles.key
         if self._revealed[0] != key:
@@ -341,7 +347,7 @@ class Workspace:
                 entry = ledger.entries[index]
                 for field, value in entry.attributes:
                     name = TITLE if field == 'data.title_matches' else field
-                    if field == 'data.page' and entry.event.get('branch', 'master') not in matching.TRUNKS:
+                    if field == 'data.page' and entry.event.get('branch', 'master') not in TRUNKS:
                         continue  # The branch finds the same pull request, and work on it.
                     if field not in skipped and not matcher(entry.event['source'], ((name, value),)).best:
                         counts.setdefault(field, Counter())[value] += 1

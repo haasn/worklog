@@ -1,6 +1,6 @@
 import unittest
 
-from worklog.report.matching import Matcher, classify, entries, inherit, link_visits, locate, reveal
+from worklog.report.matching import Matcher, classify, converse, entries, inherit, link_visits, locate, name_branches, reveal
 from worklog.report.patterns import Titles
 
 
@@ -66,6 +66,17 @@ class MatchingTest(unittest.TestCase):
         found = [dict(item.attributes)['branch'] for item in locate(entries([log, *prompts])) if item.event['id'] != 'log']
         self.assertEqual(found, ['stale', 'topic'])
 
+    def test_commits_without_a_branch_get_that_of_their_closest_copy(self):
+        rows = [('one', 'a'), (None, 'fixup! a'), (None, 'a'), ('two', 'a'), (None, 'b'), ('master', 'b'),
+                (None, '# This is a combination of 2 commits.'), ('one', '# This is a combination of 2 commits.'), (None, None)]
+        events = [event(f'{number}', source='git', type='git.commit', project='p', ts=f'2026-01-01T10:00:{number ** 2 // 2:02d}Z',
+                        **({'branch': branch} if branch else {}), data={'subject': subject} if subject else {})
+                  for number, (branch, subject) in enumerate(rows)]
+        found = [dict(item.attributes).get('branch') for item in name_branches(entries(events))]
+        self.assertEqual(found, ['one', 'one', 'one', 'two', None, 'master', None, 'one', None])
+        authored = event('9', source='git', type='git.authored', project='p', branch='stacked', data={'subject': 'a'})
+        self.assertIn(('branch', 'one'), next(item for item in name_branches(entries([*events, authored])) if item.event['id'] == '9').attributes)
+
     def test_trailers_are_inherited_by_commits_and_typical_branches(self):
         rows = [('topic', 'fixup! a', None, 'X'), ('topic', 'a', 'X', 'X'), ('topic', 'b', None, 'X'),
                 ('topic', 'c', 'Y', 'Y'), ('topic', 'd', 'X', 'X'), ('topic', None, None, 'X'),
@@ -92,6 +103,53 @@ class MatchingTest(unittest.TestCase):
             with self.subTest(commits=[item['ts'] for item in commits]):
                 found = {item.event['id']: dict(item.attributes).get('data.by') for item in inherit(entries([prompt, *commits]), ['by'])}
                 self.assertEqual(found['prompt'], expected)
+
+    def converse(self, *rows, sessions=()):
+        """Each prompt is `(conversation, hour, project, branch, text)`. Tasks match a branch or `T2` in the text."""
+        records = {'projects': [record('p', ('project', 'p')), record('q', ('project', 'q'))], 'exclude': [record('excluded', ('project', 'x'))],
+                   'tasks': [record('T1', ('branch', 'one'), projects=['p']), record('T2', ('branch', 'two'), ('text', '.*T2.*'), projects=['p'])],
+                   'entries': [], 'sessions': list(sessions)}
+        items = entries([event(f'desktop:{talk}:{number}', ts=f'2026-01-01T{hour:02d}:00:00Z',
+                               type='agent.command' if text.startswith('/') else 'agent.prompt', data={'text': text},
+                               **({'project': project} if project else {}), **({'branch': branch} if branch else {}))
+                         for number, (talk, hour, project, branch, text) in enumerate(rows)])
+        found = {item.event['id'].split(':')[2]: owner for item, owner in zip(items, converse(items, classify(items, records), records))}
+        return [(''.join(sorted(owner.projects)), ''.join(sorted(owner.tasks))) for _, owner in sorted(found.items())]
+
+    def test_prompts_get_the_task_of_their_conversation(self):
+        known = ('c', 10, 'p', 'one', 'do it')
+        for name, rows, expected in (('without a task', [known, ('c', 12, 'p', 'master', 'more')], 'T1'),
+                                     ('only by its text', [known, ('c', 12, 'p', None, 'T2')], 'T1'),
+                                     ('its own branch', [known, ('c', 12, 'p', 'two', 'more')], 'T2'),
+                                     ('closest', [known, ('c', 12, 'p', None, 'more'), ('c', 13, 'p', 'two', 'do it')], 'T2'),
+                                     ('routine command', [('c', 10, 'p', 'one', '/exit'), ('c', 12, 'p', None, 'more')], ''),
+                                     ('too far', [known, ('c', 19, 'p', None, 'more')], ''),
+                                     ('another project', [known, ('c', 12, 'q', None, 'more')], ''),
+                                     ('another conversation', [known, ('d', 12, 'p', None, 'more')], '')):
+            with self.subTest(name):
+                self.assertEqual(self.converse(*rows)[1][1], expected)
+
+    def test_labels_of_sessions_tell_the_task_of_a_conversation(self):
+        def label(**fields):
+            return [{'start': '2026-01-01T09:30:00Z', 'end': '2026-01-01T10:30:00Z', **fields},
+                    {'start': '2026-01-01T13:30:00Z', 'end': '2026-01-01T14:30:00Z'}]
+        later = ('c', 12, 'p', None, 'more')
+        for name, rows, fields, expected in (('a session', [('c', 10, 'p', None, 'x'), later], {'task_id': 'T2'}, 'T2'),
+                                             ('a project', [('c', 10, 'p', None, 'x'), later], {'tasks': {'p': 'T2'}}, 'T2'),
+                                             ('another project', [('c', 10, 'q', None, 'x'), later], {'task_id': 'T2'}, ''),
+                                             ('own task', [('c', 10, 'p', 'one', 'x'), later], {'task_id': 'T2'}, 'T1'),
+                                             ('no task', [('c', 10, 'p', None, 'x'), later], {'tasks': {'p': None}}, ''),
+                                             ('deleted', [('c', 10, 'p', None, 'x'), later], {'task_id': 'gone'}, '')):
+            with self.subTest(name):
+                self.assertEqual(self.converse(*rows, sessions=label(**fields))[1][1], expected)
+        self.assertEqual(self.converse(('c', 10, 'p', None, 'x'), ('c', 14, 'p', None, 'edited'), sessions=label(task_id='T2'))[1][1], '')
+
+    def test_prompts_from_outside_any_project_get_that_of_their_conversation(self):
+        for name, rows, expected in (('nowhere', [('c', 10, 'p', 'one', 'do it'), ('c', 12, None, None, 'more')], ('p', 'T1')),
+                                     ('unknown project', [('c', 10, 'p', 'one', 'do it'), ('c', 12, 'other', None, 'more')], ('', '')),
+                                     ('excluded', [('c', 10, 'x', None, 'do it'), ('c', 12, None, None, 'more')], ('', ''))):
+            with self.subTest(name):
+                self.assertEqual(self.converse(*rows)[1], expected)
 
     def test_precedence_and_overrides_settle_ambiguous_projects(self):
         a, b = record('a', ('project', 'x')), record('b', ('source', 'pi'))

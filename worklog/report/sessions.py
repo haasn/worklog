@@ -9,8 +9,8 @@ from hashlib import sha256
 from typing import NamedTuple
 
 from ..config import FORGES
-from ..model import Event
-from .matching import SECOND, TRUNKS, Entry, Owners, microseconds, prefer
+from ..model import TRUNKS, Event
+from .matching import SECOND, Entry, Owners, is_routine, microseconds, prefer
 from .patterns import EXCLUDED
 
 # Shorter runs of another task do not end a session.
@@ -649,11 +649,10 @@ def _is_visit(event: Event) -> bool:
 
 
 def _is_soft(event: Event) -> bool:
-    if event['type'] == 'agent.command':
-        # Such as /exit or /resume. With arguments, it can be a prompt.
-        return len(str(event.get('data', {}).get('text', '')).split()) < 2
+    if event['type'] == 'shell.command':
+        return True  # It only mentions a project. Where it ran is not recorded.
     # Mirrors push by themselves. What is pushed by hand has commits as well.
-    return event['type'] in _SOFT or event['type'] == 'git.push' and event.get('branch') in TRUNKS
+    return is_routine(event) or event['type'] in _SOFT or event['type'] == 'git.push' and event.get('branch') in TRUNKS
 
 
 def _often(items: Iterable[Item], of: Callable[[Owners], frozenset[str]]) -> set[str]:
@@ -751,8 +750,8 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
     another project without a task. Several tasks which overlap or alternate
     for that long stay in one session.
 
-    Focused windows, chats, other pages, agent commands without arguments and
-    pushes to a trunk only count for what has other evidence in the same stretch
+    Focused windows, chats, other pages, shell commands, agent commands without
+    arguments and pushes to a trunk only count for what has other evidence in the same stretch
     of work, or enough visits to pages other than chats.
 
     An edited session keeps growing with matching activity, unless that edge
@@ -795,8 +794,10 @@ def _build(segment: _Segment, grace: int, block: int, lead: int, over: dict[str,
     _, entries, owners, edits, links, overridden = segment
     soft = {index for index, entry in enumerate(entries) if _is_soft(entry.event)}.difference(overridden)
     visits = {index for index in soft if _is_visit(entries[index].event)}
+    # A command is still something done by hand, so it keeps a session going without a project.
+    passive = {index for index in soft if entries[index].event['type'] != 'shell.command'}
     while True:
-        sessions = _sessions(entries, owners, soft, edits, links, grace, block, over)
+        sessions = _sessions(entries, owners, passive, edits, links, grace, block, over)
         confirmed = _confirm(sessions, owners, soft, visits, links, grace)
         if confirmed == owners:
             # Only now, as it does not shorten the gaps between sessions.

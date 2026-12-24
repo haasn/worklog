@@ -11,7 +11,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 
-from ..model import Event
+from ..model import TRUNKS, Event
 from . import Batch, Cursor, FileSource
 
 
@@ -214,9 +214,41 @@ def changes(path: Path, machine: str, project: str, key: str, position: dict | N
         yield event, position, new.decode() if event['type'] in COMMITS else None
 
 
+def unmerged(git: Path, identities: frozenset[str]) -> dict[str, str]:
+    """Find a local branch for the author dates of commits without a copy in any trunk.
+
+    Of several, it is the one with the fewest such commits, so the lowest in a stack.
+    Once that is merged, only branches on top of it or backups may still have a copy.
+    """
+    # A pattern without wildcards would only match what is below it.
+    trunks = [f'{name[:-1]}[{name[-1]}]' for name in sorted(TRUNKS)]
+    refs = [option for name in trunks for option in (f'--branches={name}', f'--remotes=*/{name}')]
+    merged = set(run_git(git, 'log', '--no-show-signature', '--format=%at', '--fixed-strings',
+                         *(f'--author={identity}' for identity in sorted(identities)), *refs).split())
+    log = run_git(git, 'log', '--no-show-signature', '--format=%H %at %P', '--branches', '--not', *refs)
+    commits = {commit: (seconds, parents) for commit, seconds, *parents in map(str.split, log.splitlines())}
+    found = []
+    for line in run_git(git, 'for-each-ref', '--format=%(objectname) %(refname:lstrip=2)', 'refs/heads').splitlines():
+        tip, name = line.split(' ', 1)
+        pending, seen = [tip], set()
+        while pending:
+            commit = pending.pop()
+            if commit in commits and commit not in seen:
+                seen.add(commit)
+                pending += commits[commit][1]
+        found.append((len(seen), len(name), name, seen))
+    result: dict[str, str] = {}
+    for *_, name, seen in sorted(found, key=lambda branch: branch[:3]):
+        for commit in seen:
+            if (seconds := commits[commit][0]) not in merged:
+                result.setdefault(seconds, name)
+    return result
+
+
 def authored(git: Path, machine: str, project: str, identities: frozenset[str],
              wanted: Container[str], since: datetime | None) -> list[Event]:
     """List the commits in any ref by their author date, which outlives reflogs and rebases."""
+    branches = unmerged(git, identities)
     log = run_git(git, 'log', '--exclude=refs/stash', '--all', '-z', '--fixed-strings',
                   *(f'--author={identity}' for identity in sorted(identities)),
                   *([f'--since={since.isoformat()}'] if since else []), '--no-show-signature', '--no-notes',
@@ -232,13 +264,15 @@ def authored(git: Path, machine: str, project: str, identities: frozenset[str],
         details = parse_message(subject, trailers, wanted)
         if data := details | result.get(event['id'], {}).get('data', {}):
             event['data'] = data
+        if seconds in branches:
+            event['branch'] = branches[seconds]
         result[event['id']] = event
     return list(result.values())
 
 
 @dataclass
 class Git(FileSource):
-    revision = 4
+    revision = 5
     # Reflog identities to keep, as `Name <email>` or a bare email; None keeps all.
     identities: list[str] | None = None
     trailers: list[str] = field(default_factory=lambda: list(TRAILERS))

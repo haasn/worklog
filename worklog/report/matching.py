@@ -1,7 +1,7 @@
 """Attribute observations to user-defined projects and tasks."""
 
 import re
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from datetime import datetime
@@ -9,7 +9,7 @@ from fnmatch import translate
 from pathlib import PurePosixPath
 from typing import NamedTuple
 
-from ..model import Event
+from ..model import TRUNKS, Event
 from .patterns import EXCLUDED, TITLE, Lookup, Titles
 from .projects import SELECTORS, data_values, git_projects, resolve_project, scalar_values, selector_path, selector_value
 
@@ -25,8 +25,6 @@ _ACCOUNT = re.compile(r'''\s*CLAUDE_CONFIG_DIR=(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])
 _ITEM = re.compile(r'[^/]+/(?:(.+?)/-|([^/]+/[^/]+))/(merge_requests|pulls?|issues|work_items)/([1-9]\d{0,8})(?:/.*)?')
 SECOND = 10**6
 _REWRITE = re.compile(r'(?:(?:fixup|squash|amend)! )+')
-# Branches with all kinds of work.
-TRUNKS = {'master', 'main', 'trunk', 'develop'}
 
 
 def microseconds(value: str) -> int:
@@ -198,6 +196,30 @@ def _surrounding(items: list[Entry], field: str) -> list[Entry]:
     return result
 
 
+def name_branches(items: list[Entry]) -> list[Entry]:
+    """Add the branch to commits without one, from the closest commit of the project with the same subject.
+
+    Most were made with a detached HEAD, such as by an agent, or are only known by their author date.
+    """
+    def subject(entry: Entry) -> tuple[str | None, str] | None:
+        found = _value(entry, 'data.subject') if entry.event['source'] == 'git' else None
+        return (_value(entry, 'project'), _REWRITE.sub('', found)) if found and not found.startswith(_SQUASHING) else None
+    known: dict[tuple, list[tuple[int, str]]] = defaultdict(list)
+    for entry in items:
+        branch = entry.event.get('branch') if entry.event['type'] != 'git.authored' else None
+        if branch and branch not in TRUNKS and (key := subject(entry)):
+            known[key].append((entry.start, branch))
+    result = []
+    for entry in items:
+        # Several branches can contain an authored commit, so where it was made says more than the recorded one.
+        if ('branch' not in entry.event or entry.event['type'] == 'git.authored') and (commits := known.get(subject(entry) or ())):
+            _, branch = min(commits, key=lambda commit: abs(commit[0] - entry.start))
+            entry = entry._replace(event=entry.event | {'branch': branch}, attributes=(
+                *((field, value) for field, value in entry.attributes if field != 'branch'), ('branch', branch)))
+        result.append(entry)
+    return result
+
+
 def inherit(items: list[Entry], trailers: Iterable[str]) -> list[Entry]:
     """Add trailers to work on a commit from before it had them.
 
@@ -319,6 +341,11 @@ def reveal(items: Iterable[Entry], titles: Titles) -> list[Entry]:
     return result
 
 
+def is_routine(event: Event) -> bool:
+    """Whether an agent command is one such as /exit or /resume. With arguments, it can be a prompt."""
+    return event['type'] == 'agent.command' and len(str(event.get('data', {}).get('text', '')).split()) < 2
+
+
 def prefer(projects: frozenset[str], over: dict[str, set[str]]) -> frozenset[str]:
     preferred = {project for project in projects
                  if not any(project in over[other] for other in projects if other != project)}
@@ -375,4 +402,78 @@ def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup |
         for number, entry in enumerate(items):
             if entry.ref in overrides:
                 result[number] = decide(groups.get(number, ()), overrides[entry.ref])
+    return result
+
+
+# How far the prompts of a conversation can tell what it is about.
+_TOPIC = 8 * 60 * 60 * SECOND
+
+
+def _conversation(event: Event) -> str:
+    """Return the conversation of an agent entry. Its ID starts with the machine and the conversation."""
+    return ':'.join((event['source'], *event['id'].split(':')[:2]))
+
+
+def _labelled(items: list[Entry], records: dict[str, list[dict]]) -> dict[int, dict[str, str]]:
+    """Return the tasks by project which were chosen by hand for the session around each entry, if it was edited."""
+    links = {task['id']: task['projects'] or [project['id'] for project in records['projects']] for task in records['tasks']}
+    result: dict[int, dict[str, str]] = {}
+    for session in records.get('sessions', ()):
+        chosen = {project: session['task_id'] for project in links.get(session.get('task_id'), ())}
+        chosen |= {project: task for project, task in session.get('tasks', {}).items() if task in links}
+        start, end = (microseconds(session[key]) for key in ('start', 'end'))
+        # An edge set by hand ends before an entry at the same time.
+        until = bisect_right if session.get('cover_end') == session['end'] else bisect_left
+        for number in range(bisect_left(items, start, key=lambda item: item.start), until(items, end, key=lambda item: item.start)):
+            result[number] = chosen
+    return result
+
+
+def converse(items: list[Entry], owners: list[Owners], records: dict[str, list[dict]], found: Lookup | None = None) -> list[Owners]:
+    """Let agent prompts without a task have the one of the closest prompt about the same project in their conversation.
+
+    It also wins over a task which only the text of a prompt matches. Prompts from outside any project, such as the home
+    directory, first get the project of the closest prompt, unless it is excluded. A task chosen by hand for a session also
+    counts as the one of its prompts without a task, but not in other edited sessions, where it was not chosen.
+    """
+    talks: dict[str, list[int]] = defaultdict(list)
+    for number, entry in enumerate(items):
+        if entry.event['type'].startswith('agent.'):
+            talks[_conversation(entry.event)].append(number)
+    if found is None:
+        found = index(items)
+    strong = {task: matches.strong for task, matches in found.find(records['tasks']).items()}
+    chosen = {tuple(entry['ref']) for entry in records['entries']}
+    labelled = _labelled(items, records)
+    result = list(owners)
+
+    def closest(number: int, others: Iterable[int]) -> int | None:
+        start = items[number].start
+        near = [other for other in others if abs(items[other].start - start) <= _TOPIC]
+        return min(near, key=lambda other: abs(items[other].start - start), default=None)
+
+    for numbers in talks.values():
+        inside = [number for number in numbers if owners[number].projects - {EXCLUDED} and not is_routine(items[number].event)]
+        for number in numbers:
+            if owners[number] == Owners() and _value(items[number], 'project') is None and items[number].ref not in chosen:
+                other = closest(number, inside)
+                if other is not None:
+                    result[number] = owners[other]
+        known: dict[int, Owners] = {}
+        learned = set()
+        for number in numbers:
+            if not is_routine(items[number].event):
+                own = owners[number]
+                if any(number in strong[task] for task in own.tasks):
+                    known[number] = own
+                elif len(own.projects) == 1 and (task := labelled.get(number, {}).get(*own.projects)):
+                    known[number] = own._replace(tasks=frozenset((task,)))
+                    learned.add(number)
+        for number in numbers:
+            own = result[number]
+            if own.projects and not any(number in strong[task] for task in own.tasks):
+                other = closest(number, (other for other in known if not own.projects.isdisjoint(known[other].projects)
+                                         and not (number in labelled and other in learned)))
+                if other is not None:
+                    result[number] = own._replace(tasks=known[other].tasks)
     return result

@@ -461,7 +461,10 @@ def _matched(rule: Reason, attributes: Iterable[tuple[str, str]]) -> str | None:
 
 
 def _task_rules(ledger: Ledger, session: Session) -> list[dict]:
-    """Explain which rules detected the tasks of a session, those matching most entries first."""
+    """Explain which rules detected the tasks of a session, those matching most entries first.
+
+    Prompts can also have the task of their `conversation`, which is not a rule.
+    """
     detected = frozenset().union(*(item.owners.tasks for item in session.items))
     rules = Patterns(task for task in ledger.records['tasks'] if task['id'] in detected)
     entries: dict[tuple[str, str, str], set[int]] = defaultdict(set)
@@ -470,6 +473,9 @@ def _task_rules(ledger: Ledger, session: Session) -> list[dict]:
         entry = ledger.entries[index]
         found = rules.reasons(entry.event['source'], entry.attributes + entry.hidden) if tasks else {}
         shown = (entry if _in_project(session) else _without_prompt(entry)).attributes + entry.hidden
+        if entry.event['type'].startswith('agent.'):
+            for task in tasks - found.keys():
+                entries[task, 'conversation', ''].add(index)
         for task in tasks & found.keys():
             matches = {(rule.key, rule.regex, 'data.title_matches' if rule.field == TITLE else rule.field,
                         _matched(rule, shown)) for rule in found[task]}
