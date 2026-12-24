@@ -114,13 +114,18 @@ class OverviewTest(unittest.TestCase):
 
     def test_parallel_work_on_subtasks_counts_once_for_their_parent(self):
         work, tasks = self.subtasks()
-        for params, rows in (({}, [('T', 90, 90)]), ({'task': 'T'}, [('T', 90, 90)]), ({'task': 'Y'}, [('Y', 15, 30)]),
+        for params, rows in (({}, [('T', 90, 90)]), ({'task': 'T'}, [('T', 90, 90)]), ({'task': 'Y'}, [('T', 15, 30)]),
+                             ({'task': 'T', 'subtask': 'none'}, [('T', 30, 30)]),
+                             ({'group_by': 'subtask'}, [('X', 60, 60), ('Y', 15, 30), (None, 30, 30)]),
                              ({'group_by': 'project'}, [('A', 90, 90)])):
             with self.subTest(params=params):
                 result = self.report({'date': 'all', 'group_by': 'task'} | params, *work, tasks=tasks)
                 self.assertEqual([(*row['group'].values(), row['actual_seconds'] / 60, row['rounded_seconds'] / 60)
                                   for row in result['summary']['rows']], rows)
-                self.assertEqual(result['summary']['totals']['elapsed_seconds'] / 60, rows[0][1])
+                totals = result['summary']['totals']
+                expected = (rows[0][1:] if len(rows) == 1 else (90, 90))
+                self.assertEqual((totals['elapsed_seconds'] / 60, totals['rounded_seconds'] / 60), expected)
+                self.assertEqual(sum(session['selected_rounded_seconds'] for session in result['sessions']) / 60, expected[1])
                 self.assertEqual(result['project_seconds'], {'a': 5400})
                 self.assertEqual(result['task_seconds'], {'t': 5400, 'x': 3600, 'y': 1800})
 
