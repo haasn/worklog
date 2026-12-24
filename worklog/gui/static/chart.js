@@ -1,6 +1,6 @@
 import {el, svg} from './dom.js';
-import {navigate, project, selected, state, task, tint} from './state.js';
-import {formatDate, hours} from './time.js';
+import {navigate, project, selected, state, task, timezone, tint} from './state.js';
+import {formatDate, hours, timeLabel} from './time.js';
 
 const HEIGHT = 240;
 const MARGIN = {top: 18, right: 8, bottom: 26, left: 40};
@@ -10,6 +10,9 @@ let width = 0;
 
 const formats = {day: {long: {weekday: 'long', day: 'numeric', month: 'long'}, short: {day: 'numeric', month: 'short'}},
   month: {long: {month: 'long', year: 'numeric'}, short: {month: 'short'}}, year: {long: {year: 'numeric'}, short: {year: 'numeric'}}};
+/** Name a column, which is a date or the start of an hour. */
+const columnLabel = (date, unit, style) => unit !== 'hour' ? formatDate(date, formats[unit][style]) :
+  style === 'short' ? timeLabel(date, timezone()) : `${timeLabel(date, timezone())} – ${timeLabel(Date.parse(date) + 3_600_000, timezone())}`;
 const duration = elapsed => elapsed.reduce((total, {seconds}) => total + seconds, 0);
 
 /** Name a project or task, or work on none of those below the selected one. */
@@ -100,8 +103,8 @@ function draw({unit, columns}, series, tip) {
         d: column(center - size / 2 + share * lane, top, share, bottom - top, last && !lane, last && lane === colors.length - 1)})));
     });
     if (index % every === 0) root.append(svg('text', {x: center, y: HEIGHT - 8, class: 'axis-label', 'text-anchor': 'middle'},
-      unit === 'day' && index && !date.endsWith('-01') && band * every < 60 ? Number(date.slice(8)) : formatDate(date, formats[unit].short)));
-    const title = formatDate(date, formats[unit].long);
+      unit === 'day' && index && !date.endsWith('-01') && band * every < 60 ? Number(date.slice(8)) : columnLabel(date, unit, 'short')));
+    const title = columnLabel(date, unit, 'long');
     const show = () => {
       tip.replaceChildren(...[el('div', {class: 'tip-date'}, title),
         ...parts.toReversed().map(part => {
@@ -115,16 +118,17 @@ function draw({unit, columns}, series, tip) {
       const left = right + tip.offsetWidth <= width ? right : center - size / 2 - 8 - tip.offsetWidth;
       tip.style.left = `${Math.max(0, left)}px`;
     };
-    const open = () => navigate({date, after: null, before: null}, 'report');
-    return svg('rect', {x: MARGIN.left + band * index, y: MARGIN.top, width: band, height: inner.height, class: 'hit', role: 'link', tabindex: index ? -1 : 0,
-      'data-focus': `column-${date}`, 'aria-label': `${title}: ${hours(total)}${parallel ? `, ${hours(height)} elapsed` : ''}`, onpointerenter: show, onfocus: show, onblur: () => { tip.hidden = true; }, onclick: open,
+    // The sessions of a day show what happened when.
+    const open = unit !== 'hour' && (() => navigate({date, after: null, before: null}, 'report'));
+    return svg('rect', {x: MARGIN.left + band * index, y: MARGIN.top, width: band, height: inner.height, class: open ? 'hit link' : 'hit', role: open ? 'link' : 'img', tabindex: index ? -1 : 0,
+      'data-focus': `column-${date}`, 'aria-label': `${title}: ${hours(total)}${parallel ? `, ${hours(height)} elapsed` : ''}`, onpointerenter: show, onfocus: show, onblur: () => { tip.hidden = true; }, ...(open && {onclick: open}),
       onkeydown: event => {
         const next = {ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: columns.length - 1}[event.key];
         if (hits[next]) {
           hits[index].setAttribute('tabindex', -1);
           hits[next].setAttribute('tabindex', 0);
           hits[next].focus();
-        } else if (event.key === 'Enter') open();
+        } else if (event.key === 'Enter' && open) open();
         else return;
         event.preventDefault();
       }});

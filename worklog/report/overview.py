@@ -327,12 +327,14 @@ def _light(ledger: Ledger, session: Session, parts: Rounded) -> dict:
 
 
 def _columns(ledger: Ledger, query: Query) -> tuple[str, list[str]]:
-    """Divide the period into days, or into months or years if there would be too many."""
+    """Divide the period into days, or into months or years if there would be too many. A single day has hours."""
     if not ledger.sessions:
         return 'day', []
     first = query.start or moment(ledger.sessions[0].start).astimezone(query.zone).date()
     end = query.end or moment(max(session.end for session in ledger.sessions)).astimezone(query.zone).date() + timedelta(1)
     days = (end - first).days
+    if days == 1:
+        return 'hour', [hour for hour, _ in calendar_slices(midnight(first, query.zone), midnight(end, query.zone), query.zone, 'hour')]
     unit = 'day' if days <= 62 else 'month' if days <= 3 * 366 else 'year'
     result = []
     day = date.fromisoformat(first.isoformat()[:CALENDAR[unit]] + '-01' * (2 - ('year', 'month', 'day').index(unit)))
@@ -424,14 +426,14 @@ def report(ledger: Ledger, query: Query) -> dict:
         for tasks, time in _together(session, shown).items():
             totals['elapsed'] += time * overlap
             for day, elapsed in calendar_slices(left, right, query.zone, unit):
-                together[day[:CALENDAR[unit]]][tasks] += time * overlap * (elapsed / (right - left))
+                together[day[:CALENDAR.get(unit)]][tasks] += time * overlap * (elapsed / (right - left))
         labels = {name: _raw_label(ledger, session, name) for name in query.groups if name in _RAW}
         for part, time in parts:
             actual, billed = part.elapsed * overlap, time * overlap
             totals['actual'] += actual
             totals['rounded'] += billed
             for day, elapsed in calendar_slices(left, right, query.zone, unit):
-                columns[day[:CALENDAR[unit]]][shown[part.project, part.tasks]] += billed * (elapsed / (right - left))
+                columns[day[:CALENDAR.get(unit)]][shown[part.project, part.tasks]] += billed * (elapsed / (right - left))
             below = _path(ledger, part)[depth:]
             labels |= {'task': below[0] if below else None, 'subtask': below[-1] if len(below) > 1 else None}
             if len(below) > 1:
