@@ -7,7 +7,7 @@ import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {sessionDays} from './sessions.js';
 import {sourceList} from './sources.js';
-import {currentToast, defaultGroup, dismiss, edit, filters, isWithin, link, load, navigate, onChange, page, pathName, pathOf, project, projectOf, query, refresh, select, selected, sortTasks, state, subtasks, task, taskName, tint} from './state.js';
+import {currentToast, defaultGroup, dismiss, edit, filters, isWithin, link, load, navigate, onChange, page, pathOf, project, projectOf, query, refresh, select, selected, sortTasks, state, subtasks, task, tint} from './state.js';
 import {countSessions} from './text.js';
 import {formatDate, hours} from './time.js';
 
@@ -122,24 +122,29 @@ function breakdown() {
       body)), more);
 }
 
-/** The project and task on screen, which a report is named after. */
-function reportSubjects() {
-  const none = {project: 'None', task: 'On no task of a project'};
-  return Object.entries({project, task}).filter(([key]) => query().get(key)).map(([key, find]) => {
-    const value = query().get(key);
-    const row = find(value) ?? project(value);
-    const name = (row && (query().has('project') && key === 'task' ? taskName(row) : pathName(row))) ?? (value === 'none' ? none[key] : key === 'project' && value === 'excluded' ? 'Excluded' : value);
-    return {key, row, name};
-  });
+/** Name what the report is about, one entry for each level, or nothing if that is everything. */
+function subject() {
+  const params = query();
+  const row = selected();
+  // Only work on none of the tasks below.
+  const own = row && (params.has('subtask') || params.get('task') === 'none');
+  if (row) return [...pathOf(row), ...(own ? ['None'] : [])];
+  return params.get('project') === 'excluded' ? ['Excluded'] : params.has('project') || params.has('task') ? ['None'] : [];
 }
 
-/** Click a project or task in the title to edit it. */
+/** Click a project or task in the title to open it, or the last one to edit it. */
 function reportTitle() {
-  const subjects = reportSubjects();
-  if (!subjects.length) return pages.report;
-  return subjects.map(({key, row, name}, index) => [index > 0 && el('span', {class: 'muted'}, ' · '),
-    row ? el('button', {type: 'button', class: 'title-edit', 'data-focus': `edit-${key}`, 'aria-haspopup': 'dialog', title: `Edit ${key}`,
-      onclick: () => editLabel('parent' in row ? 'tasks' : 'projects', row)}, dot(tint(row)), name) : name]);
+  const path = subject();
+  const last = path.at(-1);
+  if (typeof last === 'string' && path.length === 1) return last;
+  const add = typeof last !== 'string' && el('button', {type: 'button', class: 'add title-add', 'data-focus': 'new', 'aria-haspopup': 'dialog',
+    title: last ? `New task in ${last.name}` : 'New project', 'aria-label': last ? `New task in ${last.name}` : 'New project',
+    onclick: () => last ? editLabel('tasks', {parent: last.id}) : editLabel('projects')}, '+');
+  if (!last) return [pages.report, add];
+  return [path.map((row, index) => [index > 0 && el('span', {class: 'muted', 'aria-hidden': 'true'}, '›'),
+    typeof row === 'string' ? row : row !== last ? link(select(row), 'report', dot(tint(row)), row.name) :
+      el('button', {type: 'button', class: 'title-edit', 'data-focus': 'edit', 'aria-haspopup': 'dialog', title: `Edit ${row.name}`,
+        onclick: () => editLabel('parent' in row ? 'tasks' : 'projects', row)}, dot(tint(row)), row.name)]), add];
 }
 
 function reportPage() {
@@ -156,7 +161,7 @@ function reportPage() {
 }
 
 const toolbar = title => el('header', {class: 'report-toolbar'},
-  el('div', {class: 'report-toolbar-heading'}, periodBar(), el('h1', null, title)), filterBar());
+  el('div', {class: 'report-toolbar-heading'}, periodBar(), el('h1', {class: 'title-path'}, title)), filterBar());
 
 const sectionIntro = (title, hint) => el('header', {class: 'report-section-intro'}, el('h2', null, title), el('p', {class: 'muted'}, hint));
 
@@ -269,8 +274,8 @@ function show() {
   postponed = false;
   const name = Object.hasOwn(pages, page()) ? page() : 'report';
   const focus = document.activeElement?.closest?.('#content, #navigation') && document.activeElement.dataset.focus;
-  const subjects = name === 'report' && state.report ? reportSubjects().map(subject => subject.name) : [];
-  document.title = `${subjects.join(' · ') || pages[name]} · Worklog`;
+  const path = name === 'report' && state.report ? subject().map(row => row.name ?? row) : [];
+  document.title = `${path.join(' › ') || pages[name]} · Worklog`;
   const nav = byId('navigation');
   const scroll = nav.querySelector('.sidebar-shortcuts')?.scrollTop ?? 0;
   nav.replaceChildren(...navigation(name));
