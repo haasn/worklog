@@ -69,10 +69,9 @@ function reportTitle() {
     title: last ? `New task in ${last.name}` : 'New task', 'aria-label': last ? `New task in ${last.name}` : 'New task',
     onclick: () => last ? editLabel('tasks', {parent: last.id}) : editLabel('projects')}, '+');
   if (!last) return [pages.report, add];
-  return [path.map((row, index) => [index > 0 && el('span', {class: 'muted', 'aria-hidden': 'true'}, '›'),
-    typeof row === 'string' ? row : row !== last ? link(select(row), 'report', dot(tint(row)), row.name) :
-      el('button', {type: 'button', class: 'title-edit', 'data-focus': 'edit', 'aria-haspopup': 'dialog', title: `Edit ${row.name}`,
-        onclick: () => editLabel('parent' in row ? 'tasks' : 'projects', row)}, dot(tint(row)), row.name)]), add];
+  return [path.map(row => typeof row === 'string' ? [dot('var(--stripe)'), row] : row !== last ? link(select(row), 'report', dot(tint(row)), row.name) :
+    el('button', {type: 'button', class: 'title-edit', 'data-focus': 'edit', 'aria-haspopup': 'dialog', title: `Edit ${row.name}`,
+      onclick: () => editLabel('parent' in row ? 'tasks' : 'projects', row)}, dot(tint(row)), row.name)), add];
 }
 
 function reportPage() {
