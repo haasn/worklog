@@ -7,6 +7,7 @@ import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {pie} from './pie.js';
 import {sessionDays} from './sessions.js';
+import './sidebar.js';
 import {sourceList} from './sources.js';
 import {currentToast, dismiss, edit, filters, groupBy, isWithin, link, load, navigate, onChange, page, pathOf, project, projectOf, query, refresh, select, selected, sortTasks, state, subtasks, task, tint} from './state.js';
 import {countSessions} from './text.js';

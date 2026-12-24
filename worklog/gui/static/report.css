@@ -14,7 +14,7 @@
 .nav-item[aria-current] .dot { box-shadow: 0 0 0 1.5px var(--bg); }
 .nav-item[aria-current] .sum { color: inherit; }
 .nav-ambiguous { border-radius: 7px; background: var(--warn-bg); }
-.nav-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nav-name { flex: 1; min-width: 2rem; overflow: hidden; text-overflow: ellipsis; }
 .nav-item .sum { flex: none; color: var(--text-2); font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .nav-count { flex: none; margin-inline-start: auto; border-radius: 99px; padding: 0 6px; background: var(--warn-bg); color: var(--warn); font-size: .75rem; font-variant-numeric: tabular-nums; }
 .nav-archived .nav-item:not([aria-current]) { opacity: .65; }
@@ -22,7 +22,7 @@
 .quick-links { width: min(20rem, calc(100vw - 3rem)); }
 
 @media (width > 800px) {
-  .worklog-shell { display: grid; grid-template-columns: 18rem minmax(0, 1fr); align-items: start; }
+  .worklog-shell { display: grid; grid-template-columns: var(--sidebar-width, 18rem) minmax(0, 1fr); align-items: start; }
   #sidebar {
     position: sticky;
     inset-block-start: 0;
@@ -34,6 +34,8 @@
     border-inline-end: 1px solid var(--border);
     background: var(--bg-2);
   }
+  #sidebar-edge { position: absolute; inset-block: 0; inset-inline-end: -4px; z-index: 1; width: 8px; cursor: col-resize; touch-action: none; }
+  #sidebar-edge:is(:hover, :active, :focus-visible) { background: linear-gradient(var(--primary), var(--primary)) center / 2px 100% no-repeat; outline: none; }
   .brand { padding-inline: 8px; }
   #quick-navigation { display: none; }
   #navigation { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; }
@@ -56,7 +58,7 @@
     background: var(--bg-2);
   }
   .nav-pages, .nav-settings { display: contents; }
-  .sidebar-shortcuts { display: none; }
+  .sidebar-shortcuts, #sidebar-edge { display: none; }
   #navigation .nav-item { padding-inline: clamp(7px, 1.2vw, 15px); color: var(--text-2); font-size: .86rem; font-weight: 600; white-space: nowrap; }
   #navigation .nav-item:not([aria-current]):hover { background: var(--bg); color: var(--text); }
   #navigation .nav-item[aria-current] { color: var(--bg); }
