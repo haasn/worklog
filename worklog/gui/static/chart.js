@@ -76,10 +76,10 @@ function draw({unit, columns}, series, tip) {
   const y = value => MARGIN.top + inner.height * (1 - value / limit);
   const band = inner.width / columns.length;
   const size = Math.max(2, Math.min(28, band * .65));
-  const root = svg('svg', {width, height: HEIGHT, role: 'group', 'aria-label': `Hours per ${unit}`});
+  const root = svg('svg', {width, height: HEIGHT, role: 'group', 'aria-label': `Time per ${unit}`});
   for (let value = 0; value <= limit; value += step) {
     root.append(svg('line', {x1: MARGIN.left, x2: width - MARGIN.right, y1: y(value), y2: y(value), class: value ? 'grid' : 'axis'}),
-      svg('text', {x: MARGIN.left - 8, y: y(value) + 4, class: 'axis-label', 'text-anchor': 'end'}, `${value}h`));
+      svg('text', {x: MARGIN.left - 8, y: y(value) + 4, class: 'axis-label', 'text-anchor': 'end'}, hours(value * 3600)));
   }
   const every = Math.ceil(46 / band);
   const hits = columns.map(({date, tasks, elapsed}, index) => {
@@ -151,7 +151,7 @@ export function chart(legend) {
   });
   observer.observe(plot);
   return el('figure', {class: 'card chart', onpointerleave: () => { tip.hidden = true; }},
-    el('figcaption', null, el('h2', {title: 'The height is the elapsed time. Colors side by side were worked on at the same time, and each counts in full.'}, `Hours per ${data.unit}`),
+    el('figcaption', null, el('h2', {title: 'The height is the elapsed time. Colors side by side were worked on at the same time, and each counts in full.'}, `Time per ${data.unit}`),
       legend && series.length > 1 && el('div', {class: 'legend'}, series.map(({label, color}) => {
         const key = el('span', {class: 'swatch'});
         key.style.background = color;
