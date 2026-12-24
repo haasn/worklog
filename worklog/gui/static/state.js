@@ -57,6 +57,9 @@ export function nodeOf(part) {
   return first?.findLast(row => rest.every(path => path.includes(row))) ?? project(part.project_id);
 }
 
+/** Name a project or task along with everything above it. */
+export const pathName = row => pathOf(row).map(({name}) => name).join(' › ');
+
 /** Sort projects or tasks by name, each below its parent. */
 export function sortTasks(rows) {
   const paths = new Map(rows.map(row => [row, pathOf(row)]));

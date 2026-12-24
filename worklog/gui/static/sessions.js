@@ -10,7 +10,7 @@ import {taskRecord} from './patterns.js';
 import {regexText} from './rule-picker.js';
 import {askRules} from './rules.js';
 import {addSession, adjustTime, canMerge, excludeSessions, mergeSessions, splitSession} from './session-edit.js';
-import {edit, isWithin, link, nodeOf, pathOf, project, projectOf, query, sortTasks, state, task, taskName, timezone, update} from './state.js';
+import {edit, isWithin, link, nodeOf, pathName, pathOf, project, projectOf, query, sortTasks, state, task, taskName, timezone, update} from './state.js';
 import {byName, countSessions, plural} from './text.js';
 import {addDays, dayStart, formatDate, hours, localDate, sessionTimes, timeLabel} from './time.js';
 import {heading, showDialog} from './ui.js';
@@ -22,7 +22,7 @@ let showEverything = false;
 
 const ms = value => Date.parse(value);
 const names = ids => ids.map(id => id === 'excluded' ? 'Excluded' : project(id)?.name ?? id).join(' or ');
-const current = kind => (kind === 'tasks' ? sortTasks(state.report.tasks) : [...state.report[kind]].sort(byName)).filter(row => !row.archived);
+const currentProjects = () => state.report.projects.filter(row => !row.archived).sort(byName);
 const isShort = session => !session.rounded_seconds && session.status !== 'excluded';
 
 /** Whether rules exclude all of a session, rather than a choice by hand. */
@@ -41,44 +41,53 @@ const filtersParts = params => ['project', 'task', 'subtask'].some(key => params
 
 const change = (message, ...steps) => edit(message, ...steps).catch(() => {});
 
-/** Choose the task of whole sessions, or only of their parts in the project `owner` or which are `undecided`. */
+/**
+ * Choose the task of whole sessions, or only of their parts in the project `owner` or which are `undecided`.
+ *
+ * This goes down from the projects. None stays where it is, which at the top means that it was not work.
+ */
 function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
   const parts = sessions.flatMap(item => item.parts).filter(part => undecided ? part.needs_review : owner === undefined || part.project_id === owner);
   const owners = new Set(parts.map(part => part.project_id));
-  const candidates = sessions.length === 1 ? parts.flatMap(part => part.candidates) : [];
   const scope = undecided ? {undecided} : owner === undefined ? {} : {project_id: owner ?? 'none'};
   const ids = sessions.map(item => item.id);
-  const clear = () => change('Removed the task', ['session', {op: 'label', ids, ...scope, task_id: null}]);
+  const rows = sortTasks([...state.report.projects, ...state.report.tasks].filter(row => projectOf(row) && pathOf(row).every(({archived}) => !archived)));
+  const below = parent => rows.filter(row => pathOf(row).at(-2) === parent);
+  const assign = row => onpick ? onpick(row.id, pathName(row)) : change(`Assigned to ${pathName(row)}`, ['session', {op: 'label', ids, ...scope, task_id: row.id}]);
   /** Label with a task, which is saved as well if it is new or gets more patterns. */
   const label = row => askRules(anchor, {title: `Also detect ${row.name} by…`,
     action: count => count ? `Assign and add ${plural(count, 'rule', 'rules')}` : 'Assign only',
     patterns: row.patterns, parent: row.parent, over: row.over, ids, owner: scope.project_id, onsubmit: patterns => change(`Assigned to ${row.name}`, ['session',
     {op: 'label', ids, ...scope, ...(patterns || !row.id ? {task: taskRecord({...row, ...(patterns && {patterns})})} : {task_id: row.id})}])});
-  const tasks = current('tasks');
-  const linked = tasks.filter(row => [projectOf(row)?.id, ...row.over].some(id => owners.has(id)));
-  const entry = heading => row => ({
-    label: taskName(row), color: row.color, heading, checked: sessions.length === 1 && parts.some(part => part.task_id === row.id),
-    below: projectOf(row)?.name, pick: () => onpick ? onpick(row.id, taskName(row)) : label(row),
+  const entry = (row, name = row.name, heading) => ({
+    label: name, color: row.color, heading, checked: parts.length > 0 && parts.every(part => isWithin(nodeOf(part), row)),
+    ...(below(row).length ? {open: () => level(row)} : {pick: () => 'parent' in row && !onpick ? label(row) : assign(row)}),
   });
-  const suggested = tasks.filter(row => candidates.includes(row.id));
-  const first = linked.filter(row => !suggested.includes(row));
-  const rest = tasks.filter(row => !suggested.includes(row) && !linked.includes(row));
+  const create = parent => name => ({label: `Create “${name}”${parent ? ` in ${parent.name}` : '…'}`, pick: () => {
+    const row = {name, color: nextColor(state.report.tasks), over: [], parent: parent?.id};
+    if (!parent) editLabel('tasks', row);
+    else if (onpick) edit(`Created ${name}`, ['tasks', row]).then(([result]) => onpick(result.saved[0].id, name)).catch(() => {});
+    else label(row);
+  }});
+  /** Show one level, but search in all of them. */
+  const find = items => text => text ? rows.map(row => entry(row, pathName(row))).filter(item => item.label.toLowerCase().includes(text.toLowerCase())) : items;
+  const level = row => ({title: pathName(row), create: create(row), items: find([
+    ...below(row).map(child => entry(child)),
+    {label: 'None', below: `Stays on ${row.name}`, last: true, checked: parts.length > 0 && parts.every(part => part.labelled && nodeOf(part) === row), pick: () => assign(row)}])});
+  const known = [...owners].filter(id => project(id));
   const name = [...new Set(parts.map(partName))].join(' or ');
-  const known = [...owners].every(id => project(id));
-  const none = !onpick && (owner || undecided) && {label: 'None', below: known ? `This was not work on ${name}` : 'This was not work on any of these projects',
-    pick: () => change(known ? `Not counted as ${name}` : 'Not counted for these projects', ['session', {op: 'ignore', ids, ...scope}])};
-  const items = [none, ...suggested.map(entry('Detected')), ...first.map(entry('Tasks')), ...rest.map(entry(first.length ? 'Other tasks' : 'Tasks'))].filter(Boolean);
-  if (!onpick && parts.some(part => part.task_id || part.candidates.length)) items.push({label: 'No task', below: owner ? `Still counts as ${name}` : null, heading: 'Change', pick: clear});
-  if (!onpick && sessions.length === 1 && parts.some(part => part.labelled)) items.push({label: 'Back to automatic', heading: 'Change', pick: () => reset(sessions[0])});
+  const outside = owners.size > 0 && [...owners].every(id => !id);
+  const none = !onpick && (owner || undecided || outside) && {label: 'None', last: true,
+    below: outside ? 'This was not work' : known.length === owners.size ? `This was not work on ${name}` : 'This was not work on any of these projects',
+    pick: () => change(outside ? 'Not counted as work' : known.length === owners.size ? `Not counted as ${name}` : 'Not counted for these projects',
+      ['session', {op: 'ignore', ids, ...(outside ? {project_id: 'none'} : scope)}])};
+  const candidates = sessions.length === 1 ? parts.flatMap(part => part.candidates).map(task).filter(Boolean) : [];
   openPicker(anchor, {
-    items, label: 'Task', placeholder: tasks.length ? 'Find or create a task…' : 'Name a new task…',
-    create: name => ({label: `Create “${name}”…`, pick: () => {
-      const known = [...owners].filter(id => project(id));
-      const row = {name, color: nextColor(state.report.tasks), over: [], parent: known[0]};
-      if (known.length !== 1) editLabel('tasks', row);
-      else if (onpick) edit(`Created ${name}`, ['tasks', row]).then(([result]) => onpick(result.saved[0].id, name)).catch(() => {});
-      else label(row);
-    }}),
+    label: 'Task', placeholder: 'Find or create a task…', create: create(known.length === 1 ? project(known[0]) : null),
+    items: find([...candidates.map(row => ({...entry(row, pathName(row), 'Detected'), checked: false})),
+      ...below(undefined).map(row => entry(row, row.name, candidates.length ? 'Projects' : undefined)), none,
+      !onpick && sessions.length === 1 && parts.some(part => part.labelled) && {label: 'Back to automatic', heading: 'Change', last: true, pick: () => reset(sessions[0])},
+    ].filter(Boolean)),
   });
 }
 
@@ -152,10 +161,11 @@ const describe = session => [
 function taskButton(session, part, focusPrefix) {
   const chosen = task(part.task_id);
   const names = candidateNames(part);
-  const label = taskName(chosen) ?? (names ? `${names}?` : '+ Task');
+  const label = taskName(chosen) ?? (names ? `${names}?` : part.labelled ? 'None' : '+ Task');
   return el('button', {type: 'button', 'data-focus': `${focusPrefix}task-${session.start}-${part.project_id}-${part.task_id}`,
     'aria-label': session.parts.length > 1 ? `${label}, ${partName(part)}` : null, 'aria-haspopup': 'listbox',
-    class: `label ${chosen ? '' : names || part.needs_review ? 'warning' : 'empty-label'}`, disabled: session.start === session.end,
+    title: chosen && part.needs_review ? 'Choose which part of this it was' : null,
+    class: `label ${names || part.needs_review ? 'warning' : chosen || part.labelled ? '' : 'empty-label'}`, disabled: session.start === session.end,
     onclick: event => pickTask(event.currentTarget, {sessions: [session], owner: part.project_id})},
   chosen && dot(chosen.color), label);
 }
@@ -208,7 +218,7 @@ function pickEntryProject(anchor, entries) {
   openPicker(anchor, {
     label: 'Project', placeholder: `Project of ${refs.length === 1 ? 'this entry' : `these ${refs.length} entries`}…`,
     items: [
-      ...current('projects').map(row => ({label: row.name, color: row.color, checked: projects.includes(row.id),
+      ...currentProjects().map(row => ({label: row.name, color: row.color, checked: projects.includes(row.id),
         pick: () => change(`Moved to ${row.name}`, ['entries', {refs, project_id: row.id}])})),
       {label: 'No project', heading: 'Change', pick: () => change('Removed the project', ['entries', {refs, project_id: null}])},
       ...(overridden ? [{label: 'Back to automatic', heading: 'Change', pick: () => change('Back to automatic', ['entries', {refs}])}] : []),
@@ -473,7 +483,7 @@ function rowButton(slot, focusPrefix) {
   const tags = session.tags.toSorted((a, b) => order(a) - order(b))
     .map(tag => tag['data.item_number'] ? `${tag['data.item_kind'] === 'pull_request' ? '!' : '#'}${tag['data.item_number']}` : tag.branch).filter(Boolean);
   const context = tags.length > 0 && [tags.slice(0, 2).join(' · '), more(tags, 2)];
-  const decision = slot.pending && (session.ambiguous.length ? session.ambiguous.map(names).join(', ') + '?' : suggested ? `${suggested}?` : 'No task');
+  const decision = slot.pending && (session.ambiguous.length ? session.ambiguous.map(names).join(', ') + '?' : suggested ? `${suggested}?` : main.task_id ? `${taskName(task(main.task_id))} › …` : 'No task');
   const assigned = session.status === 'excluded' ? 'Excluded' : taskName(task(main.task_id));
   const title = [...parts.map(part => [partName(part), taskName(task(part.task_id)), `${hours(part.actual_seconds)} (${hours(part.rounded_seconds)} rounded)`].filter(Boolean).join(' · ')),
     tags.join(' · ')].filter(Boolean).join('\n');
@@ -481,9 +491,9 @@ function rowButton(slot, focusPrefix) {
     el('span', null, el('span', {class: 'session-clock'}, sessionTimes(session, timezone())),
       el('small', {class: 'session-row-line'}, projectName(session, main), more(parts.map(part => part.project_id)))),
     el('span', {class: 'session-row-context'},
-      decision ? el('span', {class: 'session-row-line session-decision'}, decision) : el('span', {class: 'session-row-line'}, assigned || suggested && `${suggested}?` || context || (session.status === 'unclaimed' ? 'Outside your projects' : 'Unassigned'),
+      decision ? el('span', {class: 'session-row-line session-decision'}, decision) : el('span', {class: 'session-row-line'}, assigned || suggested && `${suggested}?` || context || (session.status === 'unclaimed' ? 'Not work' : 'No task'),
         assigned && session.status !== 'excluded' && more(parts.map(part => part.task_id).filter(Boolean))),
-      context && el('small', {class: 'session-row-line'}, decision || assigned || suggested ? context : 'Unassigned'),
+      context && el('small', {class: 'session-row-line'}, decision || assigned || suggested ? context : session.status === 'unclaimed' ? 'Not work' : 'No task'),
       session.message_count > 0 && el('small', {class: 'session-row-line session-message-count'}, `◫  ${plural(session.message_count, 'message', 'messages')}`)),
     el('small', {class: 'session-row-duration'}, hours(actual)));
 }
