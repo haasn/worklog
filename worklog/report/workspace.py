@@ -200,8 +200,8 @@ class Workspace:
     def _report(self, params: Mapping[str, str]) -> dict:
         ledger = self._ledger()
         result = self._review(ledger, params)
-        return result | _by_kind(ledger.records['tasks']) | {
-            'config': settings.describe(load_config()), 'ambiguous': _ambiguous(ledger.owners),
+        return result | {
+            'tasks': ledger.records['tasks'], 'config': settings.describe(load_config()), 'ambiguous': _ambiguous(ledger.owners),
             'policy': ledger.policy, 'exclude': ledger.records['exclude'][0]['patterns']}
 
     def session(self, identity: str, *, reviewed: bool = False) -> dict:

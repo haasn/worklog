@@ -10,7 +10,7 @@ import {taskRecord} from './patterns.js';
 import {regexText} from './rule-picker.js';
 import {askRules} from './rules.js';
 import {addSession, adjustTime, canMerge, excludeSessions, mergeSessions, splitSession} from './session-edit.js';
-import {edit, isWithin, link, nodeOf, pathName, pathOf, project, projectOf, query, sortTasks, state, task, taskName, timezone, tint, update} from './state.js';
+import {edit, isProject, isWithin, link, nodeOf, pathName, pathOf, project, projectOf, projects, query, sortTasks, state, task, taskName, timezone, tint, update} from './state.js';
 import {byName, countSessions, plural} from './text.js';
 import {addDays, dayStart, formatDate, hours, localDate, sessionTimes, timeLabel} from './time.js';
 import {heading, showDialog} from './ui.js';
@@ -22,7 +22,7 @@ let showEverything = false;
 
 const ms = value => Date.parse(value);
 const names = ids => ids.map(id => id === 'excluded' ? 'Excluded' : project(id)?.name ?? id).join(' or ');
-const currentProjects = () => state.report.projects.filter(row => !row.archived).sort(byName);
+const currentProjects = () => projects().filter(row => !row.archived).sort(byName);
 const isShort = session => !session.rounded_seconds && session.status !== 'excluded';
 
 /** Whether rules exclude all of a session, rather than a choice by hand. */
@@ -31,7 +31,7 @@ const isRuledOut = session => session.parts.every(part => part.project_id === 'e
 /** Match the selected project and task once before processing a list. */
 function reportParts(params = query()) {
   const owner = params.get('project') === 'excluded' ? 'excluded' : project(params.get('project'))?.id ?? null;
-  const label = task(params.get('task')) ?? project(params.get('task'));
+  const label = task(params.get('task'));
   return session => owner === 'excluded' && session.status === 'excluded' ? session.parts : session.parts.filter(part =>
     (!params.has('project') || owner === part.project_id) && (!params.has('task') || (label ? isWithin(nodeOf(part), label) : pathOf(nodeOf(part)).length < 2)) &&
     (!params.has('subtask') || nodeOf(part) === (label ?? projectOf(nodeOf(part)))));
@@ -51,7 +51,7 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
   const owners = new Set(parts.map(part => part.project_id));
   const scope = undecided ? {undecided} : owner === undefined ? {} : {project_id: owner ?? 'none'};
   const ids = sessions.map(item => item.id);
-  const rows = sortTasks([...state.report.projects, ...state.report.tasks].filter(row => projectOf(row) && pathOf(row).every(({archived}) => !archived)));
+  const rows = sortTasks(state.report.tasks.filter(row => projectOf(row) && pathOf(row).every(({archived}) => !archived)));
   const below = parent => rows.filter(row => pathOf(row).at(-2) === parent);
   const assign = row => onpick ? onpick(row.id, pathName(row)) : change(`Assigned to ${pathName(row)}`, ['session', {op: 'label', ids, ...scope, task_id: row.id}]);
   /** Label with a task, which is saved as well if it is new or gets more patterns. */
@@ -61,7 +61,7 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
     {op: 'label', ids, ...scope, ...(patterns || !row.id ? {task: taskRecord({...row, ...(patterns && {patterns})})} : {task_id: row.id})}])});
   const entry = (row, name = row.name, heading) => ({
     label: name, color: tint(row), heading, checked: parts.length > 0 && parts.every(part => isWithin(nodeOf(part), row)),
-    ...(below(row).length ? {open: () => level(row)} : {pick: () => 'parent' in row && !onpick ? label(row) : assign(row)}),
+    ...(below(row).length ? {open: () => level(row)} : {pick: () => !isProject(row) && !onpick ? label(row) : assign(row)}),
   });
   const create = parent => name => ({label: `Create “${name}”${parent ? ` in ${parent.name}` : '…'}`, pick: () => {
     const row = {name, color: newColor(parent), over: [], parent: parent?.id};

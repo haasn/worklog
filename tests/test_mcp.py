@@ -67,8 +67,8 @@ class McpTest(unittest.IsolatedAsyncioTestCase):
                                   project={'name': 'Example', 'patterns': {'pi.branch': '^feature$'}})
         before = dispatch('GET', '/api/report', query, {})
         row, = before['sessions']
-        self.assertEqual(before['projects'][0]['id'], 'example')
-        config = before['projects'][0]['config']
+        self.assertEqual(before['tasks'][0]['id'], 'example')
+        config = before['tasks'][0]['config']
         await self.call(client, 'save_project', error='has changed', id='example', expected={},
                         project={'name': 'Example'})
         summary = await self.call(client, 'report_totals', query=query)

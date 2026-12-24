@@ -61,7 +61,7 @@ class GuiApiTest(unittest.TestCase):
         self.assertEqual(self.request('match', {'patterns': {'source': ['fish']}})['count'], 1)
         self.assertEqual(self.request('values?field=project&search=OTH')['values'], [{'value': 'other', 'count': 1}])
         undo = project['undo']
-        self.assertEqual(self.request(f'edit/{undo["action"]}?date=all', undo['body'])['report']['projects'], [])
+        self.assertEqual(self.request(f'edit/{undo["action"]}?date=all', undo['body'])['report']['tasks'], [])
         self.assertIn('unknown', self.request('edit/unknown', {}, status=400)['error'])
 
     def test_cli_and_http_export_the_same_summary(self):

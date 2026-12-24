@@ -422,15 +422,15 @@ class WorkspaceTest(unittest.TestCase):
         self.task = self.change('tasks', task)['saved'][0]
         self.configure('other', {'project': 'work'})
         deleted = self.configure('work', None, {'name': 'Work', 'project': 'work'})
-        self.assertEqual([(row['name'], row['parent']) for row in deleted['report']['tasks']], [('Task', 'work')])
+        self.assertEqual([(row['name'], row['parent']) for row in deleted['report']['tasks']], [('other', None), ('Task', 'work')])
         self.assertEqual(deleted['report']['sessions'][0]['task_id'], None)
 
     def test_deleting_a_project_removes_it_from_the_others(self):
         before = (self.root / 'config.toml').read_text()
         self.configure('agent', {'source': 'pi', 'over': ['work']})
         deleted = self.configure('work', None, {'name': 'Work', 'project': 'work'})
-        self.assertEqual([(row['id'], row['over']) for row in deleted['report']['projects']], [('agent', [])])
-        self.assertEqual({row['id']: row['over'] for row in self.undo(deleted)['report']['projects']},
+        self.assertEqual([(row['id'], row['over']) for row in deleted['report']['tasks'] if row['parent'] is None], [('agent', [])])
+        self.assertEqual({row['id']: row['over'] for row in self.undo(deleted)['report']['tasks'] if row['parent'] is None},
                          {'agent': ['work'], 'work': []})
         self.assertIn(before.split('[project')[0], (self.root / 'config.toml').read_text())
 
@@ -498,7 +498,7 @@ class WorkspaceTest(unittest.TestCase):
                 self.undo(result)
                 after = self.workspace.report(DATE)
                 self.assertEqual(after['sessions'], before['sessions'])
-                self.assertEqual([(row['name'], row['patterns']) for row in after['tasks']], [('Task', {})])
+                self.assertEqual([(row['name'], row['patterns']) for row in after['tasks']], [('Work', {'project': ['work']}), ('Task', {})])
 
     def test_evidence_is_limited_to_the_sessions_and_projects(self):
         self.journal.append([{'v': 1, 'source': 'git', 'id': branch, 'machine': 'machine', 'type': 'git.commit',

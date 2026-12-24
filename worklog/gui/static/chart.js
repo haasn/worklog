@@ -1,5 +1,5 @@
 import {el, svg} from './dom.js';
-import {isDivided, navigate, project, selected, state, task, timezone, tint} from './state.js';
+import {isDivided, navigate, selected, state, task, timezone, tint} from './state.js';
 import {formatDate, hours, timeLabel} from './time.js';
 
 const HEIGHT = 240;
@@ -15,9 +15,9 @@ const columnLabel = (date, unit, style) => unit !== 'hour' ? formatDate(date, fo
   style === 'short' ? timeLabel(date, timezone()) : `${timeLabel(date, timezone())} – ${timeLabel(Date.parse(date) + 3_600_000, timezone())}`;
 const duration = elapsed => elapsed.reduce((total, {seconds}) => total + seconds, 0);
 
-/** Name a project or task, or work on none of those below the selected one. */
+/** Name a task, or work on none of those below the selected one. */
 export function taskEntry(id, divided) {
-  const row = task(id) ?? project(id);
+  const row = task(id);
   const special = {several: 'Several tasks', none: 'No task'};
   // Neutral, as subtasks can look much like the task above them.
   if (divided && row && row === selected()) return {id, label: 'No task', color: 'var(--stripe)'};

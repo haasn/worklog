@@ -5,12 +5,12 @@ import {fieldName, newColor, nextColor, patternName} from './fields.js';
 import {addRegex, addValue, listPatterns, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
 import {pickRule, regexText} from './rule-picker.js';
-import {edit, isWithin, keepFilter, link, pathOf, project, projectOf, sortTasks, state, task, taskName, timezone, tint} from './state.js';
+import {edit, isProject, isWithin, keepSelected, link, pathOf, project, projectOf, projects, sortTasks, state, task, taskName, timezone, tint} from './state.js';
 import {countSessions, plural} from './text.js';
 import {hours, timeLabel} from './time.js';
 import {dropdown, heading, showDialog} from './ui.js';
 
-const projectIds = () => state.report.projects.map(row => row.id);
+const projectIds = () => state.report.tasks.map(row => row.id);
 const suggestedName = value => value.split('/').filter(Boolean).at(-1) ?? value;
 const action = (label, variant, onclick, attrs) => el('button', {type: 'button', class: variant, onclick, ...attrs}, label);
 const removeButton = (label, remove) => action('×', 'quiet label-remove', remove, {'aria-label': `Remove ${label}`});
@@ -50,9 +50,8 @@ let overlapId = 0;
 /** Edit or create a task, which is a project if it is not part of another one. They only differ in what they relate to. */
 export function editLabel(kind, record = {}) {
   const isTask = kind === 'tasks';
-  const noun = isTask ? 'task' : 'project';
   const title = `${record.id ? 'Edit' : 'New'} task`;
-  const above = () => task(draft.parent) ?? project(draft.parent);
+  const above = () => task(draft.parent);
   const owner = () => above() && projectOf(above());
   const draft = {name: '', archived: false, patterns: {}, over: [], ...record};
   draft.color ??= record.id ? null : newColor(above());
@@ -82,20 +81,20 @@ export function editLabel(kind, record = {}) {
   const archive = record.id && action(record.archived ? 'Unarchive' : 'Archive', 'quiet', toggleArchived);
 
   const linked = el('div', {class: 'label-scope'});
-  const inherited = () => above() ? pathOf(above()).flatMap(row => 'parent' in row ? row.over : []) : [];
+  const inherited = () => above() ? pathOf(above()).flatMap(row => isProject(row) ? [] : row.over) : [];
   const addProject = action('+ Task', 'add', event => openPicker(event.currentTarget, {
     label: 'Task', placeholder: 'Task…',
-    items: state.report.projects.filter(row => !row.archived && row !== owner() && ![...draft.over, ...inherited()].includes(row.id)).map(row => ({
+    items: projects().filter(row => !row.archived && row !== owner() && ![...draft.over, ...inherited()].includes(row.id)).map(row => ({
       label: row.name, color: row.color, pick: () => setOver([...draft.over, row.id]),
     })),
   }), {'aria-haspopup': 'listbox'});
   const projectHeading = heading('Also claims work from', 0, addProject);
 
-  const nodeName = row => 'parent' in row ? `${projectOf(row)?.name ?? 'Deleted task'} › ${taskName(row)}` : row.name;
+  const nodeName = row => isProject(row) ? row.name : `${projectOf(row)?.name ?? 'Deleted task'} › ${taskName(row)}`;
   // Projects are stored differently, so only a new task can still become one, or the other way around.
   const parentChoice = (isTask || !record.id) && dropdown({label: 'Choose a task…', value: isTask ? draft.parent : '', items: [
     ...(record.id ? [] : [{value: '', label: 'None (top level)'}]),
-    ...sortTasks([...state.report.projects, ...state.report.tasks]).filter(row => (!row.archived || row.id === record.parent) && projectOf(row) &&
+    ...sortTasks(state.report.tasks).filter(row => (!row.archived || row.id === record.parent) && projectOf(row) &&
       !(record.id && isWithin(row, task(record.id))))
       .map(row => ({value: row.id, label: nodeName(row), color: tint(row)}))],
   onchange: value => {
@@ -142,8 +141,8 @@ export function editLabel(kind, record = {}) {
     }) : [el('span', {class: 'muted'}, 'No other tasks')]));
   }
 
-  function setOver(projects) {
-    draft.over = projects;
+  function setOver(over) {
+    draft.over = over;
     renderScope();
     countMatches();
   }
@@ -303,7 +302,7 @@ export function editLabel(kind, record = {}) {
 
   async function save(steps, deleted = false) {
     submit.disabled = true;
-    if (record.id) keepFilter(noun, record.id, deleted);
+    if (record.id) keepSelected(record.id, deleted);
     try {
       await edit(...steps);
       dialog.close();
@@ -323,7 +322,7 @@ export function editLabel(kind, record = {}) {
     const changed = {...record, archived};
     archive.disabled = submit.disabled = true;
     problem.hidden = true;
-    keepFilter(noun, record.id);
+    keepSelected(record.id);
     try {
       const [{report}] = await edit(`${archived ? 'Archived' : 'Unarchived'} ${record.name}`,
         isTask ? saveTask(changed) : saveProjects({id: record.id, draft: changed, record}));
@@ -331,7 +330,7 @@ export function editLabel(kind, record = {}) {
         dialog.close();
         return;
       }
-      record = report[kind].find(row => row.id === record.id);
+      record = report.tasks.find(row => row.id === record.id);
       Object.assign(draft, {archived, revision: record.revision});
       archive.textContent = archived ? 'Unarchive' : 'Archive';
     } catch (error) {
@@ -376,7 +375,7 @@ export function editLabel(kind, record = {}) {
 
 /** Point out a project which shares activity with others until it is decided which of them wins. */
 export function ambiguityButton(row) {
-  const others = state.report.ambiguous[row.id];
+  const others = isProject(row) && state.report.ambiguous[row.id];
   if (!others) return null;
   const title = `Some activity also matches ${others.map(id => project(id)?.name).join(', ')}. Choose which one it counts as.`;
   return el('button', {type: 'button', class: 'ambiguity', title, 'aria-label': `${row.name}: ${title}`, 'data-focus': `ambiguity-${row.id}`,
@@ -454,7 +453,7 @@ function pickSuggestionProject(anchor, {field, value}) {
     label: 'Task', placeholder: 'Add to task…',
     items: [
       {label: 'New task…', pick: () => editLabel('projects', {patterns: addValue({}, field, value), name: suggestedName(value)})},
-      ...state.report.projects.filter(row => !row.archived).map(row => ({label: row.name, color: row.color, heading: 'Add to',
+      ...projects().filter(row => !row.archived).map(row => ({label: row.name, color: row.color, heading: 'Add to',
         pick: () => edit(`Added to ${row.name}`, saveProjects({id: row.id, record: row, draft: {...row, patterns: addValue(row.patterns, field, value)}})).catch(() => {})})),
       {label: 'Never count this', heading: 'Not work', pick: () => excludeValue(field, value)},
     ],
@@ -493,17 +492,17 @@ export function firstRun(recorded) {
     list.replaceChildren(...(rows.length ? rows.map(row => row.node) : [el('li', {class: 'muted'}, 'No recent activity to suggest tasks from.')]));
     button.addEventListener('click', () => {
       // The same name twice means one project with several attributes.
-      const projects = new Map();
+      const named = new Map();
       for (const row of rows.filter(({box}) => box.checked)) {
         const name = row.name.value.trim() || row.item.value;
         const key = name.toLowerCase();
-        if (!projects.has(key)) projects.set(key, {name, patterns: {}});
-        const item = projects.get(key);
+        if (!named.has(key)) named.set(key, {name, patterns: {}});
+        const item = named.get(key);
         item.patterns = addValue(item.patterns, row.item.field, row.item.value);
       }
       const colors = [];
       const ids = projectIds();
-      const created = [...projects.values()].map(item => {
+      const created = [...named.values()].map(item => {
         const color = nextColor(colors);
         colors.push({color});
         const id = projectId(item.name, ids);
