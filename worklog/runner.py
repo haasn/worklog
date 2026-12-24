@@ -11,7 +11,7 @@ from .config import FORGES, SOURCES, Config
 from .credentials import tokens_for
 from .files import check_writable, replace_file
 from .journal import Journal
-from .report.patterns import compile_patterns, parse_projects
+from .report.patterns import compile_patterns, parse_tasks
 
 
 def now() -> str:
@@ -70,7 +70,7 @@ def run(config: Config, name: str, journal: Journal, *, rescan: bool = False,
             importer.use_tokens(tokens_for(name))
         if hasattr(importer, 'use_patterns'):
             importer.use_patterns((pattern.field, pattern.regex)
-                                  for project in parse_projects({'project': config.projects})
+                                  for project in parse_tasks(config.projects)
                                   for pattern in compile_patterns(project['patterns']) if pattern.source in (None, name))
         revision = getattr(importer, 'revision', 1)
         selection = _digest(getattr(importer, 'selection', None))

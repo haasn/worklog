@@ -16,7 +16,7 @@ from .edits import (config_changes, edit_entries, edit_session, edit_task, find_
 from .matching import SECOND, Entry, Owners
 from .overview import Ledger, stamp
 from .patterns import (EXCLUDED, RELATIVE, TITLE, UNSPECIFIC, Lookup, Patterns, Reason, Titles, claiming, parse_exclude,
-                       parse_projects)
+                       parse_tasks)
 from .projects import git_projects
 from .tree import Tree
 
@@ -117,7 +117,7 @@ def _ambiguous(owners: Iterable[Owners]) -> dict[str, list[str]]:
 
 def _load_records(config: dict) -> dict[str, list[dict]]:
     records = store.load_records(data_path())
-    return records | {'tasks': [*({**row, 'parent': None} for row in parse_projects(config)), *records['tasks']]}
+    return records | {'tasks': [*parse_tasks(config.get('project', {})), *records['tasks']]}
 
 
 def _by_kind(rows: Iterable[dict]) -> dict[str, list[dict]]:
