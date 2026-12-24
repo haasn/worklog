@@ -79,8 +79,8 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
   const outside = owners.size > 0 && [...owners].every(id => !id);
   const none = !onpick && (owner || undecided || outside) && {label: 'No task', unlikely: true,
     below: outside ? 'This was not work' : known.length === owners.size ? `This was not work on ${name}` : 'This was not work on any of these tasks',
-    pick: () => change(outside ? 'Not counted as work' : known.length === owners.size ? `Not counted as ${name}` : 'Not counted for these tasks',
-      ['session', {op: 'ignore', ids, ...(outside ? {project_id: 'none'} : scope)}])};
+    pick: () => outside ? ignoreAlways(anchor, ids) : change(known.length === owners.size ? `Not counted as ${name}` : 'Not counted for these tasks',
+      ['session', {op: 'ignore', ids, ...scope}])};
   const candidates = sessions.length === 1 ? parts.flatMap(part => part.candidates).map(task).filter(Boolean) : [];
   openPicker(anchor, {
     label: 'Task', placeholder: 'Find or create a task…', create: create(known.length === 1 ? project(known[0]) : null),
@@ -90,6 +90,15 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
     ].filter(Boolean)),
   });
 }
+
+/** Settle activity outside all tasks as not work, and ask what to never count from now on. */
+const ignoreAlways = (anchor, ids) => askRules(anchor, {
+  title: 'Never count by…', describe: describeLoss, patterns: state.report.exclude, ids, owner: 'none',
+  action: count => count ? 'Never count' : ids.length > 1 ? 'Only these sessions' : 'Only this session',
+  // The rules might not match everything in these sessions.
+  onsubmit: patterns => change(patterns ? 'Added to what is never counted' : 'Not counted as work',
+    ['session', {op: 'ignore', ids, project_id: 'none'}], ...(patterns ? [saveExclusions(patterns)] : [])),
+});
 
 /** Exclude a session, or whatever explains why it is not work. */
 const exclude = (anchor, session) => askRules(anchor, {
