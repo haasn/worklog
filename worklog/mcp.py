@@ -29,8 +29,8 @@ class Query(ToolInput):
     after: str | None = Field(None, description='Inclusive local YYYY-MM-DD')
     before: str | None = Field(None, description='Exclusive local YYYY-MM-DD')
     project: str | None = Field(None, description='Project ID, name or none')
-    task: str | None = Field(None, description='Task ID, name or none; includes its subtasks')
-    subtask: Literal['none'] | None = Field(None, description='Set to none for only work outside any subtasks')
+    task: str | None = Field(None, description='ID, name or path (Project/Task) of a task or project, or none; includes its subtasks')
+    subtask: Literal['none'] | None = Field(None, description='Set to none for only work directly on the task or project')
     filters: dict[str, str] = Field(default_factory=dict, description='Entry selectors, e.g. branch or data.cwd')
 
     def params(self) -> dict[str, str]:
@@ -69,13 +69,15 @@ def _review_tools(server: FastMCP, workspace: Workspace) -> None:
         return _record(workspace, kind, id)
 
     @server.tool(annotations=_READ)
-    def list_sessions(query: Query | None = None, status: Status | None = None,
+    def list_sessions(query: Query | None = None, status: Status | None = None, needs_review: bool | None = None,
                       offset: Offset = 0, limit: Limit = 25) -> dict[str, Any]:
         """Find sessions by period, project, task, entry selectors or review status, newest first.
-        Parts are the time per project and task; parallel work counts for each, so they can overlap."""
+        Parts are the time per project and task; parallel work counts for each, so they can overlap.
+        One needs review until assigned to a task without subtasks, or settled where it is by an edit."""
         result = workspace.review(query.params() if query else {})
         rows = [{key: value for key, value in row.items() if key != 'lanes'}
-                for row in reversed(result['sessions']) if status is None or row['status'] == status]
+                for row in reversed(result['sessions']) if (status is None or row['status'] == status)
+                and needs_review in (None, row['needs_review'])]
         return {'period': result['summary']['period'], **_page('sessions', rows, offset, limit)}
 
     @server.tool(annotations=_READ)
@@ -160,14 +162,14 @@ EntryRefs = Annotated[list[tuple[str, str]], Field(min_length=1, max_length=100)
 class LabelSessions(ToolInput):
     op: Literal['label']
     sessions: SessionRefs
-    task_id: str | None
+    task_id: str | None = Field(description='Task, or a project for work on none of its tasks. Another project moves the part there.')
     project_id: str | None = Field(None, description='Only label this part of the sessions; "none" is a part without a project')
 
 
 class IgnoreProject(ToolInput):
     op: Literal['ignore']
     sessions: SessionRefs
-    project_id: str = Field(description='Project the sessions were not work on, despite matching evidence')
+    project_id: str = Field(description='Project the sessions were not work on, despite matching evidence, or "none" for sessions outside any which were not work')
 
 
 class ExcludeSessions(ToolInput):
@@ -185,7 +187,7 @@ class AddSession(ToolInput):
     op: Literal['add']
     start: str
     end: str
-    task_id: str | None
+    task_id: str | None = Field(description='Task or project')
 
 
 class MoveSession(ToolInput):
@@ -232,7 +234,7 @@ def _write_tools(server: FastMCP, workspace: Workspace) -> None:
 
     @server.tool(annotations=_WRITE)
     def delete_task(task: TaskRef) -> dict[str, Any]:
-        """Delete a task by ID and revision. Prefer archiving if it should keep matching."""
+        """Delete a task by ID and revision. Its subtasks move to its parent. Prefer archiving if it should keep matching."""
         return apply('tasks', task.model_dump() | {'deleted': True})
 
     @server.tool(annotations=_WRITE)
@@ -265,7 +267,7 @@ def _write_tools(server: FastMCP, workspace: Workspace) -> None:
     @server.tool(annotations=_WRITE)
     def edit_session(edit: SessionEdit) -> dict[str, Any]:
         """Label, clear (label with null), ignore a project in, include/exclude, reset, merge, add, move or split a session.
-        A label applies to the projects of its task, unless limited to one project of the session.
+        A label applies to the project of its task, or moves the session there if it has none of it, unless limited to one project of the session.
         Get each selected session's current revision first. Add, move and merge can trim overlapping edits.
         Use ISO timestamps with offsets (otherwise interpreted in the report timezone)."""
         body = edit.model_dump(exclude={'session', 'sessions'})
