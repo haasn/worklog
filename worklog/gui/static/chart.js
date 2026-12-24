@@ -1,9 +1,9 @@
 import {el, svg} from './dom.js';
-import {navigate, project, selected, state, task, timezone, tint} from './state.js';
+import {isDivided, navigate, project, selected, state, task, timezone, tint} from './state.js';
 import {formatDate, hours, timeLabel} from './time.js';
 
 const HEIGHT = 240;
-const MARGIN = {top: 18, right: 8, bottom: 26, left: 40};
+const MARGIN = {top: 18, right: 8, bottom: 26, left: 54};
 const SERIES = 8;
 // Reused so that a new chart can be drawn, and focused, before it is measured.
 let width = 0;
@@ -18,9 +18,9 @@ const duration = elapsed => elapsed.reduce((total, {seconds}) => total + seconds
 /** Name a project or task, or work on none of those below the selected one. */
 export function taskEntry(id, divided) {
   const row = task(id) ?? project(id);
-  const special = {several: 'Several tasks', none: 'None'};
+  const special = {several: 'Several tasks', none: 'No task'};
   // Neutral, as subtasks can look much like the task above them.
-  if (divided && row && row === selected()) return {id, label: 'None', color: 'var(--stripe)'};
+  if (divided && row && row === selected()) return {id, label: 'No task', color: 'var(--stripe)'};
   return {id, label: row?.name ?? special[id] ?? id, color: tint(row)};
 }
 
@@ -40,7 +40,7 @@ function columnSeries(columns) {
   for (const {tasks} of columns) {
     for (const [id, seconds] of Object.entries(tasks)) totals.set(id, (totals.get(id) ?? 0) + seconds);
   }
-  return seriesOf([...totals].map(([id, seconds]) => ({...taskEntry(id, totals.size > 1), seconds})))
+  return seriesOf([...totals].map(([id, seconds]) => ({...taskEntry(id, isDivided()), seconds})))
     .map(({items, ...series}) => ({...series, ids: items.map(({id}) => id)}));
 }
 

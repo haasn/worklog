@@ -44,7 +44,7 @@ const change = (message, ...steps) => edit(message, ...steps).catch(() => {});
 /**
  * Choose the task of whole sessions, or only of their parts in the project `owner` or which are `undecided`.
  *
- * This goes down from the projects. None stays where it is, which at the top means that it was not work.
+ * This goes down from the projects. No task stays where it is, which at the top means that it was not work.
  */
 function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
   const parts = sessions.flatMap(item => item.parts).filter(part => undecided ? part.needs_review : owner === undefined || part.project_id === owner);
@@ -72,12 +72,12 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
   /** Show one level, but search in all of them. */
   const find = items => text => text ? rows.map(row => entry(row, pathName(row))).filter(item => item.label.toLowerCase().includes(text.toLowerCase())) : items;
   const level = row => ({title: pathName(row), create: create(row), items: find([
-    {label: 'None', below: `Stays on ${row.name}`, unlikely: true, checked: parts.length > 0 && parts.every(part => part.labelled && nodeOf(part) === row), pick: () => assign(row)},
+    {label: 'No task', below: `Stays on ${row.name}`, unlikely: true, checked: parts.length > 0 && parts.every(part => part.labelled && nodeOf(part) === row), pick: () => assign(row)},
     ...below(row).map(child => entry(child))])});
   const known = [...owners].filter(id => project(id));
   const name = [...new Set(parts.map(partName))].join(' or ');
   const outside = owners.size > 0 && [...owners].every(id => !id);
-  const none = !onpick && (owner || undecided || outside) && {label: 'None', unlikely: true,
+  const none = !onpick && (owner || undecided || outside) && {label: 'No task', unlikely: true,
     below: outside ? 'This was not work' : known.length === owners.size ? `This was not work on ${name}` : 'This was not work on any of these tasks',
     pick: () => change(outside ? 'Not counted as work' : known.length === owners.size ? `Not counted as ${name}` : 'Not counted for these tasks',
       ['session', {op: 'ignore', ids, ...(outside ? {project_id: 'none'} : scope)}])};
@@ -161,7 +161,7 @@ const describe = session => [
 function taskButton(session, part, focusPrefix) {
   const chosen = task(part.task_id);
   const names = candidateNames(part);
-  const label = taskName(chosen) ?? (names ? `${names}?` : part.labelled ? 'None' : '+ Task');
+  const label = taskName(chosen) ?? (names ? `${names}?` : part.labelled ? 'No task' : '+ Task');
   return el('button', {type: 'button', 'data-focus': `${focusPrefix}task-${session.start}-${part.project_id}-${part.task_id}`,
     'aria-label': session.parts.length > 1 ? `${label}, ${partName(part)}` : null, 'aria-haspopup': 'listbox',
     title: chosen && part.needs_review ? 'Choose which part of this it was' : null,
@@ -170,10 +170,10 @@ function taskButton(session, part, focusPrefix) {
   chosen && dot(tint(chosen)), label);
 }
 
-const partName = part => part.project_id === 'excluded' ? 'Excluded' : project(part.project_id)?.name ?? (part.project_id ? 'Several tasks' : 'None');
+const partName = part => part.project_id === 'excluded' ? 'Excluded' : project(part.project_id)?.name ?? (part.project_id ? 'Several tasks' : 'No task');
 
 function projectName(session, part) {
-  if (session.status === 'unclaimed') return el('span', {class: 'muted'}, session.hints.map(hint => hint.replace(/^(org|com|dev)\.([^.]+\.)*/, '')).join(', ') || 'None');
+  if (session.status === 'unclaimed') return el('span', {class: 'muted'}, session.hints.map(hint => hint.replace(/^(org|com|dev)\.([^.]+\.)*/, '')).join(', ') || 'No task');
   const row = project(part.project_id);
   return row ? el('span', {class: 'project-name'}, dot(row.color), row.name) : el('span', {class: 'muted'}, partName(part));
 }
@@ -220,7 +220,7 @@ function pickEntryProject(anchor, entries) {
     items: [
       ...currentProjects().map(row => ({label: row.name, color: row.color, checked: projects.includes(row.id),
         pick: () => change(`Moved to ${row.name}`, ['entries', {refs, project_id: row.id}])})),
-      {label: 'None', heading: 'Change', pick: () => change('Removed the task', ['entries', {refs, project_id: null}])},
+      {label: 'No task', heading: 'Change', pick: () => change('Removed the task', ['entries', {refs, project_id: null}])},
       ...(overridden ? [{label: 'Back to automatic', heading: 'Change', pick: () => change('Back to automatic', ['entries', {refs}])}] : []),
     ],
   });

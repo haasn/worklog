@@ -4,7 +4,6 @@
 .brand:hover { text-decoration: none; }
 .brand .accent { color: var(--text-2); }
 .nav-group { display: grid; align-content: start; gap: 2px; min-width: 0; }
-.nav-group h2 { margin: 5px 8px 4px; color: var(--text-2); font-size: .75rem; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
 .nav-item { display: flex; align-items: center; }
 .nav-item { gap: .45rem; width: 100%; min-height: 0; padding: 6px 8px; border: 0; border-radius: 7px; color: var(--text); text-align: start; }
 .nav-node { display: flex; align-items: center; min-width: 0; padding-inline-start: calc(var(--depth, 0) * .95rem); }
@@ -19,6 +18,7 @@
 .nav-name { flex: 1; min-width: 2rem; overflow: hidden; text-overflow: ellipsis; }
 .nav-item .sum { flex: none; color: var(--text-2); font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .nav-count { flex: none; margin-inline-start: auto; border-radius: 99px; padding: 0 6px; background: var(--warn-bg); color: var(--warn); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.nav-add { color: var(--primary); font-size: 13px; }
 .nav-archived .nav-item:not([aria-current]) { opacity: .65; }
 .nav-archive { justify-self: start; min-height: 30px; padding: 2px 8px; font-size: 13px; }
 .quick-links { width: min(20rem, calc(100vw - 3rem)); }
@@ -179,7 +179,7 @@ a.stat:hover { border-color: var(--primary); text-decoration: none; }
 .pie-legend .swatch { flex: none; }
 .pie-label { flex: 1; min-width: 0; margin-inline-end: 8px; overflow-wrap: anywhere; }
 .pie-label a { color: inherit; }
-.pie-share { width: 2.6rem; text-align: end; }
+.pie-share { width: 3rem; text-align: end; }
 
 .settings-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
 .settings-section + .settings-section { margin-top: 6px; }
