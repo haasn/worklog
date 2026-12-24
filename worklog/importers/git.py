@@ -112,13 +112,16 @@ FORMAT = '%x01%H%x02%s%x02%(trailers:only,unfold)'
 OVERLAP = timedelta(days=60)
 
 
-def run_git(git: Path, *args: str, stdin: Iterable[str] = ()) -> str:
+def run_git(git: Path, *args: str, stdin: Iterable[str] = (), timeout: float | None = None) -> str:
     # Ignore any repository chosen by the caller, as in a hook.
     env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
     # Do not download objects missing from a partial clone.
-    result = subprocess.run(['git', f'--git-dir={git}', *args], input='\n'.join([*stdin, '']).encode(),
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            env=env | {'GIT_NO_LAZY_FETCH': '1'})
+    try:
+        result = subprocess.run(['git', f'--git-dir={git}', *args], input='\n'.join([*stdin, '']).encode(),
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                env=env | {'GIT_NO_LAZY_FETCH': '1'}, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise ValueError(f'git {args[0]} took too long in {git}') from None
     if result.returncode:
         raise ValueError(f'git {args[0]} failed in {git}')
     return result.stdout.decode('utf-8', 'replace')

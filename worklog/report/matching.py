@@ -93,6 +93,8 @@ def _expand(event: Event) -> tuple[Event, tuple[Attribute, ...]]:
             rest = {key: value for key, value in data.items() if key not in ('program', 'args')}
             event = {**event, 'data': rest | dict(zip(('program', 'args'), command.split(None, 1)))}
         return event, (('data.command', command),)
+    if 'current_dir' in data:
+        return {**event, 'data': {key: value for key, value in data.items() if key != 'current_dir'} | {'cwd': data['current_dir']}}, ()
     return event, ()
 
 
@@ -253,6 +255,46 @@ def link_visits(items: list[Entry]) -> list[Entry]:
             if 'data.item_title' in found:
                 event['data'] = data | {'item_title': found['data.item_title']}
             entry = entry._replace(event=event, attributes=entry.attributes + tuple(found.items()))
+        result.append(entry)
+    return result
+
+
+def locate(items: list[Entry]) -> list[Entry]:
+    """Add the Git worktree of the directory to agent prompts and the windows of editors, if its reflog is known.
+
+    The reflog also has the branch at the time, unless it was recorded.
+    """
+    logs: dict[tuple[str, str], dict[str | None, list[tuple[int, str | None]]]] = defaultdict(lambda: defaultdict(list))
+    for entry in items:
+        event = entry.event
+        if event['source'] == 'git' and event['type'] != 'git.authored' and 'project' in event:
+            logs[event['machine'], event['project']][event.get('data', {}).get('worktree')].append((entry.start, event.get('branch')))
+    owners: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for (machine, project), names in logs.items():
+        for name in names.keys() - {None}:
+            owners[machine, name].add(project)
+    result = []
+    for entry in items:
+        event, data = entry.event, entry.event.get('data', {})
+        directory = data.get('cwd') if event['type'].startswith('agent.') else data.get('directory') if 'file' in data else None
+        if isinstance(directory, str) and 'worktree' not in data:
+            machine, project = event['machine'], _value(entry, 'project')
+            parts = PurePosixPath(directory).parts[::-1]
+            if (machine, project) in logs:
+                name = next((part for part in parts if part in logs[machine, project]), None)
+            else:  # A worktree outside of its repository, or a title with only its name.
+                name = next((part for part in parts if len(owners.get((machine, part), ())) == 1), None)
+                if name:
+                    project, = owners[machine, name]
+                    entry = entry._replace(attributes=(('project', project), *(
+                        (field, value) for field, value in entry.attributes if field != 'project')))
+            if name:
+                event = event | {'data': data | {'worktree': name}}
+                entry = entry._replace(event=event, attributes=entry.attributes + (('data.worktree', name),))
+            log = logs.get((machine, project), {}).get(name, [])
+            number = bisect_right(log, entry.start, key=lambda change: change[0])
+            if 'branch' not in event and number and (branch := log[number - 1][1]):
+                entry = entry._replace(event=event | {'branch': branch}, attributes=entry.attributes + (('branch', branch),))
         result.append(entry)
     return result
 

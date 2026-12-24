@@ -33,10 +33,13 @@ Each entry records its local ref update time, the main repository directory name
 
 - `branch` is derived from later checkouts in the same log, or else the current branch. A rebase belongs to the branch it returns to. It is missing with a detached `HEAD`; `data.worktree` names the linked worktree.
 - New commits have their `data.subject`, up to 64 changed `data.files`, and the trailers `data.fixes`, `data.closes` and `data.see-also`. `data.component` is the prefix of a subject like `component: title`, split at commas. Commits which no longer exist have none of these.
+- Agent prompts and Zed windows without a recorded branch get the one their directory was on, according to these entries. This only affects reports.
 - To record other trailers, list all of them with `worklog config git trailers=fixes,reviewed-by`. Commits which are already imported only get the new ones with `worklog import git --rescan`, and keep any others.
 
 - With `identities`, your commits in any ref are also recorded as `git.authored`, at their author date. Unlike reflogs, these don't expire. All copies of a commit count once.
 - Trailers are often only added in the end. With `worklog config git inherit=sponsored-by`, reports apply that trailer to earlier versions of a commit with the same subject, and to branches where it is typical, but never to `master` or `main`. Agent prompts get it if the closest commits of the project within 30 minutes before and after them have it. This doesn't change the journal.
+
+The dashboard looks up hashes in commands and prompts in the same repositories when you click them. This is only shown: mentioning a commit of another project or branch does not make it part of the session.
 
 Each worktree resumes independently. Rewritten logs are replayed; expired entries cannot be recovered unless previously imported. Identical transitions of the same kind within a second are distinguished by occurrence. Moving the main repository changes the log identities and can cause reimports.
 
@@ -73,9 +76,9 @@ Each retained invocation produces an `editor.command` point. `data.command` is t
 
 The first poll covers all available history. Subsequent polls resume at complete lines, including in older Pi sessions that have been reopened. The default paths respect `CLAUDE_CONFIG_DIR` and `PI_CODING_AGENT_DIR`.
 
-Each recorded submission produces one `agent.prompt` or `agent.command` point. Commands include inputs starting with `/` or `!` and Pi's `bashExecution` messages. `data.cwd` is the directory and `data.text` the first 4096 characters of the input, without pasted content or outputs. No project or Git branch is inferred from today's checkout.
+Each recorded submission produces one `agent.prompt` or `agent.command` point. Commands include inputs starting with `/` or `!` and Pi's `bashExecution` messages. `data.cwd` is the directory and `data.text` the first 4096 characters of the input, without pasted content or outputs. The importers don't infer a project or Git branch from today's checkout.
 
-- Claude Code: `history.jsonl` captures interactive input and its recorded project directory. This avoids treating transcript tool results as user messages. To read several config directories, such as for another account, list all of them with `worklog config claude path=~/.claude,~/work/claude`. A missing one is reported as an error after reading the others.
+- Claude Code: `history.jsonl` captures interactive input and its recorded project directory. This avoids treating transcript tool results as user messages. If the transcript of the conversation still exists, the closest message within 5 minutes tells the `branch`, and `data.current_dir` if Claude has moved to another directory. Nothing else is read from it. A detached `HEAD` has no branch. Reports use the current directory as `data.cwd`. To read several config directories, such as for another account, list all of them with `worklog config claude path=~/.claude,~/work/claude`. A missing one is reported as an error after reading the others.
 - Pi: the session header supplies the starting directory, not the directory of each tool call. The importer skips assistant, tool and custom messages, and pre-fork history copied into new sessions. Pi can store programmatic inputs as user messages and omit UI-only commands. These histories cannot prove a human typed each entry or recover commands never saved.
 
 ## Forge profiles and API tokens
