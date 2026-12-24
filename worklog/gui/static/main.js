@@ -5,14 +5,14 @@ import {fieldName, pickAttribute, pickValue} from './fields.js';
 import {ambiguityButton, branchPanel, editLabel, firstRun, suggestionPanel} from './labels.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
+import {pie} from './pie.js';
 import {sessionDays} from './sessions.js';
 import {sourceList} from './sources.js';
-import {currentToast, defaultGroup, dismiss, edit, filters, isWithin, link, load, navigate, onChange, page, pathOf, project, projectOf, query, refresh, select, selected, sortTasks, state, subtasks, task, tint} from './state.js';
+import {currentToast, dismiss, edit, filters, groupBy, isWithin, link, load, navigate, onChange, page, pathOf, project, projectOf, query, refresh, select, selected, sortTasks, state, subtasks, task, tint} from './state.js';
 import {countSessions} from './text.js';
-import {formatDate, hours} from './time.js';
+import {hours} from './time.js';
 
 const pages = {report: 'All tasks', settings: 'Settings'};
-const groupings = {project: 'Project', task: 'Task', subtask: 'Subtask', day: 'Day', month: 'Month', year: 'Year', source: 'Source', machine: 'Machine', repository: 'Repository', branch: 'Branch'};
 const byId = id => document.getElementById(id);
 
 function filterBar() {
@@ -49,79 +49,6 @@ function totals() {
     sums.excluded_seconds > 0 && tileLink({...select(), project: 'excluded'}, 'report', tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
 }
 
-const BREAKDOWN_ROWS = 10;
-// The grouping whose rows are all shown, kept when an edit renders the page again.
-let allRows = null;
-
-function breakdown() {
-  const {summary} = state.report;
-  const groups = summary.group_by;
-  const choose = position => el('button', {type: 'button', 'data-focus': `group-${position}`, 'aria-haspopup': 'listbox', class: 'report-select',
-    'aria-label': `${position ? 'Then by' : 'Group by'}${groups[position] ? `: ${groupings[groups[position]]}` : '…'}`, onclick: event => {
-    const set = name => {
-      const next = [...groups];
-      if (name) next[position] = name;
-      else next.splice(position, 1);
-      navigate({group_by: next.join() === defaultGroup() ? null : next.join()});
-    };
-    openPicker(event.currentTarget, {label: 'Group by', placeholder: 'Group by…', items: [
-      ...Object.entries(groupings).filter(([key]) => key === groups[position] || !groups.includes(key))
-        .map(([key, label]) => ({label, checked: key === groups[position], pick: () => set(key)})),
-      ...(position > 0 && groups[position] ? [{label: 'Nothing else', pick: () => set(null)}] : [])]});
-  }}, groupings[groups[position]] ?? 'Then by…');
-  const cell = (row, key) => {
-    const value = row.group[key];
-    const record = {project, task, subtask: task}[key]?.(row[`${key}_id`]);
-    if (key === 'subtask') {
-      if (value != null) return link({task: record?.id ?? value, subtask: null}, 'report', record && dot(tint(record)), value);
-      return row.task_id && subtasks(row.task_id).length ? link({subtask: 'none', task: row.task_id}, 'report', 'No subtask') : el('span', {class: 'muted'}, '—');
-    }
-    if (row.project_id === 'several' && key === 'project') return el('span', null, value);
-    if (key === 'day') return link({date: value, after: null, before: null}, 'report', formatDate(value, {weekday: 'short', day: 'numeric', month: 'short'}));
-    if (key === 'month' || key === 'year') return link({date: value, after: null, before: null}, 'report', key === 'year' ? value : formatDate(value, {month: 'long', year: 'numeric'}));
-    if (value == null) return key === 'task' ? link({subtask: 'none', ...(row.project_id && {project: row.project_id})}, 'report', task(query().get('task')) ? 'No subtask' : 'No task') : el('span', {class: 'muted'}, key === 'project' ? 'No project' : '—');
-    if (value === '(multiple)') return el('span', {class: 'muted'}, 'Several');
-    return link({[key]: record?.id ?? value, ...(key === 'task' && {subtask: null})}, 'report', record && dot(tint(record)), value);
-  };
-  const calendar = groups.some(key => ['day', 'month', 'year'].includes(key));
-  const rows = calendar ? summary.rows : [...summary.rows].sort((a, b) => b.rounded_seconds - a.rounded_seconds);
-  const longest = rows.reduce((max, row) => Math.max(max, row.rounded_seconds), 1);
-  const colorBy = groups.findLast(key => ['project', 'task', 'subtask'].includes(key));
-  const bar = row => {
-    if (!row.rounded_seconds) return null;
-    const node = el('span', {class: 'bar'});
-    node.style.width = `${100 * row.rounded_seconds / longest}%`;
-    const owner = colorBy && (task(row.subtask_id ?? row.task_id) ?? (colorBy !== 'project' && selected()) ?? project(row.project_id));
-    node.style.background = owner ? tint(owner) : 'var(--primary)';
-    return node;
-  };
-  // Hiding only a few would not save any space.
-  const long = rows.length > BREAKDOWN_ROWS + 2;
-  const body = el('tbody', null, rows.map(row => el('tr', null, groups.map(key => el('td', null, cell(row, key))),
-    el('td', {class: 'bar-cell', 'aria-hidden': 'true'}, bar(row)), el('td', {class: 'number'}, el('strong', null, hours(row.rounded_seconds))),
-    el('td', {class: 'number muted'}, hours(row.actual_seconds)), el('td', {class: 'number muted'}, row.session_count))));
-  const more = long && el('button', {type: 'button', class: 'accent breakdown-more', 'data-focus': 'breakdown-more', onclick: () => {
-    allRows = allRows === groups.join() ? null : groups.join();
-    showRows();
-  }});
-  function showRows() {
-    const all = allRows === groups.join();
-    [...body.children].forEach((row, index) => { row.hidden = !all && index >= BREAKDOWN_ROWS; });
-    more.textContent = all ? 'Show fewer' : `Show ${(rows.length - BREAKDOWN_ROWS).toLocaleString()} more`;
-    more.setAttribute('aria-expanded', String(all));
-  }
-  if (long) showRows();
-  return el('section', {class: 'card breakdown', 'aria-labelledby': 'breakdown-title'},
-    el('header', {class: 'breakdown-header'}, el('h2', {id: 'breakdown-title'}, 'Time breakdown'),
-      el('div', {class: 'actions', role: 'group', 'aria-label': 'Group by'}, el('span', {class: 'muted'}, 'Group by'),
-        Array.from({length: Math.max(groups.length, 2)}, (_, position) => choose(position)))),
-    el('div', {class: 'breakdown-scroll'}, el('table', null,
-      el('thead', null, el('tr', null, groups.map(key => el('th', {scope: 'col'}, groupings[key])),
-        el('th', {class: 'bar-cell', 'aria-hidden': 'true'}), el('th', {scope: 'col', class: 'number'}, 'Rounded'), el('th', {scope: 'col', class: 'number'}, 'Actual'),
-        el('th', {scope: 'col', class: 'number'}, 'Sessions'))),
-      body)), more);
-}
-
 /** Name what the report is about, one entry for each level, or nothing if that is everything. */
 function subject() {
   const params = query();
@@ -155,7 +82,7 @@ function reportPage() {
   const divided = row && ('config' in row || subtasks(row.id).length > 0) && row;
   const visible = outside || sessions.some(item => item.status !== 'unclaimed' || item.needs_review);
   return [toolbar(reportTitle()), totals(),
-    outside && suggestionPanel(), visible && el('div', {class: 'report-overview'}, chart(), summary.rows.length > 0 && breakdown()),
+    outside && suggestionPanel(), visible && el('div', {class: 'report-overview'}, chart(groupBy() !== 'task'), pie()),
     divided && branchPanel(divided),
     visible ? sessionDays() : el('p', {class: 'card empty'}, 'Nothing here. Try another period or remove a filter.')];
 }

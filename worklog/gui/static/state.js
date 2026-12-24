@@ -80,17 +80,36 @@ export function sortTasks(rows) {
   });
 }
 
-/** Divide the report of a project or task by those below it. */
-export const defaultGroup = () => {
+/** What the time can be divided by. */
+export const groupings = {task: 'Task', source: 'Source', machine: 'Machine', repository: 'Repository', branch: 'Branch'};
+
+/** Whether the report has a level below what is selected. */
+export function isDivided() {
+  const params = query();
+  if (params.has('subtask') || params.get('task') === 'none') return false;
+  // Only the report says which tasks have others below them.
   const row = state.report && selected();
-  return row && subtasks(row.id).length ? 'task' : 'project';
-};
+  return row ? subtasks(row.id).length > 0 : !state.report || !params.has('project') && !params.has('task');
+}
+
+export const defaultGroup = () => isDivided() ? 'task' : state.report && selected() ? 'branch' : 'source';
+
+/** What the time is divided by. Links can also have the former or several groupings. */
+export function groupBy() {
+  const named = (query().get('group_by') ?? '').split(',').map(name => ['project', 'subtask'].includes(name) ? 'task' : name)
+    .find(name => Object.hasOwn(groupings, name));
+  return named && (named !== 'task' || isDivided()) ? named : defaultGroup();
+}
 
 function reportQuery() {
   const params = query();
-  if (!params.has('group_by')) params.set('group_by', defaultGroup());
+  const group = groupBy();
+  params.set('group_by', group === 'task' && !params.has('project') && !params.has('task') ? 'project' : group);
   return params;
 }
+
+/** Whether the report is divided differently, as what is below the selected task was not known or has changed. */
+const isOutdated = () => state.report.summary.group_by.join() !== reportQuery().get('group_by');
 
 export function href(changes, target = page()) {
   const params = query();
@@ -121,7 +140,6 @@ export function link(changes, target, ...content) {
 export async function load() {
   request?.abort();
   const controller = request = new AbortController();
-  const known = !!state.report;
   state.busy = true;
   update();
   try {
@@ -135,8 +153,7 @@ export async function load() {
   if (request === controller) {
     request = undefined;
     state.busy = false;
-    // Only the report says whether the task has subtasks to group by.
-    if (!known && state.report && !query().has('group_by') && defaultGroup() !== state.report.summary.group_by.join()) load();
+    if (!state.error && isOutdated()) load();
     else update();
   }
 }
@@ -186,6 +203,7 @@ export function edit(message, ...steps) {
         state.report = results.at(-1).report;
         state.error = null;
         loadedAt = Date.now();
+        if (isOutdated()) load();
       } else load();
     }
     if (failure) {

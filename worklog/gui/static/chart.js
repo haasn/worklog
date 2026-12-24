@@ -12,25 +12,33 @@ const formats = {day: {long: {weekday: 'long', day: 'numeric', month: 'long'}, s
   month: {long: {month: 'long', year: 'numeric'}, short: {month: 'short'}}, year: {long: {year: 'numeric'}, short: {year: 'numeric'}}};
 const duration = elapsed => elapsed.reduce((total, {seconds}) => total + seconds, 0);
 
-/** The tasks by their total, the largest at the bottom. The smallest share a color if there are many. */
-function seriesOf(columns) {
+/** Name a project or task, or work on none of those below the selected one. */
+export function taskEntry(id, divided) {
+  const row = task(id) ?? project(id);
+  const special = {several: 'Several tasks', none: 'None'};
+  // Neutral, as subtasks can look much like the task above them.
+  if (divided && row && row === selected()) return {id, label: 'None', color: 'var(--stripe)'};
+  return {id, label: row?.name ?? special[id] ?? id, color: tint(row)};
+}
+
+/** Sort entries by their time, the longest first. The shortest share a color if there are many. */
+export function seriesOf(entries) {
+  const sorted = entries.filter(({seconds}) => seconds > 0).sort((a, b) => Math.round(b.seconds - a.seconds) || (a.id < b.id ? -1 : 1));
+  const shown = sorted.length > SERIES ? sorted.slice(0, SERIES - 1) : sorted;
+  const series = shown.map(item => ({label: item.label, color: item.color, items: [item]}));
+  const rest = sorted.slice(shown.length);
+  if (rest.length) series.push({label: 'Other', color: 'var(--several)', items: rest});
+  return series;
+}
+
+/** The tasks in all columns, the one with the longest total at the bottom. */
+function columnSeries(columns) {
   const totals = new Map();
   for (const {tasks} of columns) {
     for (const [id, seconds] of Object.entries(tasks)) totals.set(id, (totals.get(id) ?? 0) + seconds);
   }
-  const ids = [...totals].filter(([, seconds]) => seconds > 0).sort(([, a], [, b]) => b - a).map(([id]) => id);
-  const special = {several: 'Several tasks', none: 'None'};
-  const above = selected();
-  const shown = ids.length > SERIES ? ids.slice(0, SERIES - 1) : ids;
-  const series = shown.map(id => {
-    const row = task(id) ?? project(id);
-    // What is on none of the tasks below.
-    const own = row && row === above && ids.length > 1;
-    return {label: own ? 'None' : row?.name ?? special[id] ?? id, color: tint(row), ids: [id]};
-  });
-  const rest = ids.slice(shown.length);
-  if (rest.length) series.push({label: 'Other', color: 'var(--several)', ids: rest});
-  return series;
+  return seriesOf([...totals].map(([id, seconds]) => ({...taskEntry(id, totals.size > 1), seconds})))
+    .map(({items, ...series}) => ({...series, ids: items.map(({id}) => id)}));
 }
 
 /** Divide the elapsed time of a column by which series were worked on at once, so that each stays together. */
@@ -125,9 +133,10 @@ function draw({unit, columns}, series, tip) {
   return root;
 }
 
-export function chart() {
+/** Show the hours over time. The `legend` can be left out if another chart has it. */
+export function chart(legend) {
   const data = state.report.chart;
-  const series = seriesOf(data.columns);
+  const series = columnSeries(data.columns);
   if (data.columns.length < 2 || !series.length) return null;
   const plot = el('div', {class: 'plot'});
   const tip = el('div', {class: 'tip', hidden: true});
@@ -143,7 +152,7 @@ export function chart() {
   observer.observe(plot);
   return el('figure', {class: 'card chart', onpointerleave: () => { tip.hidden = true; }},
     el('figcaption', null, el('h2', {title: 'The height is the elapsed time. Colors side by side were worked on at the same time, and each counts in full.'}, `Hours per ${data.unit}`),
-      series.length > 1 && el('div', {class: 'legend'}, series.map(({label, color}) => {
+      legend && series.length > 1 && el('div', {class: 'legend'}, series.map(({label, color}) => {
         const key = el('span', {class: 'swatch'});
         key.style.background = color;
         return el('span', null, key, label);
