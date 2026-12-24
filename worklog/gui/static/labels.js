@@ -47,11 +47,11 @@ const matchesBranch = (patterns, branch) => (patterns.branch ?? []).some(regex =
 
 let overlapId = 0;
 
-/** Edit or create a project or task. The two only differ in what they relate to. */
+/** Edit or create a task, which is a project if it is not part of another one. They only differ in what they relate to. */
 export function editLabel(kind, record = {}) {
   const isTask = kind === 'tasks';
   const noun = isTask ? 'task' : 'project';
-  const title = `${record.id ? 'Edit' : 'New'} ${noun}`;
+  const title = `${record.id ? 'Edit' : 'New'} task`;
   const above = () => task(draft.parent) ?? project(draft.parent);
   const owner = () => above() && projectOf(above());
   const draft = {name: '', archived: false, patterns: {}, over: [], ...record};
@@ -78,7 +78,7 @@ export function editLabel(kind, record = {}) {
     el('summary', null, el('span', {class: 'spacer'}, 'Shared matches'), sharedStatus), sharedRows);
   review.addEventListener('toggle', () => { if (review.open) renderShared(); });
   const problem = el('p', {class: 'problem', role: 'alert', hidden: true});
-  const submit = el('button', {type: 'submit', class: 'primary'}, record.id ? 'Save changes' : `Create ${noun}`);
+  const submit = el('button', {type: 'submit', class: 'primary'}, record.id ? 'Save changes' : 'Create task');
   const archive = record.id && action(record.archived ? 'Unarchive' : 'Archive', 'quiet', toggleArchived);
 
   const linked = el('div', {class: 'label-scope'});
@@ -92,11 +92,18 @@ export function editLabel(kind, record = {}) {
   const projectHeading = heading('Also claims work from', 0, addProject);
 
   const nodeName = row => 'parent' in row ? `${projectOf(row)?.name ?? 'Deleted project'} › ${taskName(row)}` : row.name;
-  const parentChoice = isTask && dropdown({label: 'Choose a project…', value: draft.parent, items:
-    sortTasks([...state.report.projects, ...state.report.tasks]).filter(row => (!row.archived || row.id === record.parent) && projectOf(row) &&
+  // Projects are stored differently, so only a new task can still become one, or the other way around.
+  const parentChoice = (isTask || !record.id) && dropdown({label: 'Choose a task…', value: isTask ? draft.parent : '', items: [
+    ...(record.id ? [] : [{value: '', label: 'None (top level)'}]),
+    ...sortTasks([...state.report.projects, ...state.report.tasks]).filter(row => (!row.archived || row.id === record.parent) && projectOf(row) &&
       !(record.id && isWithin(row, task(record.id))))
-      .map(row => ({value: row.id, label: nodeName(row), color: tint(row)})),
+      .map(row => ({value: row.id, label: nodeName(row), color: tint(row)}))],
   onchange: value => {
+    if (isTask === !value) {
+      const chosen = draft.color !== newColor(above()) && {color: draft.color};
+      dialog.close();
+      return editLabel(value ? 'tasks' : 'projects', {name: name.value, patterns: draft.patterns, ...chosen, ...(value && {parent: value})});
+    }
     const unchanged = !record.id && draft.color === newColor(above());
     draft.parent = value;
     if (unchanged) color.value = draft.color = newColor(above());

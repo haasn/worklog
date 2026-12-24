@@ -138,7 +138,7 @@ function reportTitle() {
   const last = path.at(-1);
   if (typeof last === 'string' && path.length === 1) return last;
   const add = typeof last !== 'string' && el('button', {type: 'button', class: 'add title-add', 'data-focus': 'new', 'aria-haspopup': 'dialog',
-    title: last ? `New task in ${last.name}` : 'New project', 'aria-label': last ? `New task in ${last.name}` : 'New project',
+    title: last ? `New task in ${last.name}` : 'New task', 'aria-label': last ? `New task in ${last.name}` : 'New task',
     onclick: () => last ? editLabel('tasks', {parent: last.id}) : editLabel('projects')}, '+');
   if (!last) return [pages.report, add];
   return [path.map((row, index) => [index > 0 && el('span', {class: 'muted', 'aria-hidden': 'true'}, '›'),
