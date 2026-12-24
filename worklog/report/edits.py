@@ -51,7 +51,7 @@ def config_changes(ledger: Ledger, body: dict) -> list[ConfigChange]:
     result = [(tuple(item['table']), item['value'], item['expected']) for item in changes]
     deleted = {table[1] for table, value, _ in result if table[0] == 'project' and len(table) == 2 and value is None}
     edited = {table for table, _, _ in result}
-    for row in ledger.records['projects']:
+    for row in ledger.tree.projects:
         table = 'project', row['id']
         if table not in edited and not deleted.isdisjoint(row['over']):
             result.append(_over(row, [other for other in row['over'] if other not in deleted]))
@@ -96,7 +96,7 @@ def edit_task(ledger: Ledger, body: dict) -> list[Change]:
 
 def prefer_project(ledger: Ledger, body: dict) -> list[ConfigChange]:
     """Remember which project wins whenever both match."""
-    projects = {row['id']: row for row in ledger.records['projects']}
+    projects = {row['id']: row for row in ledger.tree.projects}
     if (body.keys() != {'project_id', 'over'} or not isinstance(body['over'], list)
             or not all(isinstance(project, str) for project in (body['project_id'], *body['over']))):
         raise ValueError('expected a project and the projects it takes precedence over')
@@ -120,7 +120,8 @@ def edit_entries(ledger: Ledger, body: dict) -> list[Change]:
     if 'project_id' not in body:
         return [('entries', {'id': row['id'], 'revision': row['revision'], 'deleted': True})
                 for ref in refs if (row := existing.get(tuple(ref))) is not None]
-    _check(ledger, 'projects', body['project_id'])
+    if body['project_id'] is not None and not any(row['id'] == body['project_id'] for row in ledger.tree.projects):
+        raise ValueError('project no longer exists')
     known = {entry.ref for entry in ledger.entries}
     changes = []
     for ref in refs:
@@ -129,11 +130,6 @@ def edit_entries(ledger: Ledger, body: dict) -> list[Change]:
         record = existing.get(tuple(ref), {'id': _identity('entry', *ref), 'ref': ref})
         changes.append(('entries', dict(record, project_id=body['project_id'])))
     return changes
-
-
-def _check(ledger: Ledger, kind: str, identity: str | None) -> None:
-    if identity is not None and not any(row['id'] == identity for row in ledger.records[kind]):
-        raise ValueError(f'{kind[:-1]} no longer exists')
 
 
 def find_session(ledger: Ledger, identity: object) -> sessions.Session:

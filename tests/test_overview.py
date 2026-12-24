@@ -9,16 +9,16 @@ POLICY = {'timezone': 'UTC', 'inactivity_grace': '10m', 'rounding': '30m'}
 
 
 class OverviewTest(unittest.TestCase):
-    def ledger(self, *activity, policy=POLICY, **records):
-        projects = [{'id': name, 'name': name.upper(), 'over': [], 'patterns': {'project': [f'^{name}$']}}
+    def ledger(self, *activity, policy=POLICY, projects=None, **records):
+        projects = projects or [{'id': name, 'name': name.upper(), 'over': [], 'patterns': {'project': [f'^{name}$']}}
                     for name in 'ab']
-        records = {'projects': projects, 'tasks': [], 'entries': [], 'sessions': [], 'exclude': []} | records
+        records = {'entries': [], 'sessions': [], 'exclude': []} | records | {'tasks': [*projects, *records.get('tasks', ())]}
         events = [{'v': 1, 'source': source, 'machine': source, 'id': f'{start}:{project}', 'type': 'work',
                    'ts': f'2026-{start}:00Z', 'duration': minutes * 60, 'project': project}
                   for start, minutes, project, source in activity]
         items = entries(events)
         owners = classify(items, records)
-        return Ledger(items, owners, build(items, owners, records, 600 * 10**6), records, policy, Tree(records['projects'], records['tasks']))
+        return Ledger(items, owners, build(items, owners, records, 600 * 10**6), records, policy, Tree(records['tasks']))
 
     def report(self, params, *activity, **kwargs):
         ledger = self.ledger(*activity, **kwargs)

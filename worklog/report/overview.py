@@ -62,7 +62,7 @@ def _find(tree: Tree, records: dict[str, list[dict]], kind: str, value: str) -> 
         return ''
     if kind == 'project' and value == EXCLUDED:
         return value
-    rows = records['projects'] if kind == 'project' else [*records['tasks'], *records['projects']]
+    rows = tree.projects if kind == 'project' else records['tasks']
     for matches in (lambda row: value == row['id'], lambda row: row['id'] in tree and value == tree.name(row['id']),
                     lambda row: value == row['name']):
         if found := [row['id'] for row in rows if matches(row)]:
@@ -99,7 +99,7 @@ def parse(params: Mapping[str, str], records: dict[str, list[dict]], policy: dic
         if key not in SELECTORS and not (key.startswith('data.') and all(key.split('.'))):
             raise ValueError(f'unknown report filter: {key!r}')
         filters.append(Matcher([{'id': key, 'match': [{'field': key, 'value': value}]}]))
-    tree = Tree(records['projects'], records['tasks'])
+    tree = Tree(records['tasks'])
     project, task = (_find(tree, records, kind, value) if value is not None else None for kind, value in (('project', project), ('task', task)))
     return Query(zone, start, end, groups, project, task, subtask is not None, tuple(filters))
 
@@ -148,7 +148,7 @@ def _path(ledger: Ledger, part: Part) -> tuple[str, ...]:
 
 def _needs_task(ledger: Ledger, session: Session, part: Part, time: int) -> bool:
     """Whether a part needs a decision, unless made by hand. It does until no task divides its work any further."""
-    if not time or not ledger.records['projects'] or is_settled(session, part):
+    if not time or not ledger.records['tasks'] or is_settled(session, part):
         return False
     path = _path(ledger, part)
     return not path or len(part.tasks) > 1 or bool(ledger.tree.children(path[-1]))
@@ -358,7 +358,7 @@ def report(ledger: Ledger, query: Query) -> dict:
     after = midnight(query.start, query.zone) if query.start is not None else None
     before = midnight(query.end, query.zone) if query.end is not None else None
     calendar = max((name for name in query.groups if name in CALENDAR), key=CALENDAR.__getitem__, default=None)
-    names = {row['id']: row['name'] for kind in ('projects', 'tasks') for row in ledger.records[kind]}
+    names = {row['id']: row['name'] for row in ledger.records['tasks']}
     names[SEVERAL] = 'Several projects'
     paths: dict[str, str] = {}
     selected = len(ledger.tree.path(query.task or query.project))

@@ -16,7 +16,7 @@ def record(identity, *patterns, **fields):
 
 class MatchingTest(unittest.TestCase):
     def classify(self, event, projects=(), tasks=(), overrides=(), exclude=()):
-        owners, = classify(entries([event]), {'projects': projects, 'tasks': tasks, 'entries': overrides,
+        owners, = classify(entries([event]), {'tasks': [*projects, *tasks], 'entries': overrides,
                                                'exclude': exclude})
         return set(owners.projects), set(owners.tasks)
 
@@ -106,8 +106,8 @@ class MatchingTest(unittest.TestCase):
 
     def converse(self, *rows, sessions=()):
         """Each prompt is `(conversation, hour, project, branch, text)`. Tasks match a branch or `T2` in the text."""
-        records = {'projects': [record('p', ('project', 'p')), record('q', ('project', 'q'))], 'exclude': [record('excluded', ('project', 'x'))],
-                   'tasks': [record('T1', ('branch', 'one'), parent='p'), record('T2', ('branch', 'two'), ('text', '.*T2.*'), parent='p')],
+        records = {'exclude': [record('excluded', ('project', 'x'))],
+                   'tasks': [record('p', ('project', 'p')), record('q', ('project', 'q')), record('T1', ('branch', 'one'), parent='p'), record('T2', ('branch', 'two'), ('text', '.*T2.*'), parent='p')],
                    'entries': [], 'sessions': list(sessions)}
         items = entries([event(f'desktop:{talk}:{number}', ts=f'2026-01-01T{hour:02d}:00:00Z',
                                type='agent.command' if text.startswith('/') else 'agent.prompt', data={'text': text},

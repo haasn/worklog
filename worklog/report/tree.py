@@ -6,25 +6,28 @@ from itertools import takewhile
 
 
 class Tree:
-    """Projects at the top, with tasks at any depth below them.
+    """Projects at the top, which have no parent, with tasks at any depth below them.
 
-    Tasks without a project, or with a cycle above them, are not part of it.
+    Tasks of a missing project, or with a cycle above them, are not part of it.
     """
 
-    def __init__(self, projects: Iterable[dict], tasks: Iterable[dict]):
-        self._rows = {row['id']: row for row in (*tasks, *projects)}
-        self._paths: dict[str, tuple[str, ...]] = {row['id']: (row['id'],) for row in projects}
-        self._divided = {row.get('parent') for row in tasks}
+    def __init__(self, rows: Iterable[dict]):
+        self._rows = {row['id']: row for row in rows}
+        self.projects = [row for row in self._rows.values() if row.get('parent') is None]
+        below = [row for row in self._rows.values() if row.get('parent') is not None]
+        self._paths: dict[str, tuple[str, ...]] = {row['id']: (row['id'],) for row in self.projects}
+        self._divided = {row['parent'] for row in below}
         self._children: dict[str, list[str]] = defaultdict(list)
-        for row in tasks:
+        for row in below:
             path = [row['id']]
-            while path[-1] not in self._paths and (parent := self._rows[path[-1]].get('parent')) in self._rows and parent not in path:
+            while path[-1] not in self._paths and (parent := self._rows[path[-1]]['parent']) in self._rows and parent not in path:
                 path.append(parent)
             if above := self._paths.get(path.pop()):
                 for node in reversed(path):
                     above = self._paths[node] = (*above, node)
             if not row.get('archived'):
-                self._children[row.get('parent')].append(row['id'])
+                self._children[row['parent']].append(row['id'])
+        self.tasks = [row for row in below if row['id'] in self._paths]
 
     def __contains__(self, node: object) -> bool:
         return node in self._paths

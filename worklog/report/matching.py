@@ -359,15 +359,15 @@ def index(items: Iterable[Entry]) -> Lookup:
 
 def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup | None = None) -> list[Owners]:
     """Decide who owns each entry. Pass the index of the same entries to only search for new patterns."""
-    projects = {project['id']: set(project['over']) for project in records['projects']}
-    tree = Tree(records['projects'], records['tasks'])
+    tree = Tree(records['tasks'])
+    projects = {project['id']: set(project['over']) for project in tree.projects}
     overrides = {tuple(entry['ref']): entry['project_id'] for entry in records['entries']
                  if entry['project_id'] is None or entry['project_id'] in projects}
     if found is None:
         found = index(items)
-    rows = [(kind, record) for kind in ('projects', 'exclude', 'tasks') for record in records[kind]
-            if kind != 'tasks' or record['id'] in tree]
-    rows += [('claims', {'id': ('claims', record['id']), 'patterns': claiming(record['patterns'])}) for kind, record in rows if kind == 'tasks']
+    rows = [(kind, record) for kind, found_records in (
+        ('projects', tree.projects), ('exclude', records['exclude']), ('tasks', tree.tasks)) for record in found_records]
+    rows += [('claims', {'id': ('claims', record['id']), 'patterns': claiming(record['patterns'])}) for record in tree.tasks]
     matches = found.find(record for _, record in rows)
     # Which records match each entry. Many entries have the same matches, so only decide once for those.
     groups: dict[int, list[tuple[int, bool]]] = defaultdict(list)
@@ -440,14 +440,14 @@ def converse(items: list[Entry], owners: list[Owners], records: dict[str, list[d
     directory, first get the project of the closest prompt, unless it is excluded. A task chosen by hand for a session also
     counts as the one of its prompts without a task, but not in other edited sessions, where it was not chosen.
     """
-    tree = Tree(records['projects'], records['tasks'])
+    tree = Tree(records['tasks'])
     talks: dict[str, list[int]] = defaultdict(list)
     for number, entry in enumerate(items):
         if entry.event['type'].startswith('agent.'):
             talks[_conversation(entry.event)].append(number)
     if found is None:
         found = index(items)
-    strong = {task: matches.strong for task, matches in found.find(records['tasks']).items()}
+    strong = {task: matches.strong for task, matches in found.find(tree.tasks).items()}
     chosen = {tuple(entry['ref']) for entry in records['entries']}
     labelled = _labelled(items, records, tree)
     result = list(owners)

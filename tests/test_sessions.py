@@ -39,7 +39,7 @@ class SessionsTest(unittest.TestCase):
         projects = [{'id': name, 'over': over.get(name, []), 'patterns': {'project': [f'^{name}$', '^ab$'] if name in 'ab' else [f'^{name}$']}} for name in 'abc']
         tasks = [{'id': name.upper(), 'parent': name, 'patterns': {'project': [f'^{name}$']}}
                  for name in tasks]
-        records = {'projects': projects, 'tasks': tasks, 'sessions': list(edits),
+        records = {'tasks': projects + tasks, 'sessions': list(edits),
                    'exclude': [{'id': 'excluded', 'patterns': {'project': ['^x$']}}],
                    'entries': [{'ref': [entry['source'], entry['id']], 'project_id': name} for entry, name in assigned]}
         items = entries(events)
@@ -184,7 +184,7 @@ class SessionsTest(unittest.TestCase):
         plain = event(0, 'a', kind='plain')
         projects = [{'id': name, 'over': [], 'patterns': {'project': [f'^{name}$']}} for name in 'ac']
         task = {'id': 'A', 'parent': 'a', 'patterns': {'type': ['^tagged$']}}
-        records = {'projects': projects, 'tasks': [task], 'entries': [], 'exclude': [], 'sessions': []}
+        records = {'tasks': [*projects, task], 'entries': [], 'exclude': [], 'sessions': []}
         for other, expected in (('a', ['A']), ('c', [None, 'A'])):
             items = entries([dict(plain, project=other), dict(event(9, other), type='plain'),
                              event(18, 'a', kind='tagged'), event(27, 'a'), event(36, 'a')])
@@ -260,7 +260,7 @@ class SessionsTest(unittest.TestCase):
                                    ((None, 'x', None, 'xy'), {('x',): 15, ('x', 'xy'): 5})):
             items = entries([event(5 * number, 'a', until=5 * number + 5, **({'branch': name} if name else {}))
                              for number, name in enumerate(branches)])
-            records = {'projects': projects, 'tasks': tasks, 'entries': [], 'exclude': [], 'sessions': []}
+            records = {'tasks': projects + tasks, 'entries': [], 'exclude': [], 'sessions': []}
             with self.subTest(branches=branches):
                 session, = build(items, classify(items, records), records, 10 * MINUTE)
                 self.assertEqual({tuple(sorted(part.tasks)): part.elapsed / MINUTE for part in session.parts}, expected)

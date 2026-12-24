@@ -789,10 +789,11 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
 
     With a cache, only build what has changed since the last call with it.
     """
-    roots = projects_of(Tree(records['projects'], records['tasks']))
+    tree = Tree(records['tasks'])
+    roots = projects_of(tree)
     refs = {tuple(entry['ref']) for entry in records['entries']}
     overridden = [index for index, entry in enumerate(entries) if entry.ref in refs] if refs else []
-    policy = grace, block, lead, {project['id']: set(project['over']) for project in records['projects']}
+    policy = grace, block, lead, {project['id']: set(project['over']) for project in tree.projects}
     previous = cache.segments if cache is not None and cache.policy == policy else {}
     latest = {}
     result: list[Session] = []

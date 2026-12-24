@@ -116,7 +116,15 @@ def _ambiguous(owners: Iterable[Owners]) -> dict[str, list[str]]:
 
 
 def _load_records(config: dict) -> dict[str, list[dict]]:
-    return {'projects': parse_projects(config), **store.load_records(data_path())}
+    records = store.load_records(data_path())
+    return records | {'tasks': [*({**row, 'parent': None} for row in parse_projects(config)), *records['tasks']]}
+
+
+def _by_kind(rows: Iterable[dict]) -> dict[str, list[dict]]:
+    result: dict[str, list[dict]] = {'projects': [], 'tasks': []}
+    for row in rows:
+        result['projects' if row['parent'] is None else 'tasks'].append(row)
+    return result
 
 
 class Workspace:
@@ -140,11 +148,10 @@ class Workspace:
         # Names and colors do not affect accounting.
         trailers = inherited(config)
         key: object = (self._journal.revision, sources(config).get('activitywatch'), trailers,
-                       [(row['id'], row['patterns'], row['over']) for row in records['projects']],
                        [(row['id'], row['patterns'], row['parent'], row['over']) for row in records['tasks']],
                        records['exclude'], records['entries'])
         if self._matches[0] != key:
-            self._reveal(trailers, Titles(config, records['projects'] + records['tasks'] + records['exclude']))
+            self._reveal(trailers, Titles(config, records['tasks'] + records['exclude']))
             _, entries, index = self._revealed
             self._matches = key, matching.classify(entries, records, index)
         _, entries, index = self._revealed
@@ -159,7 +166,7 @@ class Workspace:
         key = key, grace, block, lead, records['sessions']
         if self._sessions[0] != key:
             self._sessions = key, sessions.build(entries, owners, records, grace, block, lead, self._segments)
-        return Ledger(entries, owners, self._sessions[1], records, policy, Tree(records['projects'], records['tasks']))
+        return Ledger(entries, owners, self._sessions[1], records, policy, Tree(records['tasks']))
 
     def _reveal(self, trailers: Iterable[str], titles: Titles) -> None:
         """Update the entries, unless only rules which cannot affect them have changed."""
@@ -185,8 +192,7 @@ class Workspace:
 
     def catalog(self) -> dict:
         """Read task and project definitions without scanning the journal."""
-        records = _load_records(load_config())
-        return {kind: records[kind] for kind in ('projects', 'tasks')}
+        return _by_kind(_load_records(load_config())['tasks'])
 
     def _review(self, ledger: Ledger, params: Mapping[str, str]) -> dict:
         return overview.report(ledger, overview.parse(params, ledger.records, ledger.policy))
@@ -194,10 +200,9 @@ class Workspace:
     def _report(self, params: Mapping[str, str]) -> dict:
         ledger = self._ledger()
         result = self._review(ledger, params)
-        return result | {'config': settings.describe(load_config()),
-                         'ambiguous': _ambiguous(ledger.owners),
-                         'policy': ledger.policy, 'projects': ledger.records['projects'],
-                         'tasks': ledger.records['tasks'], 'exclude': ledger.records['exclude'][0]['patterns']}
+        return result | _by_kind(ledger.records['tasks']) | {
+            'config': settings.describe(load_config()), 'ambiguous': _ambiguous(ledger.owners),
+            'policy': ledger.policy, 'exclude': ledger.records['exclude'][0]['patterns']}
 
     def session(self, identity: str, *, reviewed: bool = False) -> dict:
         with self._lock:
@@ -260,8 +265,8 @@ class Workspace:
         found: dict[str, dict] = {}
         with self._lock:
             ledger = self._ledger()
-            matcher = Patterns(ledger.records['tasks'])
             tree = ledger.tree
+            matcher = Patterns(tree.tasks)
             if task and task not in tree:
                 raise ValueError('task no longer exists')
             path = tree.path(task)
@@ -275,7 +280,7 @@ class Workspace:
                 row['last'] = entry.start
                 row['projects'] |= owner.projects
                 row['task'] = row['task'] or any(
-                    other in tree and other not in path and {tree.root(other), *tree.over(other)} & owner.projects
+                    other not in path and {tree.root(other), *tree.over(other)} & owner.projects
                     for other in matcher(entry.event['source'], (('branch', name),)).best)
         rows = sorted((row for row in found.values() if pattern.search(row['branch'])), key=lambda row: -row['last'])
         return {'branches': [dict(row, last=stamp(row['last']), projects=sorted(row['projects'])) for row in rows]}
@@ -293,7 +298,7 @@ class Workspace:
             scope, over = _scope(ledger, draft)
             entries, owners, lookup = ledger.entries, ledger.owners, self._revealed[2]
             own = lookup.search(draft['patterns'])
-            rows = [row for row in ledger.records['projects'] if row['id'] != body.get('id')]
+            rows = [row for row in ledger.tree.projects if row['id'] != body.get('id')]
             others = Patterns(rows)
             overridden = {tuple(row['ref']) for row in ledger.records['entries']}
             claims = set().union(*lookup.search(claiming(draft['patterns'])))
