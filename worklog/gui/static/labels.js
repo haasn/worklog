@@ -1,11 +1,11 @@
 import {api, post} from './api.js';
 import {el} from './dom.js';
 import {excludeValue} from './exclude.js';
-import {fieldName, nextColor, patternName} from './fields.js';
+import {fieldName, newColor, nextColor, patternName} from './fields.js';
 import {addRegex, addValue, listPatterns, projectId, removeRegex, saveProjects, saveTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
 import {pickRule, regexText} from './rule-picker.js';
-import {edit, isWithin, keepFilter, link, pathOf, project, projectOf, sortTasks, state, task, taskName, timezone} from './state.js';
+import {edit, isWithin, keepFilter, link, pathOf, project, projectOf, sortTasks, state, task, taskName, timezone, tint} from './state.js';
 import {countSessions, plural} from './text.js';
 import {hours, timeLabel} from './time.js';
 import {dropdown, heading, showDialog} from './ui.js';
@@ -47,14 +47,15 @@ const matchesBranch = (patterns, branch) => (patterns.branch ?? []).some(regex =
 
 let overlapId = 0;
 
-/** Edit or create a project or task. The two only differ in what they relate to. */
+/** Edit or create a task, which is a project if it is not part of another one. They only differ in what they relate to. */
 export function editLabel(kind, record = {}) {
   const isTask = kind === 'tasks';
   const noun = isTask ? 'task' : 'project';
-  const title = `${record.id ? 'Edit' : 'New'} ${noun}`;
+  const title = `${record.id ? 'Edit' : 'New'} task`;
   const above = () => task(draft.parent) ?? project(draft.parent);
   const owner = () => above() && projectOf(above());
-  const draft = {name: '', color: nextColor(state.report[kind]), archived: false, patterns: {}, over: [], ...record};
+  const draft = {name: '', archived: false, patterns: {}, over: [], ...record};
+  draft.color ??= record.id ? null : newColor(above());
   const winners = new Map();
   const winner = id => {
     const own = !!record.over?.includes(id);
@@ -77,26 +78,35 @@ export function editLabel(kind, record = {}) {
     el('summary', null, el('span', {class: 'spacer'}, 'Shared matches'), sharedStatus), sharedRows);
   review.addEventListener('toggle', () => { if (review.open) renderShared(); });
   const problem = el('p', {class: 'problem', role: 'alert', hidden: true});
-  const submit = el('button', {type: 'submit', class: 'primary'}, record.id ? 'Save changes' : `Create ${noun}`);
+  const submit = el('button', {type: 'submit', class: 'primary'}, record.id ? 'Save changes' : 'Create task');
   const archive = record.id && action(record.archived ? 'Unarchive' : 'Archive', 'quiet', toggleArchived);
 
   const linked = el('div', {class: 'label-scope'});
   const inherited = () => above() ? pathOf(above()).flatMap(row => 'parent' in row ? row.over : []) : [];
-  const addProject = action('+ Project', 'add', event => openPicker(event.currentTarget, {
-    label: 'Project', placeholder: 'Project…',
+  const addProject = action('+ Task', 'add', event => openPicker(event.currentTarget, {
+    label: 'Task', placeholder: 'Task…',
     items: state.report.projects.filter(row => !row.archived && row !== owner() && ![...draft.over, ...inherited()].includes(row.id)).map(row => ({
       label: row.name, color: row.color, pick: () => setOver([...draft.over, row.id]),
     })),
   }), {'aria-haspopup': 'listbox'});
   const projectHeading = heading('Also claims work from', 0, addProject);
 
-  const nodeName = row => 'parent' in row ? `${projectOf(row)?.name ?? 'Deleted project'} › ${taskName(row)}` : row.name;
-  const parentChoice = isTask && dropdown({label: 'Choose a project…', value: draft.parent, items:
-    sortTasks([...state.report.projects, ...state.report.tasks]).filter(row => (!row.archived || row.id === record.parent) && projectOf(row) &&
+  const nodeName = row => 'parent' in row ? `${projectOf(row)?.name ?? 'Deleted task'} › ${taskName(row)}` : row.name;
+  // Projects are stored differently, so only a new task can still become one, or the other way around.
+  const parentChoice = (isTask || !record.id) && dropdown({label: 'Choose a task…', value: isTask ? draft.parent : '', items: [
+    ...(record.id ? [] : [{value: '', label: 'None (top level)'}]),
+    ...sortTasks([...state.report.projects, ...state.report.tasks]).filter(row => (!row.archived || row.id === record.parent) && projectOf(row) &&
       !(record.id && isWithin(row, task(record.id))))
-      .map(row => ({value: row.id, label: nodeName(row), color: row.color})),
+      .map(row => ({value: row.id, label: nodeName(row), color: tint(row)}))],
   onchange: value => {
+    if (isTask === !value) {
+      const chosen = draft.color !== newColor(above()) && {color: draft.color};
+      dialog.close();
+      return editLabel(value ? 'tasks' : 'projects', {name: name.value, patterns: draft.patterns, ...chosen, ...(value && {parent: value})});
+    }
+    const unchanged = !record.id && draft.color === newColor(above());
     draft.parent = value;
+    if (unchanged) color.value = draft.color = newColor(above());
     renderScope();
     loadBranches();
     countMatches();
@@ -129,7 +139,7 @@ export function editLabel(kind, record = {}) {
       const {name, color} = project(id);
       return el('span', {class: `row ${own ? '' : 'muted'}`, title: own ? null : 'From the task which this is part of'}, dot(color), name,
         own && removeButton(name, () => { setOver(draft.over.filter(other => other !== id)); addProject.focus(); }));
-    }) : [el('span', {class: 'muted'}, 'No other projects')]));
+    }) : [el('span', {class: 'muted'}, 'No other tasks')]));
   }
 
   function setOver(projects) {
@@ -222,12 +232,12 @@ export function editLabel(kind, record = {}) {
 
   function updateSharedStatus() {
     const unresolved = shared.filter(row => !chosen(row.project_id)).length;
-    sharedStatus.textContent = `${plural(shared.length, 'project', 'projects')} · ${unresolved ? `${unresolved.toLocaleString()} unresolved` : 'All resolved'}`;
+    sharedStatus.textContent = `${plural(shared.length, 'task', 'tasks')} · ${unresolved ? `${unresolved.toLocaleString()} unresolved` : 'All resolved'}`;
   }
 
   function renderShared() {
     if (!review.open || !shared.length) return;
-    const ownName = name.value.trim() || 'This project';
+    const ownName = name.value.trim() || 'This task';
     const rows = shared.map(({project_id: id, count, rules}) => {
       const other = project(id);
       const otherName = other?.name ?? id;
@@ -349,7 +359,7 @@ export function editLabel(kind, record = {}) {
     isTask && el('section', null, projectHeading, linked),
     isTask && el('section', null, branchHeading, branchSearch, branchRows, branchToggle, recent),
     el('section', null, ruleHeading, ruleRows,
-      isTask && el('p', {class: 'hint'}, 'Branches, worktrees and files only match within the project. Anything else also claims activity which no project matches.')),
+      isTask && el('p', {class: 'hint'}, 'Branches, worktrees and files only match within the top-level task. Anything else also claims activity which no other task matches.')),
     !isTask && review,
     problem),
   el('footer', {class: 'dialog-footer label-editor-footer'}, archive,
@@ -368,33 +378,9 @@ export function editLabel(kind, record = {}) {
 export function ambiguityButton(row) {
   const others = state.report.ambiguous[row.id];
   if (!others) return null;
-  const title = `Some activity also matches ${others.map(id => project(id)?.name).join(', ')}. Choose which project it counts as.`;
+  const title = `Some activity also matches ${others.map(id => project(id)?.name).join(', ')}. Choose which one it counts as.`;
   return el('button', {type: 'button', class: 'ambiguity', title, 'aria-label': `${row.name}: ${title}`, 'data-focus': `ambiguity-${row.id}`,
     onclick: () => editLabel('projects', row)}, '⚠');
-}
-
-/** List projects with their tasks below them. */
-export function labelPage() {
-  const archived = row => pathOf(row)[0].archived;
-  const rows = sortTasks([...state.report.projects, ...state.report.tasks]).sort((a, b) => archived(a) - archived(b));
-  return [
-    el('header', {class: 'row label-page-header'},
-      el('h1', {class: 'spacer'}, 'Projects'), el('span', {class: 'count muted'}, rows.length.toLocaleString()),
-      action('+ Project', 'add', () => editLabel('projects'), {'data-focus': 'new', 'aria-haspopup': 'dialog'})),
-    rows.length ? el('ul', {class: 'card label-page-list'}, rows.map(row => {
-      const isTask = 'parent' in row;
-      const open = () => editLabel(isTask ? 'tasks' : 'projects', row);
-      const node = el('li', {class: 'label-page-row', onclick: event => { if (!event.target.closest('button')) open(); }},
-        el('div', {class: 'row'}, action([dot(row.color), row.name], 'quiet label-page-edit', open, {'data-focus': row.id, 'aria-haspopup': 'dialog'}),
-          !isTask && ambiguityButton(row), row.archived && el('span', {class: 'badge'}, 'Archived'),
-          !projectOf(row) && el('span', {class: 'badge'}, 'Without a project')),
-        el('div', {class: 'label-page-rules'}, listPatterns(row.patterns).map(item => el('span', null, patternText(item))),
-          projectOf(row) && action('+ Task', 'accent', () => editLabel('tasks', {parent: row.id}),
-            {'data-focus': `sub-${row.id}`, 'aria-haspopup': 'dialog', 'aria-label': `New task in ${row.name}`})));
-      node.style.setProperty('--depth', pathOf(row).length - 1);
-      return node;
-    })) : el('p', {class: 'card empty'}, 'No projects yet.'),
-  ];
 }
 
 /** Offer a branch as a new part of a project or task, or as a pattern of an existing one. */
@@ -404,7 +390,7 @@ function pickBranchTask(anchor, row, parent) {
     label: 'Task', placeholder: 'Add to task…',
     items: [
       {label: 'New task…', pick: () => editLabel('tasks', {name: row.branch, patterns: addValue({}, 'branch', row.branch), parent: parent.id})},
-      ...sortTasks(tasks).map(task => ({label: taskName(task), color: task.color, heading: 'Add to',
+      ...sortTasks(tasks).map(task => ({label: taskName(task), color: tint(task), heading: 'Add to',
         pick: () => edit(`Added to ${task.name}`, saveTask({...task, patterns: addValue(task.patterns, 'branch', row.branch)})).catch(() => {})})),
     ],
   });
@@ -465,9 +451,9 @@ export function branchPanel(row) {
 
 function pickSuggestionProject(anchor, {field, value}) {
   openPicker(anchor, {
-    label: 'Project', placeholder: 'Add to project…',
+    label: 'Task', placeholder: 'Add to task…',
     items: [
-      {label: 'New project…', pick: () => editLabel('projects', {patterns: addValue({}, field, value), name: suggestedName(value)})},
+      {label: 'New task…', pick: () => editLabel('projects', {patterns: addValue({}, field, value), name: suggestedName(value)})},
       ...state.report.projects.filter(row => !row.archived).map(row => ({label: row.name, color: row.color, heading: 'Add to',
         pick: () => edit(`Added to ${row.name}`, saveProjects({id: row.id, record: row, draft: {...row, patterns: addValue(row.patterns, field, value)}})).catch(() => {})})),
       {label: 'Never count this', heading: 'Not work', pick: () => excludeValue(field, value)},
@@ -477,14 +463,14 @@ function pickSuggestionProject(anchor, {field, value}) {
 
 /** Offer unclaimed activity as new projects, or as attributes of existing ones. */
 export function suggestionPanel() {
-  const title = heading('Add to a project, or never count', 0);
+  const title = heading('Add to a task, or never count', 0);
   const list = el('ul', {class: 'label-assignment-list'}, el('li', {class: 'muted'}, 'Loading…'));
   api('/api/suggestions').then(({suggestions}) => {
     setCount(title, suggestions.length);
     const rows = suggestions.map(item => el('li', {class: 'label-assignment'},
       el('div', {class: 'spacer'}, suggestionText(item), el('small', null, entries(item.count))),
-      action('+ Project', 'add', event => pickSuggestionProject(event.currentTarget, item), {
-        'aria-haspopup': 'listbox', 'aria-label': `Assign project for ${item.value}`,
+      action('+ Task', 'add', event => pickSuggestionProject(event.currentTarget, item), {
+        'aria-haspopup': 'listbox', 'aria-label': `Assign task for ${item.value}`,
       })));
     list.replaceChildren(...(rows.length ? rows : [el('li', {class: 'muted'}, 'No recent unclaimed activity to suggest.')]));
   }).catch(error => list.replaceChildren(el('li', {class: 'problem'}, error.message)));
@@ -493,9 +479,9 @@ export function suggestionPanel() {
 
 /** With no projects yet, choose the first ones from recent activity. */
 export function firstRun(recorded) {
-  const title = heading('Choose your projects', 0);
+  const title = heading('Choose your tasks', 0);
   const list = el('ul', {class: 'label-onboarding-list'}, el('li', {class: 'muted'}, 'Loading…'));
-  const button = el('button', {type: 'button', class: 'primary', disabled: true}, 'Create projects');
+  const button = el('button', {type: 'button', class: 'primary', disabled: true}, 'Create tasks');
   api('/api/suggestions').then(({suggestions}) => {
     const rows = suggestions.map(item => {
       const box = el('input', {type: 'checkbox', onchange: () => { button.disabled = !rows.some(row => row.box.checked); }});
@@ -504,7 +490,7 @@ export function firstRun(recorded) {
         el('label', {class: 'row'}, box, el('span', null, suggestionText(item), el('small', null, entries(item.count)))), name)};
     });
     setCount(title, rows.length);
-    list.replaceChildren(...(rows.length ? rows.map(row => row.node) : [el('li', {class: 'muted'}, 'No recent activity to suggest projects from.')]));
+    list.replaceChildren(...(rows.length ? rows.map(row => row.node) : [el('li', {class: 'muted'}, 'No recent activity to suggest tasks from.')]));
     button.addEventListener('click', () => {
       // The same name twice means one project with several attributes.
       const projects = new Map();
@@ -524,7 +510,7 @@ export function firstRun(recorded) {
         ids.push(id);
         return {id, draft: {...item, color}};
       });
-      edit(`Created ${plural(created.length, 'project', 'projects')}`, saveProjects(...created)).catch(() => {});
+      edit(`Created ${plural(created.length, 'task', 'tasks')}`, saveProjects(...created)).catch(() => {});
     });
   }).catch(error => list.replaceChildren(el('li', {class: 'problem'}, error.message)));
   return el('section', {class: 'card labels-panel'}, title,

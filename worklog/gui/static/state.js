@@ -1,4 +1,5 @@
 import {api, post} from './api.js';
+import {shade} from './colors.js';
 import {el} from './dom.js';
 import {byName} from './text.js';
 
@@ -15,8 +16,10 @@ export const onChange = listener => listeners.push(listener);
 export const update = () => listeners.forEach(listener => listener());
 
 export const query = () => new URLSearchParams(location.search);
-// The report has replaced #review, and tasks are listed below their project.
-export const page = () => location.hash.slice(1).replace(/^review$/, '').replace(/^tasks$/, 'projects') || 'report';
+const kept = ['date', 'after', 'before', 'group_by', 'project', 'task', 'subtask'];
+/** The attributes to filter by, which stay when another project or task is selected. */
+export const filters = () => [...query()].filter(([key]) => !kept.includes(key));
+export const page = () => location.hash === '#settings' ? 'settings' : 'report';
 export const timezone = () => state.report?.policy.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const currentToast = () => toast;
 
@@ -45,8 +48,11 @@ export const projectOf = row => pathOf(row).find(other => !isTask(other));
 /** Name a task along with those above it, or else a project. */
 export const taskName = row => row && (isTask(row) ? pathOf(row).filter(isTask) : [row]).map(({name}) => name).join(' › ');
 
-/** The project and task selected in the report which are most specific. */
-export const selected = () => task(query().get('task')) ?? project(query().get('task') ?? query().get('project'));
+/** The project or task which the report is about, if any. */
+export const selected = () => task(query().get('task')) ?? project(query().get('task')) ?? project(query().get('project'));
+
+/** The query which selects a project or task, or everything. */
+export const select = row => ({project: null, task: null, subtask: null, ...(row && {[isTask(row) ? 'task' : 'project']: row.id})});
 
 /** The most specific project or task which a part of a session surely belongs to. */
 export function nodeOf(part) {
@@ -57,27 +63,53 @@ export function nodeOf(part) {
 /** Name a project or task along with everything above it. */
 export const pathName = row => pathOf(row).map(({name}) => name).join(' › ');
 
-/** Sort projects or tasks by name, each below its parent. */
+/** The color to show for a project or task, which has some of those above it. */
+export function tint(row) {
+  const [own, ...above] = pathOf(row).reverse();
+  return above.reduce((color, parent) => `color-mix(in oklab, ${shade(parent.color)} 25%, ${color})`, shade(own?.color));
+}
+
+/** Sort projects or tasks below their parent, those with subtasks first and then by name. */
 export function sortTasks(rows) {
   const paths = new Map(rows.map(row => [row, pathOf(row)]));
+  const divided = new Set(rows.filter(row => !row.archived).map(row => row.parent));
   return [...rows].sort((a, b) => {
     const [left, right] = [paths.get(a), paths.get(b)];
     const index = left.findIndex((row, position) => row !== right[position]);
-    return index < 0 ? left.length - right.length : right[index] ? byName(left[index], right[index]) : 1;
+    return index < 0 ? left.length - right.length : right[index] ? divided.has(right[index].id) - divided.has(left[index].id) || byName(left[index], right[index]) : 1;
   });
 }
 
-/** Divide the report of a project or task by those below it. */
-export const defaultGroup = () => {
+/** What the time can be divided by. */
+export const groupings = {task: 'Task', source: 'Source', machine: 'Machine', repository: 'Repository', branch: 'Branch'};
+
+/** Whether the report has a level below what is selected. */
+export function isDivided() {
+  const params = query();
+  if (params.has('subtask') || params.get('task') === 'none') return false;
+  // Only the report says which tasks have others below them.
   const row = state.report && selected();
-  return row && subtasks(row.id).length ? 'task' : 'project';
-};
+  return row ? subtasks(row.id).length > 0 : !state.report || !params.has('project') && !params.has('task');
+}
+
+export const defaultGroup = () => isDivided() ? 'task' : state.report && selected() ? 'branch' : 'source';
+
+/** What the time is divided by. Links can also have the former or several groupings. */
+export function groupBy() {
+  const named = (query().get('group_by') ?? '').split(',').map(name => ['project', 'subtask'].includes(name) ? 'task' : name)
+    .find(name => Object.hasOwn(groupings, name));
+  return named && (named !== 'task' || isDivided()) ? named : defaultGroup();
+}
 
 function reportQuery() {
   const params = query();
-  if (!params.has('group_by')) params.set('group_by', defaultGroup());
+  const group = groupBy();
+  params.set('group_by', group === 'task' && !params.has('project') && !params.has('task') ? 'project' : group);
   return params;
 }
+
+/** Whether the report is divided differently, as what is below the selected task was not known or has changed. */
+const isOutdated = () => state.report.summary.group_by.join() !== reportQuery().get('group_by');
 
 export function href(changes, target = page()) {
   const params = query();
@@ -108,7 +140,6 @@ export function link(changes, target, ...content) {
 export async function load() {
   request?.abort();
   const controller = request = new AbortController();
-  const known = !!state.report;
   state.busy = true;
   update();
   try {
@@ -122,8 +153,7 @@ export async function load() {
   if (request === controller) {
     request = undefined;
     state.busy = false;
-    // Only the report says whether the task has subtasks to group by.
-    if (!known && state.report && !query().has('group_by') && defaultGroup() !== state.report.summary.group_by.join()) load();
+    if (!state.error && isOutdated()) load();
     else update();
   }
 }
@@ -173,6 +203,7 @@ export function edit(message, ...steps) {
         state.report = results.at(-1).report;
         state.error = null;
         loadedAt = Date.now();
+        if (isOutdated()) load();
       } else load();
     }
     if (failure) {

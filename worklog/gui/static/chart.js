@@ -1,6 +1,5 @@
-import {shade} from './colors.js';
 import {el, svg} from './dom.js';
-import {navigate, project, state} from './state.js';
+import {navigate, project, selected, state, task, tint} from './state.js';
 import {formatDate, hours} from './time.js';
 
 const HEIGHT = 240;
@@ -13,27 +12,41 @@ const formats = {day: {long: {weekday: 'long', day: 'numeric', month: 'long'}, s
   month: {long: {month: 'long', year: 'numeric'}, short: {month: 'short'}}, year: {long: {year: 'numeric'}, short: {year: 'numeric'}}};
 const duration = elapsed => elapsed.reduce((total, {seconds}) => total + seconds, 0);
 
-/** The projects by their total, the largest at the bottom. The smallest share a color if there are many. */
-function seriesOf(columns) {
-  const totals = new Map();
-  for (const {projects} of columns) {
-    for (const [id, seconds] of Object.entries(projects)) totals.set(id, (totals.get(id) ?? 0) + seconds);
-  }
-  const ids = [...totals].filter(([, seconds]) => seconds > 0).sort(([, a], [, b]) => b - a).map(([id]) => id);
-  const special = {several: 'Several projects', none: 'No project'};
-  const shown = ids.length > SERIES ? ids.slice(0, SERIES - 1) : ids;
-  const series = shown.map(id => ({label: project(id)?.name ?? special[id] ?? id, color: shade(project(id)?.color), ids: [id]}));
-  const rest = ids.slice(shown.length);
-  if (rest.length) series.push({label: 'Other', color: 'var(--several)', ids: rest});
+/** Name a project or task, or work on none of those below the selected one. */
+export function taskEntry(id, divided) {
+  const row = task(id) ?? project(id);
+  const special = {several: 'Several tasks', none: 'None'};
+  // Neutral, as subtasks can look much like the task above them.
+  if (divided && row && row === selected()) return {id, label: 'None', color: 'var(--stripe)'};
+  return {id, label: row?.name ?? special[id] ?? id, color: tint(row)};
+}
+
+/** Sort entries by their time, the longest first. The shortest share a color if there are many. */
+export function seriesOf(entries) {
+  const sorted = entries.filter(({seconds}) => seconds > 0).sort((a, b) => Math.round(b.seconds - a.seconds) || (a.id < b.id ? -1 : 1));
+  const shown = sorted.length > SERIES ? sorted.slice(0, SERIES - 1) : sorted;
+  const series = shown.map(item => ({label: item.label, color: item.color, items: [item]}));
+  const rest = sorted.slice(shown.length);
+  if (rest.length) series.push({label: 'Other', color: 'var(--several)', items: rest});
   return series;
+}
+
+/** The tasks in all columns, the one with the longest total at the bottom. */
+function columnSeries(columns) {
+  const totals = new Map();
+  for (const {tasks} of columns) {
+    for (const [id, seconds] of Object.entries(tasks)) totals.set(id, (totals.get(id) ?? 0) + seconds);
+  }
+  return seriesOf([...totals].map(([id, seconds]) => ({...taskEntry(id, totals.size > 1), seconds})))
+    .map(({items, ...series}) => ({...series, ids: items.map(({id}) => id)}));
 }
 
 /** Divide the elapsed time of a column by which series were worked on at once, so that each stays together. */
 function stack(elapsed, series) {
   const groups = new Map();
-  for (const {projects, seconds} of elapsed) {
-    // Projects which round to nothing only count for the elapsed time.
-    const members = series.flatMap(({ids}, index) => ids.some(id => projects.includes(id)) ? [index] : []);
+  for (const {tasks, seconds} of elapsed) {
+    // Tasks which round to nothing only count for the elapsed time.
+    const members = series.flatMap(({ids}, index) => ids.some(id => tasks.includes(id)) ? [index] : []);
     const group = groups.get(members.join()) ?? {members, seconds: 0};
     group.seconds += seconds;
     groups.set(members.join(), group);
@@ -69,9 +82,9 @@ function draw({unit, columns}, series, tip) {
       svg('text', {x: MARGIN.left - 8, y: y(value) + 4, class: 'axis-label', 'text-anchor': 'end'}, `${value}h`));
   }
   const every = Math.ceil(46 / band);
-  const hits = columns.map(({date, projects, elapsed}, index) => {
+  const hits = columns.map(({date, tasks, elapsed}, index) => {
     const center = MARGIN.left + band * (index + .5);
-    const parts = series.map(item => ({...item, seconds: item.ids.reduce((sum, id) => sum + (projects[id] ?? 0), 0)})).filter(item => item.seconds > 0);
+    const parts = series.map(item => ({...item, seconds: item.ids.reduce((sum, id) => sum + (tasks[id] ?? 0), 0)})).filter(item => item.seconds > 0);
     const total = parts.reduce((sum, part) => sum + part.seconds, 0);
     const groups = stack(elapsed, series);
     const parallel = groups.some(({members}) => members.length > 1);
@@ -120,9 +133,10 @@ function draw({unit, columns}, series, tip) {
   return root;
 }
 
-export function chart() {
+/** Show the hours over time. The `legend` can be left out if another chart has it. */
+export function chart(legend) {
   const data = state.report.chart;
-  const series = seriesOf(data.columns);
+  const series = columnSeries(data.columns);
   if (data.columns.length < 2 || !series.length) return null;
   const plot = el('div', {class: 'plot'});
   const tip = el('div', {class: 'tip', hidden: true});
@@ -138,7 +152,7 @@ export function chart() {
   observer.observe(plot);
   return el('figure', {class: 'card chart', onpointerleave: () => { tip.hidden = true; }},
     el('figcaption', null, el('h2', {title: 'The height is the elapsed time. Colors side by side were worked on at the same time, and each counts in full.'}, `Hours per ${data.unit}`),
-      series.length > 1 && el('div', {class: 'legend'}, series.map(({label, color}) => {
+      legend && series.length > 1 && el('div', {class: 'legend'}, series.map(({label, color}) => {
         const key = el('span', {class: 'swatch'});
         key.style.background = color;
         return el('span', null, key, label);

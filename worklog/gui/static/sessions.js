@@ -3,14 +3,14 @@ import {shade} from './colors.js';
 import {withCommits} from './commits.js';
 import {el, external, svg} from './dom.js';
 import {describeLoss, saveExclusions} from './exclude.js';
-import {fieldName, hidden, nextColor, patternName, rank} from './fields.js';
+import {fieldName, hidden, newColor, patternName, rank} from './fields.js';
 import {editLabel} from './labels.js';
 import {dot, openPicker} from './picker.js';
 import {taskRecord} from './patterns.js';
 import {regexText} from './rule-picker.js';
 import {askRules} from './rules.js';
 import {addSession, adjustTime, canMerge, excludeSessions, mergeSessions, splitSession} from './session-edit.js';
-import {edit, isWithin, link, nodeOf, pathName, pathOf, project, projectOf, query, sortTasks, state, task, taskName, timezone, update} from './state.js';
+import {edit, isWithin, link, nodeOf, pathName, pathOf, project, projectOf, query, sortTasks, state, task, taskName, timezone, tint, update} from './state.js';
 import {byName, countSessions, plural} from './text.js';
 import {addDays, dayStart, formatDate, hours, localDate, sessionTimes, timeLabel} from './time.js';
 import {heading, showDialog} from './ui.js';
@@ -60,11 +60,11 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
     patterns: row.patterns, parent: row.parent, over: row.over, ids, owner: scope.project_id, onsubmit: patterns => change(`Assigned to ${row.name}`, ['session',
     {op: 'label', ids, ...scope, ...(patterns || !row.id ? {task: taskRecord({...row, ...(patterns && {patterns})})} : {task_id: row.id})}])});
   const entry = (row, name = row.name, heading) => ({
-    label: name, color: row.color, heading, checked: parts.length > 0 && parts.every(part => isWithin(nodeOf(part), row)),
+    label: name, color: tint(row), heading, checked: parts.length > 0 && parts.every(part => isWithin(nodeOf(part), row)),
     ...(below(row).length ? {open: () => level(row)} : {pick: () => 'parent' in row && !onpick ? label(row) : assign(row)}),
   });
   const create = parent => name => ({label: `Create “${name}”${parent ? ` in ${parent.name}` : '…'}`, pick: () => {
-    const row = {name, color: nextColor(state.report.tasks), over: [], parent: parent?.id};
+    const row = {name, color: newColor(parent), over: [], parent: parent?.id};
     if (!parent) editLabel('tasks', row);
     else if (onpick) edit(`Created ${name}`, ['tasks', row]).then(([result]) => onpick(result.saved[0].id, name)).catch(() => {});
     else label(row);
@@ -72,21 +72,21 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
   /** Show one level, but search in all of them. */
   const find = items => text => text ? rows.map(row => entry(row, pathName(row))).filter(item => item.label.toLowerCase().includes(text.toLowerCase())) : items;
   const level = row => ({title: pathName(row), create: create(row), items: find([
-    ...below(row).map(child => entry(child)),
-    {label: 'None', below: `Stays on ${row.name}`, last: true, checked: parts.length > 0 && parts.every(part => part.labelled && nodeOf(part) === row), pick: () => assign(row)}])});
+    {label: 'None', below: `Stays on ${row.name}`, unlikely: true, checked: parts.length > 0 && parts.every(part => part.labelled && nodeOf(part) === row), pick: () => assign(row)},
+    ...below(row).map(child => entry(child))])});
   const known = [...owners].filter(id => project(id));
   const name = [...new Set(parts.map(partName))].join(' or ');
   const outside = owners.size > 0 && [...owners].every(id => !id);
-  const none = !onpick && (owner || undecided || outside) && {label: 'None', last: true,
-    below: outside ? 'This was not work' : known.length === owners.size ? `This was not work on ${name}` : 'This was not work on any of these projects',
-    pick: () => change(outside ? 'Not counted as work' : known.length === owners.size ? `Not counted as ${name}` : 'Not counted for these projects',
+  const none = !onpick && (owner || undecided || outside) && {label: 'None', unlikely: true,
+    below: outside ? 'This was not work' : known.length === owners.size ? `This was not work on ${name}` : 'This was not work on any of these tasks',
+    pick: () => change(outside ? 'Not counted as work' : known.length === owners.size ? `Not counted as ${name}` : 'Not counted for these tasks',
       ['session', {op: 'ignore', ids, ...(outside ? {project_id: 'none'} : scope)}])};
   const candidates = sessions.length === 1 ? parts.flatMap(part => part.candidates).map(task).filter(Boolean) : [];
   openPicker(anchor, {
     label: 'Task', placeholder: 'Find or create a task…', create: create(known.length === 1 ? project(known[0]) : null),
-    items: find([...candidates.map(row => ({...entry(row, pathName(row), 'Detected'), checked: false})),
-      ...below(undefined).map(row => entry(row, row.name, candidates.length ? 'Projects' : undefined)), none,
-      !onpick && sessions.length === 1 && parts.some(part => part.labelled) && {label: 'Back to automatic', heading: 'Change', last: true, pick: () => reset(sessions[0])},
+    items: find([none, ...candidates.map(row => ({...entry(row, pathName(row), 'Detected'), checked: false})),
+      ...below(undefined).map(row => entry(row, row.name, candidates.length ? 'All tasks' : undefined)),
+      !onpick && sessions.length === 1 && parts.some(part => part.labelled) && {label: 'Back to automatic', heading: 'Change', unlikely: true, pick: () => reset(sessions[0])},
     ].filter(Boolean)),
   });
 }
@@ -108,7 +108,7 @@ function preferProject(winner, ids) {
 function pickOwner(anchor, session, ids) {
   const owners = ids.map(project).filter(Boolean);
   openPicker(anchor, {
-    label: 'Project', placeholder: 'Which project is this?',
+    label: 'Task', placeholder: 'Which task is this?',
     items: [
       ...owners.map(row => ({label: row.name, color: row.color, heading: 'Whenever both match', pick: () => preferProject(row.id, ids)})),
       ...owners.map(row => ({label: row.name, color: row.color, heading: 'Only in this session', pick: async () => {
@@ -167,13 +167,13 @@ function taskButton(session, part, focusPrefix) {
     title: chosen && part.needs_review ? 'Choose which part of this it was' : null,
     class: `label ${names || part.needs_review ? 'warning' : chosen || part.labelled ? '' : 'empty-label'}`, disabled: session.start === session.end,
     onclick: event => pickTask(event.currentTarget, {sessions: [session], owner: part.project_id})},
-  chosen && dot(chosen.color), label);
+  chosen && dot(tint(chosen)), label);
 }
 
-const partName = part => part.project_id === 'excluded' ? 'Excluded' : project(part.project_id)?.name ?? (part.project_id ? 'Several projects' : 'No project');
+const partName = part => part.project_id === 'excluded' ? 'Excluded' : project(part.project_id)?.name ?? (part.project_id ? 'Several tasks' : 'None');
 
 function projectName(session, part) {
-  if (session.status === 'unclaimed') return el('span', {class: 'muted'}, session.hints.map(hint => hint.replace(/^(org|com|dev)\.([^.]+\.)*/, '')).join(', ') || 'No project');
+  if (session.status === 'unclaimed') return el('span', {class: 'muted'}, session.hints.map(hint => hint.replace(/^(org|com|dev)\.([^.]+\.)*/, '')).join(', ') || 'None');
   const row = project(part.project_id);
   return row ? el('span', {class: 'project-name'}, dot(row.color), row.name) : el('span', {class: 'muted'}, partName(part));
 }
@@ -216,11 +216,11 @@ function pickEntryProject(anchor, entries) {
   const refs = entries.map(entry => entry.ref);
   const [{projects, overridden}] = entries;
   openPicker(anchor, {
-    label: 'Project', placeholder: `Project of ${refs.length === 1 ? 'this entry' : `these ${refs.length} entries`}…`,
+    label: 'Task', placeholder: `Task of ${refs.length === 1 ? 'this entry' : `these ${refs.length} entries`}…`,
     items: [
       ...currentProjects().map(row => ({label: row.name, color: row.color, checked: projects.includes(row.id),
         pick: () => change(`Moved to ${row.name}`, ['entries', {refs, project_id: row.id}])})),
-      {label: 'No project', heading: 'Change', pick: () => change('Removed the project', ['entries', {refs, project_id: null}])},
+      {label: 'None', heading: 'Change', pick: () => change('Removed the task', ['entries', {refs, project_id: null}])},
       ...(overridden ? [{label: 'Back to automatic', heading: 'Change', pick: () => change('Back to automatic', ['entries', {refs}])}] : []),
     ],
   });
@@ -255,7 +255,7 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
       if (!expandedParts.delete(session.id)) expandedParts.add(session.id);
       showParts();
       tasks.lastChild.focus();
-    }, {class: 'quiet', 'aria-expanded': String(expanded), title: expanded ? null : 'Show all projects of this session', 'data-focus': `${focusPrefix}parts-${session.start}`});
+    }, {class: 'quiet', 'aria-expanded': String(expanded), title: expanded ? null : 'Show all tasks of this session', 'data-focus': `${focusPrefix}parts-${session.start}`});
     tasks.replaceChildren(...[!(expanded && toggle) && partTask(mainPart(parts)), toggle].filter(Boolean));
     partList.replaceChildren(...(expanded && toggle ? session.parts.map(part => el('div', {class: 'session-part'}, projectName(session, part),
       el('small', {title: `${hours(part.rounded_seconds)} rounded`}, hours(part.actual_seconds)), partTask(part))) : []));
@@ -278,7 +278,7 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
       const scoped = own.length > 0 && own.length !== entries.length;
       const view = el('div');
       const scope = scoped && el('div', {class: 'segmented', role: 'group', 'aria-label': 'Activity scope'},
-        [project(owner)?.name, 'All projects'].map((label, index) => action(label, () => { showEverything = !!index; render(); })));
+        [project(owner)?.name, 'All tasks'].map((label, index) => action(label, () => { showEverything = !!index; render(); })));
       function render() {
         const shown = !scoped || showEverything ? entries : own;
         if (scope) [...scope.children].forEach((button, index) => button.setAttribute('aria-pressed', String(showEverything === !!index)));
@@ -399,7 +399,7 @@ function taskReasons(parts, rules) {
     [...chosen].map(([id, byHand]) => {
       const row = task(id), found = byHand ? [] : rules.filter(rule => rule.task_id === id);
       return el('div', {class: 'session-reason'},
-        action([dot(row?.color), taskName(row) ?? id], () => editLabel('tasks', row),
+        action([dot(tint(row)), taskName(row) ?? id], () => editLabel('tasks', row),
           {class: 'quiet', title: 'Edit the task and its rules', 'aria-haspopup': 'dialog', disabled: !row}),
         found.length ? el('ul', null, found.map(({key, regex, values, distinct, count, start}) => el('li', null,
           key === 'conversation' ? el('div', null, 'Same conversation as other work on it') : el('div', null, el('small', null, patternName(key)), ' ', regexText(regex)),
@@ -422,8 +422,8 @@ function recordedDetails(session, entries, groups, inProject) {
       return el('div', {class: 'session-recorded-entry'},
         el('div', null, el('small', null, time(entry.start), ` · ${entry.type}`, group.place && ` · ${group.place}`, group.entries.length > 1 && ` ×${group.entries.length}`),
           el('div', {title}, group.url ? external(group.url, group.text) : withCommits(group.text, get(entry, 'project')))),
-        action([owner && dot(owner.color), owner?.name ?? (entry.projects.length ? names(entry.projects) : '+ Project')],
-          anchor => pickEntryProject(anchor, group.entries), {class: 'label', 'aria-label': 'Change the project of this activity', 'aria-haspopup': 'listbox'}));
+        action([owner && dot(owner.color), owner?.name ?? (entry.projects.length ? names(entry.projects) : '+ Task')],
+          anchor => pickEntryProject(anchor, group.entries), {class: 'label', 'aria-label': 'Change the task of this activity', 'aria-haspopup': 'listbox'}));
     }, 100, 100);
     body.append(el('div', {class: 'row session-recorded-tags'}, session.tags.map(tagLink),
       session.edited && action('Back to automatic', () => reset(session), {class: 'quiet'})), attributeList(entries), list);

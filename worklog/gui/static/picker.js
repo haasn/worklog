@@ -56,7 +56,7 @@ let count = 0;
  * `items` is a list, or a function which searches for a text. `create` turns a
  * text without an exact match into another item. Instead of `pick`, `open`
  * returns another {title, items, create} to choose from next. The current
- * choice is `checked`, and one which is `last` is never preselected by itself.
+ * choice is `checked`, and one which is `unlikely` is never preselected by itself.
  */
 export function openPicker(anchor, {items, create, placeholder = 'Search…', label = placeholder}) {
   const id = `picker-${++count}`;
@@ -162,7 +162,7 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
       item.detail != null && el('small', null, item.detail), item.open && el('span', {class: 'muted', 'aria-hidden': 'true'}, '›')),
     ]).filter(Boolean), ...(shown.length ? [] : [el('li', {class: 'picker-empty'}, 'Nothing found')]));
     if (search) index ??= 0;
-    index ??= shown.indexOf(shown.find(item => item.checked) ?? shown.find(item => !item.last) ?? shown[0]);
+    index ??= shown.indexOf(shown.find(item => item.checked) ?? shown.find(item => !item.unlikely) ?? shown[0]);
     if (shown.length) move(Math.min(index, shown.length - 1));
     else input.removeAttribute('aria-activedescendant');
     return true;
