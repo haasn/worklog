@@ -1,6 +1,6 @@
 import unittest
 
-from worklog.report.matching import Matcher, classify, entries, inherit, link_visits, reveal
+from worklog.report.matching import Matcher, classify, entries, inherit, link_visits, locate, reveal
 from worklog.report.patterns import Titles
 
 
@@ -32,6 +32,20 @@ class MatchingTest(unittest.TestCase):
             with self.subTest(fields=fields):
                 item, = entries([event('e', **fields)])
                 self.assertEqual(matcher(item.attributes), expected)
+
+    def test_directories_tell_the_worktree(self):
+        logs = [event(f'{number}', source='git', type='git.commit', project=project, data={'worktree': name} if name else {})
+                for number, (project, name) in enumerate([('p', None), ('p', 'topic'), ('q', 'topic'), ('q', 'only'), ('q', 'eval')])]
+        def window(title):
+            return event('e', source='activitywatch', type='window.focus', data={'app': 'dev.zed.Zed', 'title': title})
+        for found, expected in ((event('e', data={'cwd': '/src/p', 'current_dir': '/src/p/.work/topic/build'}), ('p', 'topic')),
+                                (event('e', data={'cwd': '/src/p/eval'}), ('p', None)),
+                                (event('e', data={'cwd': '/src/only'}), ('q', 'only')),
+                                (window('only — a.c'), ('q', 'only')), (window('topic — a.c'), (None, None)),
+                                (event('e', machine='other', data={'cwd': '/src/p/.work/topic'}), ('p', None))):
+            with self.subTest(found['data']):
+                attributes = next(dict(item.attributes) for item in locate(entries([*logs, found])) if item.event['id'] == 'e')
+                self.assertEqual((attributes.get('project'), attributes.get('data.worktree')), expected)
 
     def test_trailers_are_inherited_by_commits_and_typical_branches(self):
         rows = [('topic', 'fixup! a', None, 'X'), ('topic', 'a', 'X', 'X'), ('topic', 'b', None, 'X'),
