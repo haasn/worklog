@@ -66,6 +66,27 @@ class SessionsTest(unittest.TestCase):
                 session, = self.build(events, cache=cache, over=over)
                 self.assertEqual({part.project: part.elapsed / MINUTE for part in session.parts}, expected)
 
+    def test_choices_for_a_former_project_only_apply_to_its_own_work(self):
+        def row(name, parent=None):
+            return {'id': name, 'parent': parent, 'over': [], 'patterns': {'project': [f'^{name}$']}}
+        items = entries([*points(0, 60, 'e'), *points(20, 25, 'b')])
+
+        def parts(parent, **choice):
+            records = {'tasks': [row('a'), row('e', 'a'), row('b', parent), row('d', 'b'), row('c')], 'entries': [],
+                       'exclude': [], 'sessions': [edit(0, 60, **choice)]}
+            session, = build(items, classify(items, records), records, 10 * MINUTE)
+            return {(part.project, *part.tasks): (part.elapsed / MINUTE, part.chosen) for part in session.parts}
+        rest = {('a', 'e'): (60, False)}
+        for choice, before, after in (
+                ({'tasks': {'b': 'd'}}, rest | {('b', 'd'): (10, True)}, rest | {('a', 'd'): (10, True)}),
+                ({'tasks': {'b': 'b'}}, rest | {('b',): (10, True)}, rest | {('a', 'b'): (10, True)}),
+                ({'tasks': {'b': None}}, rest | {('b',): (10, True)}, rest | {('a', 'b'): (10, True)}),
+                ({'tasks': {'a': 'c'}}, {('c',): (60, True), ('b',): (10, False)}, {('c',): (60, True)}),
+                ({'ignored': ['b']}, rest, rest)):
+            with self.subTest(choice=choice):
+                self.assertEqual(parts(None, **choice), before)
+                self.assertEqual(parts('a', **choice), after)
+
     def test_only_hard_evidence_wins_over_other_projects(self):
         tab = event(20, 'b', until=30, kind='window.focus')
         session, = self.build([*points(0, 60, 'a'), tab, event(50, 'b')], over={'b': ['a']})

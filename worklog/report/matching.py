@@ -362,7 +362,7 @@ def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup |
     tree = Tree(records['tasks'])
     projects = {project['id']: set(project['over']) for project in tree.projects}
     overrides = {tuple(entry['ref']): entry['project_id'] for entry in records['entries']
-                 if entry['project_id'] is None or entry['project_id'] in projects}
+                 if entry['project_id'] is None or entry['project_id'] in tree}
     if found is None:
         found = index(items)
     rows = [(kind, record) for kind, found_records in (
@@ -382,7 +382,7 @@ def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup |
             kind, record = rows[position]
             ids[kind, strong].add(record['id'])
         if override:
-            owners = frozenset(override) - {None}
+            owners = frozenset(tree.path(override[0])[:1])
         elif ids['exclude', True] or ids['exclude', False] and not (ids['projects', True] or ids['claims', True]):
             return Owners(frozenset((EXCLUDED,)))
         else:
@@ -390,6 +390,10 @@ def classify(items: list[Entry], records: dict[str, list[dict]], found: Lookup |
                 tree.root(task) for _, task in ids['claims', True] or ids['claims', False]}
             owners = prefer(frozenset(known), projects)
         inside = [{task for task in ids['tasks', strong] if tree.root(task) in owners} for strong in (True, False)]
+        if override and tree.is_task(override[0]):
+            # A project when it was chosen, which has become part of another one.
+            found_below = {task for task in inside[0] or inside[1] if override[0] in tree.path(task)}
+            return Owners(owners, tree.best(found_below | set(override)))
         # A project chosen by hand stays, and so does one with more than a mention of a task elsewhere.
         claimed = set() if override else {task for task in ids['tasks', True] if tree.over(task) & owners}
         if claimed := claimed - inside[0]:

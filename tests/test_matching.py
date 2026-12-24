@@ -187,6 +187,10 @@ class MatchingTest(unittest.TestCase):
             with self.subTest(project=project, attributes=attributes):
                 owners, found = self.classify(event('e', project=project, **attributes), projects, tasks)
                 self.assertEqual(''.join(sorted(owners) + sorted(found)), expected)
+        # A project chosen by hand which has become part of another one since.
+        chosen = [{'ref': ['pi', 'e'], 'project_id': 'T'}]
+        for branch, expected in (('other', 'T'), ('two', 'S')):
+            self.assertEqual(self.classify(event('e', project='z', branch=branch), projects, tasks[1:], chosen), ({'p'}, {expected}))
         # Only mentioning it is not enough.
         self.assertEqual(self.classify(event('e', project='y', data={'text': 'one'}), projects, tasks[1:3]), ({'q'}, set()))
 

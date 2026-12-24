@@ -238,7 +238,7 @@ def _snapshot(session: sessions.Session) -> dict:
 
 def _origins(ledger: Ledger, session: sessions.Session, projects: Iterable[str]) -> list[str]:
     return sessions.origins(session, {None if project == sessions.NONE else project for project in projects},
-                            sessions.projects_of(ledger.tree))
+                            {node: ledger.tree.path(node) for node in ledger.tree})
 
 
 def _label(ledger: Ledger, session: sessions.Session, task: str | None, projects: list[str] | None) -> dict:
@@ -271,10 +271,10 @@ def _ignore(ledger: Ledger, session: sessions.Session, projects: list[str]) -> d
     return record | {'ignored': sorted({*record.get('ignored', ()), *ignored})} | ({'tasks': tasks} if tasks else {})
 
 
-def _count_again(record: dict, project: str | None) -> dict:
-    """Choosing a task says that the session was work on its project after all."""
+def _count_again(record: dict, path: tuple[str, ...]) -> dict:
+    """Choosing a task says that the session was work on it, and on everything above it, after all."""
     result = {key: value for key, value in record.items() if key != 'ignored'}
-    ignored = [other for other in record.get('ignored', ()) if other not in (project, sessions.NONE)]
+    ignored = [other for other in record.get('ignored', ()) if other not in (*path, sessions.NONE)]
     return result | ({'ignored': ignored} if ignored else {})
 
 
@@ -354,9 +354,9 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
         if operation == 'ignore':
             return [('sessions', _ignore(ledger, session, scope(session) or [])) for session in selected]
         if operation == 'label':
-            task = saved[0][1]['value'].get('parent', body['task_id']) if saved else body['task_id']
-            project = ledger.tree.root(task) if task in ledger.tree else task
-            return saved + [('sessions', _count_again(_label(ledger, session, body['task_id'], scope(session)), project))
+            task = saved[0][1]['value'].get('parent') if saved else body['task_id']
+            path = *ledger.tree.path(task), body['task_id']
+            return saved + [('sessions', _count_again(_label(ledger, session, body['task_id'], scope(session)), path))
                             for session in selected]
         return [('sessions', _edit(session, excluded=body['excluded'])) for session in selected]
     session = find_session(ledger, body['id'])
