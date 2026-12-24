@@ -83,15 +83,15 @@ export function editLabel(kind, record = {}) {
 
   const linked = el('div', {class: 'label-scope'});
   const inherited = () => above() ? pathOf(above()).flatMap(row => 'parent' in row ? row.over : []) : [];
-  const addProject = action('+ Project', 'add', event => openPicker(event.currentTarget, {
-    label: 'Project', placeholder: 'Project…',
+  const addProject = action('+ Task', 'add', event => openPicker(event.currentTarget, {
+    label: 'Task', placeholder: 'Task…',
     items: state.report.projects.filter(row => !row.archived && row !== owner() && ![...draft.over, ...inherited()].includes(row.id)).map(row => ({
       label: row.name, color: row.color, pick: () => setOver([...draft.over, row.id]),
     })),
   }), {'aria-haspopup': 'listbox'});
   const projectHeading = heading('Also claims work from', 0, addProject);
 
-  const nodeName = row => 'parent' in row ? `${projectOf(row)?.name ?? 'Deleted project'} › ${taskName(row)}` : row.name;
+  const nodeName = row => 'parent' in row ? `${projectOf(row)?.name ?? 'Deleted task'} › ${taskName(row)}` : row.name;
   // Projects are stored differently, so only a new task can still become one, or the other way around.
   const parentChoice = (isTask || !record.id) && dropdown({label: 'Choose a task…', value: isTask ? draft.parent : '', items: [
     ...(record.id ? [] : [{value: '', label: 'None (top level)'}]),
@@ -139,7 +139,7 @@ export function editLabel(kind, record = {}) {
       const {name, color} = project(id);
       return el('span', {class: `row ${own ? '' : 'muted'}`, title: own ? null : 'From the task which this is part of'}, dot(color), name,
         own && removeButton(name, () => { setOver(draft.over.filter(other => other !== id)); addProject.focus(); }));
-    }) : [el('span', {class: 'muted'}, 'No other projects')]));
+    }) : [el('span', {class: 'muted'}, 'No other tasks')]));
   }
 
   function setOver(projects) {
@@ -232,12 +232,12 @@ export function editLabel(kind, record = {}) {
 
   function updateSharedStatus() {
     const unresolved = shared.filter(row => !chosen(row.project_id)).length;
-    sharedStatus.textContent = `${plural(shared.length, 'project', 'projects')} · ${unresolved ? `${unresolved.toLocaleString()} unresolved` : 'All resolved'}`;
+    sharedStatus.textContent = `${plural(shared.length, 'task', 'tasks')} · ${unresolved ? `${unresolved.toLocaleString()} unresolved` : 'All resolved'}`;
   }
 
   function renderShared() {
     if (!review.open || !shared.length) return;
-    const ownName = name.value.trim() || 'This project';
+    const ownName = name.value.trim() || 'This task';
     const rows = shared.map(({project_id: id, count, rules}) => {
       const other = project(id);
       const otherName = other?.name ?? id;
@@ -359,7 +359,7 @@ export function editLabel(kind, record = {}) {
     isTask && el('section', null, projectHeading, linked),
     isTask && el('section', null, branchHeading, branchSearch, branchRows, branchToggle, recent),
     el('section', null, ruleHeading, ruleRows,
-      isTask && el('p', {class: 'hint'}, 'Branches, worktrees and files only match within the project. Anything else also claims activity which no project matches.')),
+      isTask && el('p', {class: 'hint'}, 'Branches, worktrees and files only match within the top-level task. Anything else also claims activity which no other task matches.')),
     !isTask && review,
     problem),
   el('footer', {class: 'dialog-footer label-editor-footer'}, archive,
@@ -378,7 +378,7 @@ export function editLabel(kind, record = {}) {
 export function ambiguityButton(row) {
   const others = state.report.ambiguous[row.id];
   if (!others) return null;
-  const title = `Some activity also matches ${others.map(id => project(id)?.name).join(', ')}. Choose which project it counts as.`;
+  const title = `Some activity also matches ${others.map(id => project(id)?.name).join(', ')}. Choose which one it counts as.`;
   return el('button', {type: 'button', class: 'ambiguity', title, 'aria-label': `${row.name}: ${title}`, 'data-focus': `ambiguity-${row.id}`,
     onclick: () => editLabel('projects', row)}, '⚠');
 }
@@ -451,9 +451,9 @@ export function branchPanel(row) {
 
 function pickSuggestionProject(anchor, {field, value}) {
   openPicker(anchor, {
-    label: 'Project', placeholder: 'Add to project…',
+    label: 'Task', placeholder: 'Add to task…',
     items: [
-      {label: 'New project…', pick: () => editLabel('projects', {patterns: addValue({}, field, value), name: suggestedName(value)})},
+      {label: 'New task…', pick: () => editLabel('projects', {patterns: addValue({}, field, value), name: suggestedName(value)})},
       ...state.report.projects.filter(row => !row.archived).map(row => ({label: row.name, color: row.color, heading: 'Add to',
         pick: () => edit(`Added to ${row.name}`, saveProjects({id: row.id, record: row, draft: {...row, patterns: addValue(row.patterns, field, value)}})).catch(() => {})})),
       {label: 'Never count this', heading: 'Not work', pick: () => excludeValue(field, value)},
@@ -463,14 +463,14 @@ function pickSuggestionProject(anchor, {field, value}) {
 
 /** Offer unclaimed activity as new projects, or as attributes of existing ones. */
 export function suggestionPanel() {
-  const title = heading('Add to a project, or never count', 0);
+  const title = heading('Add to a task, or never count', 0);
   const list = el('ul', {class: 'label-assignment-list'}, el('li', {class: 'muted'}, 'Loading…'));
   api('/api/suggestions').then(({suggestions}) => {
     setCount(title, suggestions.length);
     const rows = suggestions.map(item => el('li', {class: 'label-assignment'},
       el('div', {class: 'spacer'}, suggestionText(item), el('small', null, entries(item.count))),
-      action('+ Project', 'add', event => pickSuggestionProject(event.currentTarget, item), {
-        'aria-haspopup': 'listbox', 'aria-label': `Assign project for ${item.value}`,
+      action('+ Task', 'add', event => pickSuggestionProject(event.currentTarget, item), {
+        'aria-haspopup': 'listbox', 'aria-label': `Assign task for ${item.value}`,
       })));
     list.replaceChildren(...(rows.length ? rows : [el('li', {class: 'muted'}, 'No recent unclaimed activity to suggest.')]));
   }).catch(error => list.replaceChildren(el('li', {class: 'problem'}, error.message)));
@@ -479,9 +479,9 @@ export function suggestionPanel() {
 
 /** With no projects yet, choose the first ones from recent activity. */
 export function firstRun(recorded) {
-  const title = heading('Choose your projects', 0);
+  const title = heading('Choose your tasks', 0);
   const list = el('ul', {class: 'label-onboarding-list'}, el('li', {class: 'muted'}, 'Loading…'));
-  const button = el('button', {type: 'button', class: 'primary', disabled: true}, 'Create projects');
+  const button = el('button', {type: 'button', class: 'primary', disabled: true}, 'Create tasks');
   api('/api/suggestions').then(({suggestions}) => {
     const rows = suggestions.map(item => {
       const box = el('input', {type: 'checkbox', onchange: () => { button.disabled = !rows.some(row => row.box.checked); }});
@@ -490,7 +490,7 @@ export function firstRun(recorded) {
         el('label', {class: 'row'}, box, el('span', null, suggestionText(item), el('small', null, entries(item.count)))), name)};
     });
     setCount(title, rows.length);
-    list.replaceChildren(...(rows.length ? rows.map(row => row.node) : [el('li', {class: 'muted'}, 'No recent activity to suggest projects from.')]));
+    list.replaceChildren(...(rows.length ? rows.map(row => row.node) : [el('li', {class: 'muted'}, 'No recent activity to suggest tasks from.')]));
     button.addEventListener('click', () => {
       // The same name twice means one project with several attributes.
       const projects = new Map();
@@ -510,7 +510,7 @@ export function firstRun(recorded) {
         ids.push(id);
         return {id, draft: {...item, color}};
       });
-      edit(`Created ${plural(created.length, 'project', 'projects')}`, saveProjects(...created)).catch(() => {});
+      edit(`Created ${plural(created.length, 'task', 'tasks')}`, saveProjects(...created)).catch(() => {});
     });
   }).catch(error => list.replaceChildren(el('li', {class: 'problem'}, error.message)));
   return el('section', {class: 'card labels-panel'}, title,

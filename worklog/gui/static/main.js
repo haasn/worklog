@@ -11,7 +11,7 @@ import {currentToast, defaultGroup, dismiss, edit, filters, isWithin, link, load
 import {countSessions} from './text.js';
 import {formatDate, hours} from './time.js';
 
-const pages = {report: 'Overview', settings: 'Settings'};
+const pages = {report: 'All tasks', settings: 'Settings'};
 const groupings = {project: 'Project', task: 'Task', subtask: 'Subtask', day: 'Day', month: 'Month', year: 'Year', source: 'Source', machine: 'Machine', repository: 'Repository', branch: 'Branch'};
 const byId = id => document.getElementById(id);
 
@@ -44,7 +44,7 @@ function totals() {
     return node;
   };
   return el('section', {class: 'stats', 'aria-label': 'Work totals'},
-    el('div', {class: 'stat', title: 'Work on several projects or tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total time', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
+    el('div', {class: 'stat', title: 'Work on several tasks at once counts for each of them. The elapsed time counts it once, before rounding.'}, tile('Total time', hours(sums.rounded_seconds), `${hours(sums.elapsed_seconds)} elapsed`)),
     !outside && sums.unclaimed_seconds > 0 && tileLink({...select(), project: 'none'}, 'report', tile('None', hours(sums.unclaimed_seconds), 'Not in the total')),
     sums.excluded_seconds > 0 && tileLink({...select(), project: 'excluded'}, 'report', tile('Excluded', hours(sums.excluded_seconds), 'Not in the total')));
 }
@@ -180,7 +180,7 @@ function settingsPage() {
   return [el('header', {class: 'page-header'}, el('h1', null, 'Settings')),
     section('Time and sessions', 'Choose how activity becomes time in a report.', el('div', {class: 'card'},
       row('timezone', 'Timezone', 'Used for all times, and for where a day begins.', ['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])]),
-      row('rounding', 'Round to', 'Each project and task in a session is rounded to the nearest multiple.', ['0m', '5m', '10m', '15m', '30m', '60m'], label),
+      row('rounding', 'Round to', 'Each task in a session is rounded to the nearest multiple.', ['0m', '5m', '10m', '15m', '30m', '60m'], label),
       row('block', 'Count parallel work in blocks of', 'Everything matching within a block gets all of it. Longer blocks count more time for work done in parallel.', ['5m', '10m', '15m', '30m'], label),
       row('lead_in', 'Start a session early by', 'Work begins before it leaves a trace, such as a commit or a page visit. Never overlaps other sessions or idle time.', ['0m', '5m', '10m', '15m', '20m', '30m'], label),
       row('inactivity_grace', 'End a session after', 'A longer gap without activity starts a new session.', ['5m', '10m', '15m', '20m', '30m', '45m', '60m'], label))),
@@ -247,7 +247,7 @@ function shortcuts(prefix, changed = show) {
     if (row) node.style.setProperty('--depth', pathOf(row).length - 1);
     return node;
   };
-  return el('section', {class: 'nav-group'}, el('h2', null, 'Projects'),
+  return el('section', {class: 'nav-group'}, el('h2', null, 'Tasks'),
     rows.length > 0 && line('project', 'none', {...select(), project: 'none'}, projectTimes.none, null, 'None'),
     visible.map(row => line('parent' in row ? 'task' : 'project', row.id, select(row), ('parent' in row ? taskTimes : projectTimes)[row.id], row, row.name)),
     all.some(isArchived) && el('button', {type: 'button', class: 'quiet nav-archive', 'data-focus': `${prefix}-archived`, onclick: () => {
@@ -267,7 +267,7 @@ function openShortcuts(event) {
     closePopover();
     anchor.focus({preventScroll: true});
   }, true);
-  openPopover(anchor, content, {label: 'Jump to a project or task', onclose: () => anchor.setAttribute('aria-expanded', 'false')});
+  openPopover(anchor, content, {label: 'Jump to a task', onclose: () => anchor.setAttribute('aria-expanded', 'false')});
   anchor.setAttribute('aria-expanded', 'true');
   (content.querySelector('[aria-current]') ?? content.querySelector('.nav-item')).focus();
 }

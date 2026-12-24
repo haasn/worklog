@@ -19,7 +19,7 @@ function seriesOf(columns) {
     for (const [id, seconds] of Object.entries(tasks)) totals.set(id, (totals.get(id) ?? 0) + seconds);
   }
   const ids = [...totals].filter(([, seconds]) => seconds > 0).sort(([, a], [, b]) => b - a).map(([id]) => id);
-  const special = {several: 'Several projects', none: 'None'};
+  const special = {several: 'Several tasks', none: 'None'};
   const above = selected();
   const shown = ids.length > SERIES ? ids.slice(0, SERIES - 1) : ids;
   const series = shown.map(id => {
