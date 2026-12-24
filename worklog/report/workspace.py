@@ -263,7 +263,10 @@ class Workspace:
         return {'values': [{'value': value, 'count': count} for value, count in found[offset:offset + limit]], 'total': len(found)}
 
     def branches(self, projects: str = '', regex: str = '') -> dict:
-        """List branches, the most recently used first, and whether a task matches them by name."""
+        """List branches, the most recently used first, and whether a task matches them by name.
+
+        Tasks with subtasks are listed as `parents` instead, as they match branches in general.
+        """
         pattern = _compile(regex)
         scope = set(projects.split(',')) if projects else None
         found: dict[str, dict] = {}
@@ -271,19 +274,21 @@ class Workspace:
             ledger = self._ledger()
             links = {row['id']: set(row['projects']) for row in ledger.records['tasks']}
             matcher = Patterns(ledger.records['tasks'])
+            parents = {row['parent'] for row in ledger.records['tasks'] if row.get('parent')}
             for entry, owner in zip(ledger.entries, ledger.owners):
                 if ((name := entry.event.get('branch')) is None or EXCLUDED in owner.projects
                         or scope is not None and not scope & owner.projects):
                     continue
-                row = found.setdefault(name, {'branch': name, 'count': 0, 'projects': set(), 'task': False})
+                row = found.setdefault(name, {'branch': name, 'count': 0, 'projects': set(), 'parents': set(), 'task': False})
                 row['count'] += 1
                 row['last'] = entry.start
                 row['projects'] |= owner.projects
-                row['task'] = row['task'] or any(
-                    not links[task] or links[task] & owner.projects
-                    for task in matcher(entry.event['source'], (('branch', name),)).best)
+                tasks = {task for task in matcher(entry.event['source'], (('branch', name),)).best
+                         if not links[task] or links[task] & owner.projects}
+                row['parents'] |= tasks & parents
+                row['task'] = row['task'] or bool(tasks - parents)
         rows = sorted((row for row in found.values() if pattern.search(row['branch'])), key=lambda row: -row['last'])
-        return {'branches': [dict(row, last=stamp(row['last']), projects=sorted(row['projects'])) for row in rows]}
+        return {'branches': [dict(row, last=stamp(row['last']), projects=sorted(row['projects']), parents=sorted(row['parents'])) for row in rows]}
 
     def match(self, body: dict) -> dict:
         """Count what a draft would match, and which other projects also match.

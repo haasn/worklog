@@ -1,5 +1,6 @@
 import {api, post} from './api.js';
 import {el} from './dom.js';
+import {byName} from './text.js';
 
 /** The report on screen. The query lives in the URL, so that it survives a reload. */
 export const state = {report: null, error: null, busy: false};
@@ -23,6 +24,17 @@ export const currentToast = () => toast;
 const find = (rows, id) => rows.find(row => row.id === id) ?? rows.find(row => row.name === id);
 export const project = id => find(state.report.projects, id);
 export const task = id => find(state.report.tasks, id);
+
+export const subtasks = id => state.report.tasks.filter(row => row.parent === id);
+
+/** Name a task along with the one it belongs to. */
+export const taskName = row => row?.parent ? `${task(row.parent).name} › ${row.name}` : row?.name;
+
+/** Sort tasks by name, with subtasks below their parent. */
+export function sortTasks(rows) {
+  const top = row => row.parent ? task(row.parent) : row;
+  return [...rows].sort((a, b) => byName(top(a), top(b)) || !!a.parent - !!b.parent || byName(a, b));
+}
 
 function reportQuery() {
   const params = query();
