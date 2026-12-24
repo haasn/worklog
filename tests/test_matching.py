@@ -129,6 +129,13 @@ class MatchingTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.converse(*rows)[1][1], expected)
 
+    def test_prompts_from_outside_any_project_get_that_of_their_conversation(self):
+        for name, rows, expected in (('nowhere', [('c', 10, 'p', 'one', 'do it'), ('c', 12, None, None, 'more')], ('p', 'T1')),
+                                     ('unknown project', [('c', 10, 'p', 'one', 'do it'), ('c', 12, 'other', None, 'more')], ('', '')),
+                                     ('excluded', [('c', 10, 'x', None, 'do it'), ('c', 12, None, None, 'more')], ('', ''))):
+            with self.subTest(name):
+                self.assertEqual(self.converse(*rows)[1], expected)
+
     def test_precedence_and_overrides_settle_ambiguous_projects(self):
         a, b = record('a', ('project', 'x')), record('b', ('source', 'pi'))
         item = event('e', project='x')

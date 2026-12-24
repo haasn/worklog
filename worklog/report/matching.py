@@ -417,7 +417,8 @@ def _conversation(event: Event) -> str:
 def converse(items: list[Entry], owners: list[Owners], records: dict[str, list[dict]], found: Lookup | None = None) -> list[Owners]:
     """Let agent prompts without a task have the one of the closest prompt about the same project in their conversation.
 
-    It also wins over a task which only the text of a prompt matches.
+    It also wins over a task which only the text of a prompt matches. Prompts from outside any project, such as the home
+    directory, first get the project of the closest prompt, unless it is excluded.
     """
     talks: dict[str, list[int]] = defaultdict(list)
     for number, entry in enumerate(items):
@@ -426,16 +427,27 @@ def converse(items: list[Entry], owners: list[Owners], records: dict[str, list[d
     if found is None:
         found = index(items)
     strong = {task: matches.strong for task, matches in found.find(records['tasks']).items()}
+    chosen = {tuple(entry['ref']) for entry in records['entries']}
     result = list(owners)
+
+    def closest(number: int, others: Iterable[int]) -> int | None:
+        start = items[number].start
+        near = [other for other in others if abs(items[other].start - start) <= _TOPIC]
+        return min(near, key=lambda other: abs(items[other].start - start), default=None)
+
     for numbers in talks.values():
+        inside = [number for number in numbers if owners[number].projects - {EXCLUDED} and not is_routine(items[number].event)]
+        for number in numbers:
+            if owners[number] == Owners() and _value(items[number], 'project') is None and items[number].ref not in chosen:
+                other = closest(number, inside)
+                if other is not None:
+                    result[number] = owners[other]
         known = [number for number in numbers if not is_routine(items[number].event)
                  and any(number in strong[task] for task in owners[number].tasks)]
         for number in numbers:
-            own = owners[number]
+            own = result[number]
             if own.projects and not any(number in strong[task] for task in own.tasks):
-                near = [other for other in known if not own.projects.isdisjoint(owners[other].projects)
-                        and abs(items[other].start - items[number].start) <= _TOPIC]
-                if near:
-                    closest = min(near, key=lambda other: abs(items[other].start - items[number].start))
-                    result[number] = own._replace(tasks=owners[closest].tasks)
+                other = closest(number, (other for other in known if not own.projects.isdisjoint(owners[other].projects)))
+                if other is not None:
+                    result[number] = own._replace(tasks=owners[other].tasks)
     return result
