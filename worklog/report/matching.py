@@ -341,6 +341,11 @@ def reveal(items: Iterable[Entry], titles: Titles) -> list[Entry]:
     return result
 
 
+def is_routine(event: Event) -> bool:
+    """Whether an agent command is one such as /exit or /resume. With arguments, it can be a prompt."""
+    return event['type'] == 'agent.command' and len(str(event.get('data', {}).get('text', '')).split()) < 2
+
+
 def prefer(projects: frozenset[str], over: dict[str, set[str]]) -> frozenset[str]:
     preferred = {project for project in projects
                  if not any(project in over[other] for other in projects if other != project)}

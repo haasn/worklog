@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 from ..config import FORGES
 from ..model import TRUNKS, Event
-from .matching import SECOND, Entry, Owners, microseconds, prefer
+from .matching import SECOND, Entry, Owners, is_routine, microseconds, prefer
 from .patterns import EXCLUDED
 
 # Shorter runs of another task do not end a session.
@@ -651,11 +651,8 @@ def _is_visit(event: Event) -> bool:
 def _is_soft(event: Event) -> bool:
     if event['type'] == 'shell.command':
         return True  # It only mentions a project. Where it ran is not recorded.
-    if event['type'] == 'agent.command':
-        # Such as /exit or /resume. With arguments, it can be a prompt.
-        return len(str(event.get('data', {}).get('text', '')).split()) < 2
     # Mirrors push by themselves. What is pushed by hand has commits as well.
-    return event['type'] in _SOFT or event['type'] == 'git.push' and event.get('branch') in TRUNKS
+    return is_routine(event) or event['type'] in _SOFT or event['type'] == 'git.push' and event.get('branch') in TRUNKS
 
 
 def _often(items: Iterable[Item], of: Callable[[Owners], frozenset[str]]) -> set[str]:
