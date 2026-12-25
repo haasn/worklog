@@ -688,12 +688,17 @@ def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], record
                 _extend(session, previous, grace, paths)
                 result.pop()
         result.append(session)
+    known = {session.id for session in result if session.id}
     for session in result:
         session.unclaimed = _unclaimed(session)
         session.parts, session.shares = _divide(session, paths, block, over)
         if not session.id:
             first = min(session.items)
             session.id = sha256('\0'.join((*entries[first.index].ref, str(session.start))).encode()).hexdigest()[:32]
+            while session.id in known:
+                # An edited session has it, but was moved away from what this one starts with.
+                session.id = sha256(session.id.encode()).hexdigest()[:32]
+            known.add(session.id)
     return result
 
 
