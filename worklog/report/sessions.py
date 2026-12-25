@@ -723,11 +723,10 @@ def _lead_in(sessions: list[Session], entries: list[Entry], paths: Paths, lead: 
 
 
 def _stretches(sessions: list[Session], grace: int) -> Iterator[list[Session]]:
-    """Group sessions without a break between them. An edited session stands alone."""
+    """Group sessions without a break between them."""
     group: list[Session] = []
     for session in sessions:
-        if group and (session.record is not None or group[-1].record is not None
-                      or session.start - group[-1].end > grace):
+        if group and session.start - group[-1].end > grace:
             yield group
             group = []
         group.append(session)
@@ -767,16 +766,17 @@ def _confirm(sessions: list[Session], owners: list[Owners], soft: set[int], visi
         read = [item for item in items if item.index in visits]
         projects |= _often(read, lambda owner: owner.projects)
         tasks |= _often(read, lambda owner: owner.tasks)
-        for record in (session.record for session in stretch if session.record is not None):
-            chosen = {record.get('task_id'), *record.get('tasks', {}), *record.get('tasks', {}).values()} & paths.keys()
-            tasks |= chosen
-            projects |= {*record.get('tasks', {}), *(paths[task][0] for task in chosen)}
-        for item in items:
-            if item.index in soft:
-                # Edits can divide an entry between several stretches.
-                other = kept.get(item.index, Owners())
-                kept[item.index] = Owners(other.projects | item.owners.projects & projects,
-                                          other.tasks | item.owners.tasks & tasks)
+        for session in stretch:
+            # What was chosen for an edited session only counts there.
+            choices = (session.record or {}).get('tasks', {})
+            chosen = {(session.record or {}).get('task_id'), *choices, *choices.values()} & paths.keys()
+            allowed = projects.union(choices, (paths[task][0] for task in chosen)), tasks | chosen
+            for item in session.items:
+                if item.index in soft:
+                    # Edits can divide an entry between several sessions.
+                    other = kept.get(item.index, Owners())
+                    kept[item.index] = Owners(other.projects | item.owners.projects & allowed[0],
+                                              other.tasks | item.owners.tasks & allowed[1])
     return [kept.get(index, owner) for index, owner in enumerate(owners)]
 
 
