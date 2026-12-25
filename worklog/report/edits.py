@@ -8,9 +8,10 @@ from itertools import groupby
 from uuid import NAMESPACE_URL, uuid5
 from zoneinfo import ZoneInfo
 
-from ..config import data_path
+from ..config import data_path, seconds
 from . import matching, overview, sessions, settings, store
 from .overview import Ledger, stamp
+from .matching import SECOND
 from .patterns import EXCLUDED
 
 # What to change, and a record of the store, or a table with its new `value` and the `expected` current one.
@@ -278,6 +279,17 @@ def _count_again(record: dict, path: tuple[str, ...]) -> dict:
     return result | ({'ignored': ignored} if ignored else {})
 
 
+def _apart(ledger: Ledger, session: sessions.Session, record: dict) -> dict:
+    """Do not let a session which leaves out work grow into others which are already separate from it."""
+    grace = seconds('report.inactivity_grace', ledger.policy['inactivity_grace']) * SECOND
+    number = ledger.sessions.index(session)
+    before, after = ledger.sessions[max(number - 1, 0):number], ledger.sessions[number + 1:number + 2]
+    fixed = {'cover_start'} if any(session.start - other.end <= grace for other in before) else set()
+    fixed |= {'cover_end'} if any(other.start - session.end <= grace for other in after) else set()
+    # Unless the edge also covers what was trimmed.
+    return {key: value for key, value in record.items() if key not in fixed or value != record[key.removeprefix('cover_')]}
+
+
 def _new(record: dict) -> dict:
     return {key: value for key, value in record.items() if key not in ('id', 'revision')}
 
@@ -352,13 +364,13 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
                 return overview.undecided(ledger, session)
             return [body['project_id']] if 'project_id' in body else None
         if operation == 'ignore':
-            return [('sessions', _ignore(ledger, session, scope(session) or [])) for session in selected]
+            return [('sessions', _apart(ledger, session, _ignore(ledger, session, scope(session) or []))) for session in selected]
         if operation == 'label':
             task = saved[0][1]['value'].get('parent') if saved else body['task_id']
             path = *ledger.tree.path(task), body['task_id']
             return saved + [('sessions', _count_again(_label(ledger, session, body['task_id'], scope(session)), path))
                             for session in selected]
-        return [('sessions', _edit(session, excluded=body['excluded'])) for session in selected]
+        return [('sessions', _apart(ledger, session, _edit(session, excluded=body['excluded']))) for session in selected]
     session = find_session(ledger, body['id'])
     if operation == 'move':
         start, end = _time(ledger, body['start']), _time(ledger, body['end'])

@@ -256,6 +256,15 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(self.sessions(reset['report']), [('10:00', '10:55', 'unassigned', None, False)])
         self.assertEqual(self.sessions(self.undo(reset)['report']), self.sessions(merged['report']))
 
+    def test_excluding_a_session_does_not_take_the_next_one_along(self):
+        self.add('2026-03-02T09', 'other')
+        self.journal.append([{'v': 1, 'source': 'pi', 'id': 'short', 'machine': 'machine', 'type': 'agent.prompt',
+                              'ts': '2026-03-02T09:22:00Z', 'project': 'work'}])
+        first, second = self.workspace.report(DATE)['sessions']
+        excluded = self.change('session', {'op': 'exclude', 'ids': [first['id']], 'excluded': True})
+        self.assertEqual([(row['status'], row['start'], row['end']) for row in excluded['report']['sessions']],
+                         [('excluded', first['start'], first['end']), (second['status'], second['start'], second['end'])])
+
     def test_adding_time_within_an_edited_session_keeps_both_ends(self):
         session, = self.workspace.report(DATE)['sessions']
         excluded = self.change('session', {'op': 'exclude', 'ids': [session['id']], 'excluded': True})
