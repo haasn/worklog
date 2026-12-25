@@ -135,6 +135,7 @@ export function href(changes, target = page()) {
 
 export function navigate(changes, target) {
   const before = location.search;
+  history.replaceState({top: window.scrollY}, '');
   history.pushState(null, '', href(changes, target));
   toast = null;
   if (location.search === before) update();

@@ -9,6 +9,7 @@ import {dot, openPicker} from './picker.js';
 import {newTaskId, saveTasks, taskChange} from './patterns.js';
 import {regexText} from './rule-picker.js';
 import {askRules} from './rules.js';
+import {resetScroll, resumeScroll} from './scroll.js';
 import {addSession, adjustTime, canMerge, mergeSessions, splitSession} from './session-edit.js';
 import {edit, isProject, isUncounted, isWithin, link, nodeOf, pathName, pathOf, project, projectOf, projects, query, sortTasks, state, task, taskName, timezone, tint, update} from './state.js';
 import {byName, countSessions, plural} from './text.js';
@@ -329,6 +330,8 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
       }
       evidence.replaceChildren(view);
       render();
+      const list = panel.closest('[data-scroll]');
+      if (list) resumeScroll(list);
     }, error => evidence.replaceChildren(el('p', {class: 'hint'}, error.message), action('Retry', load, {class: 'quiet'})));
   };
   queueMicrotask(() => { if (panel.isConnected) load(); });
@@ -584,7 +587,8 @@ const sessionDetails = (session, entries, reasons) => section(session, 'details'
     session.edited && action('Back to automatic', () => reset(session), {class: 'quiet'})), attributeList(entries)]);
 
 const dayLabel = date => formatDate(date, {weekday: 'long', day: 'numeric', month: 'long'});
-const browser = {shownDays: DAYS, showShort: false, selections: new Map()};
+/** What is selected and how many days are shown, for each query to go back to. */
+const browser = {showShort: false, pages: new Map()};
 
 // The report is chronologically ordered. Seek to each displayed day rather than scanning the report per day.
 function firstAtEnd(slots, time) {
@@ -726,9 +730,9 @@ function observeEvidence() {
 }
 
 function sessionSelection(slotById, slots, selection, selectedIds, owner, {focusPrefix, timeline, observer, add, onSelect}) {
-  const scroll = el('div', {class: 'session-list-scroll', tabindex: 0, 'aria-label': 'Session list'});
+  const scroll = el('div', {class: 'session-list-scroll', 'data-scroll': `${focusPrefix}list`, tabindex: 0, 'aria-label': 'Session list'});
   const bar = el('div', {class: 'row session-actions'});
-  const evidence = el('div', {class: 'session-evidence-scroll', tabindex: 0, 'aria-label': 'Selected session evidence'});
+  const evidence = el('div', {class: 'session-evidence-scroll', 'data-scroll': `${focusPrefix}evidence`, tabindex: 0, 'aria-label': 'Selected session evidence'});
   const holders = new Map();
   const list = el('ul');
   scroll.append(list);
@@ -772,7 +776,7 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {focus
     bar.replaceChildren(...selectionActions(selected, focusPrefix, add));
     bar.hidden = !bar.hasChildNodes();
   }
-  function select(ids, resetScroll = true) {
+  function select(ids, changed = true) {
     const selected = chronological(ids);
     selection.selected = selected.map(({session}) => session);
     for (const id of selectedIds) {
@@ -812,7 +816,7 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {focus
     }
     evidence.replaceChildren(stack);
     if (!ids.size) evidence.append(el('p', {class: 'hint session-empty'}, 'Select a session to see its evidence.'));
-    if (resetScroll) evidence.scrollTop = 0;
+    if (changed) resetScroll(evidence);
   }
   function rowRange(from, to) {
     const first = positions.get(from), last = positions.get(to);
@@ -914,27 +918,13 @@ function sessionSelection(slotById, slots, selection, selectedIds, owner, {focus
 /** All sessions of the report by day, the latest day first. */
 export function sessionDays() {
   const previous = browser.view;
-  if (browser.query !== location.search) Object.assign(browser, {
-    query: location.search, shownDays: DAYS, selections: new Map(),
-  });
-  const sameQuery = previous?.query === browser.query;
-  const scrollPositions = sameQuery && new Map([...previous.cards].map(([date, {scroll, evidence}]) => [date, [scroll.scrollTop, evidence.scrollTop]]));
-  const restoreScroll = ({cards}) => {
-    if (!scrollPositions) return;
-    queueMicrotask(() => {
-      for (const [date, [listTop, evidenceTop]] of scrollPositions) {
-        if (!cards.has(date)) continue;
-        const {scroll, evidence} = cards.get(date);
-        scroll.scrollTop = listTop;
-        evidence.scrollTop = evidenceTop;
-      }
-    });
-  };
-  if (sameQuery && previous.node.isConnected && previous.report === state.report &&
-      previous.days === browser.shownDays && previous.short === browser.showShort) {
-    restoreScroll(previous);
-    return previous.node;
+  if (browser.query !== location.search) {
+    browser.query = location.search;
+    if (!browser.pages.has(browser.query)) browser.pages.set(browser.query, {shownDays: DAYS, selections: new Map()});
+    Object.assign(browser, browser.pages.get(browser.query));
   }
+  if (previous?.node.isConnected && previous.query === browser.query && previous.report === state.report &&
+      previous.days === browser.shownDays && previous.short === browser.showShort) return previous.node;
   previous?.observer.disconnect();
   const zone = timezone();
   const params = query();
@@ -1075,11 +1065,11 @@ export function sessionDays() {
   if (!shownDates.length) node.append(el('div', {class: 'card row session-empty'}, el('span', {class: 'hint spacer'}, 'No sessions to show.'), addButton(localDate(Date.now(), zone))));
   if (dates.length > browser.shownDays) node.append(action(`Show ${dates.length - browser.shownDays} more days`, () => {
     browser.shownDays += DAYS;
+    browser.pages.get(browser.query).shownDays = browser.shownDays;
     update();
   }, {class: 'accent session-more', 'data-focus': 'more-days'}));
 
   browser.view = {query: browser.query, report: state.report, days: browser.shownDays, short: browser.showShort, observer, cards, node};
-  restoreScroll(browser.view);
   queueMicrotask(() => chosen.forEach(view => view.reveal()));
   return node;
 }

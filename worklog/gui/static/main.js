@@ -7,6 +7,7 @@ import {moveTasks} from './move.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {pie} from './pie.js';
+import {keepScroll, restoreScroll} from './scroll.js';
 import {sessionDays} from './sessions.js';
 import './sidebar.js';
 import {sourceList} from './sources.js';
@@ -241,6 +242,11 @@ function openShortcuts(event) {
 const quickNavigation = el('button', {type: 'button', class: 'report-select', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: openShortcuts}, 'Jump to…');
 byId('quick-navigation').append(quickNavigation);
 
+/** The query of the report on screen, whose lists can be scrolled. */
+let scrolled = null;
+/** Where to go on the page once it is there, after going back to it. */
+let pageTop = null;
+
 function show() {
   postponed = false;
   showMessages();
@@ -256,7 +262,14 @@ function show() {
   nav.replaceChildren(...navigation(name));
   if (scroll) nav.querySelector('.sidebar-shortcuts').scrollTop = scroll;
   quickNavigation.disabled = !state.report;
-  if (state.report) byId('content').replaceChildren(...render[name]().flat().filter(Boolean));
+  const content = byId('content');
+  if (scrolled !== null) keepScroll(content, scrolled);
+  if (state.report) content.replaceChildren(...render[name]().flat().filter(Boolean));
+  scrolled = name === 'report' && state.report ? location.search : null;
+  if (scrolled !== null) restoreScroll(content, scrolled);
+  // The browser itself can't go further down than the page before allowed.
+  if (pageTop !== null) window.scrollTo(0, pageTop);
+  pageTop = null;
   setShown();
   if (focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
 }
@@ -296,7 +309,12 @@ onChange(() => {
     showMessages();
   } else show();
 });
-window.addEventListener('popstate', () => { closePopover(); load(); });
+window.addEventListener('popstate', event => {
+  closePopover();
+  pageTop = event.state?.top ?? null;
+  if (state.search === location.search) show();
+  load();
+});
 window.addEventListener('focus', () => {
   // Do not replace anything that is being edited.
   if (!popoverOpen() && !document.querySelector('dialog[open]')) refresh();

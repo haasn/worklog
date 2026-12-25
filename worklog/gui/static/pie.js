@@ -62,7 +62,7 @@ export function pie() {
     tip.style.left = `${Math.max(0, Math.min(event.clientX - box.left + 14, box.width - tip.offsetWidth))}px`;
     tip.style.top = `${event.clientY - box.top + 16}px`;
   };
-  const legend = el('ul', {class: 'pie-legend'});
+  const legend = el('ul', {class: 'pie-legend', 'data-scroll': 'pie'});
   const plot = svg('svg', {viewBox: `0 0 ${SIZE} ${SIZE}`, role: 'img', 'aria-label': `Time by ${groupings[group].toLowerCase()}`});
   let from = 0;
   for (const {label, color, items} of series) {
