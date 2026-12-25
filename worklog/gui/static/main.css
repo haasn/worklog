@@ -124,6 +124,8 @@ input[type=checkbox] { min-height: 0; accent-color: var(--primary); margin: 0; }
 .label { background: var(--bg-2); font-weight: 500; }
 .empty-label { background: transparent; border-style: dashed; border-color: var(--border-strong); color: var(--text-2); font-weight: 400; }
 .label.warning { background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 35%, transparent); color: var(--warn); }
+/* Between a warning and something to delete. */
+.label.exclude { background: color-mix(in oklab, var(--warn-bg) 45%, var(--bad-bg)); border-color: color-mix(in srgb, var(--exclude) 35%, transparent); color: var(--exclude); --exclude: color-mix(in oklab, var(--warn) 50%, var(--bad)); }
 .chip { min-width: 0; background: var(--bg); }
 .chip button { flex: none; min-height: 0; margin-right: -.4rem; padding: 0 .35rem; border: 0; border-radius: 99px; background: transparent; color: var(--text-2); }
 .chip button:hover { background: var(--bg-3); color: var(--text); }
