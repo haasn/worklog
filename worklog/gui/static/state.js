@@ -207,6 +207,10 @@ export function edit(message, ...steps) {
       toast = {message, undo: message ? () => edit('', [undo.action, undo.body]) : null};
       if (waiting && !failure) {
         // The next edit also reports this one, and may already be on screen.
+      } else if (!results.at(-1).report) {
+        // What the report was about is gone.
+        history.replaceState(null, '', href(select()));
+        load();
       } else if (search === location.search && !request) {
         state.report = results.at(-1).report;
         state.error = null;

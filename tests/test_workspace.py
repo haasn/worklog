@@ -534,6 +534,13 @@ class WorkspaceTest(unittest.TestCase):
         for task, expected in (('work', (True, True)), ('other', (True, False)), ('sub', (False, False))):
             self.assertEqual(tuple(row['task'] for row in self.workspace.branches(task=task)['branches']), expected)
 
+    def test_undoing_the_task_which_is_on_screen(self):
+        created = self.configure('new', {'parent': 'work', 'name': 'New'})
+        query = DATE | {'task': 'new'}
+        undone = self.workspace.change('undo', created['undo']['body'], query)
+        self.assertIsNone(undone['report'])
+        self.assertEqual(self.workspace.change('undo', undone['undo']['body'], query)['report']['tasks'], created['report']['tasks'])
+
     def test_a_failed_edit_changes_nothing(self):
         self.add('2026-03-02T12', 'work')
         before = self.workspace.report(DATE)
