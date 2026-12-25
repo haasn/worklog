@@ -632,8 +632,9 @@ def _is_idle(idle: dict[str, list[Window]], start: int, end: int) -> bool:
 
 def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], records: list[dict],
               paths: Paths, grace: int, lead: int, block: int, over: dict[str, set[str]]) -> list[Session]:
-    covers = _covers(record for record in records
-                     if record.get('task_id') is None or record['task_id'] in paths)
+    # Without its task, a session keeps its times and whether it is excluded.
+    covers = _covers({key: value for key, value in record.items() if key != 'task_id' or value is None or value in paths}
+                     for record in records)
     windows = [window for window, _ in covers]
     ends = [end for _, end in windows]
     covered: list[list[Item]] = [[] for _ in covers]
