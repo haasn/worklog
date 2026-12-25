@@ -187,10 +187,11 @@ def _edit(session: sessions.Session, *, start: str | None = None, end: str | Non
     actual_start, actual_end = stamp(session.start), stamp(session.end)
     record = session.record or {'excluded': False, 'start': actual_start, 'end': actual_end,
                                 'cover_start': actual_start, 'cover_end': actual_end}
-    if 'cover_start' in record:
-        record = {**record, 'cover_start': min(record['cover_start'], actual_start)}
-    if 'cover_end' in record:
-        record = {**record, 'cover_end': max(record['cover_end'], actual_end)}
+    for edge, actual, widest in (('start', actual_start, min), ('end', actual_end, max)):
+        cover = f'cover_{edge}'
+        # Moving an edge outwards does not cover more for good, so that moving it back restores what is there.
+        if cover in record and actual != record[edge]:
+            record = {**record, cover: widest(record[cover], actual)}
     return _resize(record | fields, start or actual_start, end or actual_end)
 
 

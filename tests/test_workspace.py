@@ -265,6 +265,14 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual([(row['status'], row['start'], row['end']) for row in excluded['report']['sessions']],
                          [('excluded', first['start'], first['end']), (second['status'], second['start'], second['end'])])
 
+    def test_moving_an_edge_back_restores_the_next_session(self):
+        self.add('2026-03-02T12', 'other')
+        before = self.sessions()
+        for end in ('12:55', '10:55'):
+            session = self.workspace.report(DATE)['sessions'][0]['id']
+            moved = self.change('session', {'op': 'move', 'id': session, 'start': '2026-03-02T10:00Z', 'end': f'2026-03-02T{end}Z'})
+        self.assertEqual([row[:2] for row in self.sessions(moved['report'])], [row[:2] for row in before])
+
     def test_adding_time_within_an_edited_session_keeps_both_ends(self):
         session, = self.workspace.report(DATE)['sessions']
         excluded = self.change('session', {'op': 'exclude', 'ids': [session['id']], 'excluded': True})
