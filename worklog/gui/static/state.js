@@ -3,8 +3,8 @@ import {shade} from './colors.js';
 import {el} from './dom.js';
 import {byName} from './text.js';
 
-/** The report on screen. The query lives in the URL, so that it survives a reload. */
-export const state = {report: null, error: null, busy: false};
+/** The last report, and the query it is for. The one to show lives in the URL, so that it survives a reload. */
+export const state = {report: null, search: null, error: null};
 
 const listeners = [];
 /** What the server last reported, even if a later edit is about to replace it. */
@@ -146,13 +146,17 @@ export function link(changes, target, ...content) {
   }}, content);
 }
 
+/** Show that something is going on, without rendering the page again. */
+const setBusy = busy => document.getElementById('content').setAttribute('aria-busy', String(busy));
+
 export async function load() {
   request?.abort();
   const controller = request = new AbortController();
-  state.busy = true;
-  update();
+  const {search} = location;
+  setBusy(true);
   try {
     state.report = latest = await api(`/api/report?${reportQuery()}`, {signal: controller.signal});
+    state.search = search;
     state.error = null;
     loadedAt = Date.now();
   } catch (error) {
@@ -161,8 +165,8 @@ export async function load() {
   }
   if (request === controller) {
     request = undefined;
-    state.busy = false;
-    if (!state.error && isOutdated()) load();
+    setBusy(false);
+    if (!state.error && (search !== location.search || isOutdated())) load();
     else update();
   }
 }
@@ -203,9 +207,8 @@ export function edit(message, ...steps) {
     waiting--;
     const results = [];
     let failure;
-    state.busy = true;
-    update();
-    const search = location.search;
+    setBusy(true);
+    const {search} = location;
     try {
       for (const step of steps) {
         const [action, body] = typeof step === 'function' ? step(latest) : step;
@@ -216,7 +219,7 @@ export function edit(message, ...steps) {
     } catch (error) {
       failure = error;
     }
-    state.busy = !!request;
+    setBusy(!!request);
     if (results.length) {
       const undos = results.map(result => result.undo).reverse();
       const undo = undos.length === 1 ? undos[0] :
@@ -230,6 +233,7 @@ export function edit(message, ...steps) {
         load();
       } else if (search === location.search && !request) {
         state.report = results.at(-1).report;
+        state.search = search;
         state.error = null;
         if (isOutdated()) load();
       } else load();
@@ -237,6 +241,7 @@ export function edit(message, ...steps) {
     if (failure) {
       // Only what was saved before it failed can be undone.
       toast = {message: failure.message, error: true, undo: results.length ? toast.undo : null};
+      update();
       // The report was probably out of date.
       load();
       throw failure;

@@ -243,7 +243,10 @@ byId('quick-navigation').append(quickNavigation);
 
 function show() {
   postponed = false;
+  showMessages();
   const name = page();
+  // Keep the page until the report for the next one is there.
+  if (name === 'report' && state.report && state.search !== location.search) return;
   const focus = document.activeElement?.closest?.('#content, #sidebar') && document.activeElement.dataset.focus;
   const path = name === 'report' && state.report ? subject().map(row => row.name ?? row) : [];
   document.title = `${path.join(' › ') || pages[name]} · Worklog`;
@@ -253,11 +256,13 @@ function show() {
   nav.replaceChildren(...navigation(name));
   if (scroll) nav.querySelector('.sidebar-shortcuts').scrollTop = scroll;
   quickNavigation.disabled = !state.report;
-  byId('content').setAttribute('aria-busy', String(state.busy));
-  byId('error').replaceChildren(...(state.error ? [el('p', null, state.error), el('button', {type: 'button', onclick: load}, 'Retry'),
-    location.search && el('button', {type: 'button', onclick: () => { history.pushState(null, '', location.pathname + location.hash); load(); }}, 'Clear filters')].filter(Boolean) : []));
   if (state.report) byId('content').replaceChildren(...render[name]().flat().filter(Boolean));
   if (focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
+}
+
+function showMessages() {
+  byId('error').replaceChildren(...(state.error ? [el('p', null, state.error), el('button', {type: 'button', onclick: load}, 'Retry'),
+    location.search && el('button', {type: 'button', onclick: () => { history.pushState(null, '', location.pathname + location.hash); load(); }}, 'Clear filters')].filter(Boolean) : []));
   const toast = currentToast();
   byId('toast').className = toast?.error ? 'error' : '';
   byId('toast').replaceChildren(...(toast ? [el('span', null, toast.message), toast.undo && el('button', {type: 'button', onclick: toast.undo}, 'Undo'),
