@@ -292,6 +292,12 @@ class WorkspaceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'overlap'):
             self.change('session', {'op': 'move', 'id': session, 'start': '2026-03-02T14:00Z', 'end': '2026-03-02T15:00Z'})
 
+    def test_time_trimmed_from_an_excluded_session_counts_again(self):
+        session, = self.workspace.report(DATE)['sessions']
+        self.change('session', {'op': 'exclude', 'ids': [session['id']], 'excluded': True})
+        moved = self.change('session', {'op': 'move', 'id': session['id'], 'start': '2026-03-02T10:00Z', 'end': '2026-03-02T10:30Z'})
+        self.assertEqual([row[:3] for row in self.sessions(moved['report'])], [('10:00', '10:30', 'excluded'), ('10:30', '10:55', 'unassigned')])
+
     def test_adding_time_within_an_edited_session_keeps_both_ends(self):
         session, = self.workspace.report(DATE)['sessions']
         excluded = self.change('session', {'op': 'exclude', 'ids': [session['id']], 'excluded': True})

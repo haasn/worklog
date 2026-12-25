@@ -297,12 +297,8 @@ def _apart(ledger: Ledger, record: dict, first: sessions.Session, last: sessions
     result = dict(record)
     for edge in fixed:
         # Unless the edge also covers what was trimmed.
-        if record.get(cover := f'cover_{edge}') != record[edge]:
-            continue
-        if record['excluded']:
-            del result[cover]  # What is trimmed later counts again.
-        else:
-            result[cover] = _inside(record, edge)
+        if record.get(f'cover_{edge}') == record[edge]:
+            result[f'cover_{edge}'] = _inside(record, edge)
     return result
 
 
@@ -397,6 +393,10 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
         if (record.keys() & {'cover_start', 'cover_end'} and not (
                 record.get('cover_start', stamp(session.start)) < stamp(end) and stamp(start) < record.get('cover_end', stamp(session.end)))):
             raise ValueError('choose times which overlap the original session, or add another one instead')
+        if session.excluded:
+            # What is trimmed from it was work after all.
+            record |= {cover: _inside(record, edge) for edge in ('start', 'end')
+                       if (cover := f'cover_{edge}') in record and record[edge] != stamp(getattr(session, edge))}
         return [*_make_room(ledger, start, end, session.id), ('sessions', _apart(ledger, record, session))]
     at = stamp(_time(ledger, body['at']))
     edited = _edit(session)
