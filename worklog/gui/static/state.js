@@ -205,7 +205,6 @@ export function edit(message, ...steps) {
       if (search === location.search && !request) {
         state.report = results.at(-1).report;
         state.error = null;
-        loadedAt = Date.now();
         if (isOutdated()) load();
       } else load();
     }

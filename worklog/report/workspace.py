@@ -37,7 +37,10 @@ class _Journal:
         self._known: set[str] = set()
         self._days: dict[str, list[Entry]] = {}
 
-    def refresh(self, activity: Path) -> None:
+    def refresh(self, activity: Path, *, keep: bool = False) -> None:
+        """Read what has changed, or with `keep` only if nothing was read yet."""
+        if keep and activity == self._activity:
+            return
         files: dict[str, dict[Path, tuple[int, ...]]] = {}
         for path in day_files(activity):
             try:
@@ -127,13 +130,13 @@ class Workspace:
         self._segments = sessions.Cache()
         self._counts: tuple[object, dict[str, Counter[str]]] = (None, {})
 
-    def _ledger(self) -> Ledger:
+    def _ledger(self, *, keep: bool = False) -> Ledger:
         config = load_config()
         policy = settings.validate_policy(config.get('report', {}))
         root = data_path()
         records = {'exclude': [{'id': EXCLUDED, 'patterns': parse_exclude(config)}], 'tasks': parse_tasks(load_tasks()),
                    **store.load_records(root)}
-        self._journal.refresh((root / 'activity').resolve())
+        self._journal.refresh((root / 'activity').resolve(), keep=keep)
         # Names and colors do not affect accounting.
         trailers = inherited(config)
         key: object = (self._journal.revision, sources(config).get('activitywatch'), trailers,
@@ -186,8 +189,8 @@ class Workspace:
     def _review(self, ledger: Ledger, params: Mapping[str, str]) -> dict:
         return overview.report(ledger, overview.parse(params, ledger.records, ledger.policy))
 
-    def _report(self, params: Mapping[str, str]) -> dict:
-        ledger = self._ledger()
+    def _report(self, params: Mapping[str, str], *, keep: bool = False) -> dict:
+        ledger = self._ledger(keep=keep)
         result = self._review(ledger, params)
         return result | {
             'tasks': ledger.records['tasks'], 'config': settings.describe(load_config()), 'ambiguous': _ambiguous(ledger.owners),
@@ -382,9 +385,12 @@ class Workspace:
 
     def change(self, action: str, body: dict, params: Mapping[str, str] | None = None, *,
                session_revisions: Mapping[str, str] | None = None) -> dict:
-        """Apply an edit and return its inverse, refreshing the report only when requested."""
+        """Apply an edit and return its inverse, refreshing the report only when requested.
+
+        That report leaves out new activity, as adding it takes much longer than most edits.
+        """
         with self._lock:
-            ledger = self._ledger()
+            ledger = self._ledger(keep=params is not None)
             if params is not None:
                 overview.parse(params, ledger.records, ledger.policy)
             if action == 'session' and session_revisions is not None:
@@ -401,7 +407,7 @@ class Workspace:
                 raise ValueError('unknown report endpoint')
             saved, undo = save(edits[action](ledger, body))
             result = {'saved': saved, 'undo': {'action': 'undo', 'body': {'changes': undo}}}
-            return result if params is None else result | {'report': self._report(params)}
+            return result if params is None else result | {'report': self._report(params, keep=True)}
 
 
 def _draft(body: dict, *others: str) -> dict:
