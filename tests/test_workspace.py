@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from worklog.journal import Journal
-from worklog.report import workspace
+from worklog.report import store, workspace
 from worklog.report.workspace import Workspace
 
 DATE = {'date': '2026-03'}
@@ -533,6 +533,19 @@ class WorkspaceTest(unittest.TestCase):
         self.configure('sub', {'name': 'Sub', 'branch': '^old', 'parent': 'other'})
         for task, expected in (('work', (True, True)), ('other', (True, False)), ('sub', (False, False))):
             self.assertEqual(tuple(row['task'] for row in self.workspace.branches(task=task)['branches']), expected)
+
+    def test_a_failed_edit_changes_nothing(self):
+        self.add('2026-03-02T12', 'work')
+        before = self.workspace.report(DATE)
+        body = {'op': 'label', 'ids': [row['id'] for row in before['sessions']],
+                'task': {'id': 'new', 'value': {'parent': 'work', 'name': 'New'}, 'expected': None}}
+        save = store.save_record
+        with patch.object(store, 'save_record') as saving:
+            saving.side_effect = lambda *args, **kwargs: self.fail('disk') if saving.call_count == 2 else save(*args, **kwargs)
+            with self.assertRaisesRegex(AssertionError, 'disk'):
+                self.change('session', body)
+        self.assertEqual(self.workspace.report(DATE), before)
+        self.assertEqual(len(self.change('session', body)['saved']), 3)
 
     def test_labelling_can_save_the_task_in_the_same_edit(self):
         before = self.workspace.report(DATE)

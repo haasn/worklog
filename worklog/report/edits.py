@@ -1,7 +1,7 @@
 """Turn requested edits into changed records and config tables."""
 
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from datetime import datetime
 from hashlib import sha256
 from itertools import groupby
@@ -23,14 +23,20 @@ def _identity(kind: str, *parts: str) -> str:
 
 
 def save(changes: list[Change]) -> tuple[list[dict], list[Change]]:
-    """Apply changes, and return what was saved along with the changes to undo them."""
+    """Apply changes, and return what was saved along with the changes to undo them. If one fails, undo the others."""
     changes = [(kind, data if kind in _TABLES else store.validate_record(kind, data)) for kind, data in changes]
     saved: list[dict] = []
     undo: list[Change] = []
-    for kind, group in groupby(changes, key=lambda change: change[0] if change[0] in _TABLES else 'records'):
-        rows, inverse = _save_records(list(group)) if kind == 'records' else _save_tables(kind, [data for _, data in group])
-        saved += rows
-        undo = inverse + undo
+    try:
+        for kind, group in groupby(changes, key=lambda change: change[0] if change[0] in _TABLES else 'records'):
+            steps = _save_records(list(group)) if kind == 'records' else [_save_tables(kind, [data for _, data in group])]
+            for rows, inverse in steps:
+                saved += rows
+                undo = inverse + undo
+    except Exception:
+        if undo:
+            save(undo)
+        raise
     return saved, undo
 
 
@@ -40,11 +46,10 @@ def _save_tables(kind: str, changes: list[dict]) -> tuple[list[dict], list[Chang
     return changes, [(kind, {key: data[key], 'value': data['expected'], 'expected': data['value']}) for data in reversed(changes)]
 
 
-def _save_records(changes: list[Change]) -> tuple[list[dict], list[Change]]:
+def _save_records(changes: list[Change]) -> Iterator[tuple[list[dict], list[Change]]]:
     root = data_path()
     previous = store.load_records(root, include_deleted=True)
     stored = {(kind, record['id']): record for kind, records in previous.items() for record in records}
-    saved, undo = [], []
     for kind, record in changes:
         before = stored.get((kind, record.get('id')))
         # A record which was edited before may only exist as a tombstone.
@@ -52,10 +57,8 @@ def _save_records(changes: list[Change]) -> tuple[list[dict], list[Change]]:
         if before is not None and before.get('deleted') and 'revision' not in record:
             record = {**record, 'revision': before['revision'], 'deleted': False}
         after = store.save_record(root, kind, record, new_id=new_id)
-        saved.append(after)
         restored = before if before is not None else {'id': after['id'], 'deleted': True}
-        undo.append((kind, restored | {'revision': after['revision']}))
-    return saved, undo[::-1]
+        yield [after], [(kind, restored | {'revision': after['revision']})]
 
 
 # How to save each kind of table, and what tells which one it is.
