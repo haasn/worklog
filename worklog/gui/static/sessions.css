@@ -114,10 +114,6 @@
 .session-activity-heading { margin-bottom: .5rem; justify-content: space-between; align-items: center; flex-wrap: wrap; }
 .session-activity-heading h3 { color: var(--text); font-size: 1rem; }
 .session-activity { padding: .55rem 0; overflow-wrap: anywhere; }
-.session-strength + .session-strength { margin-top: .9rem; }
-.session-strength h4 { margin: 0 0 .2rem; color: var(--text-2); font-size: .85rem; }
-.session-strength .count { margin-inline-start: .45rem; font-weight: 400; }
-.session-strength:is(.weak, .circumstantial) b { font-weight: 450; }
 .session-activity .session-times { display: flex; flex-wrap: wrap; gap: .1rem .7rem; }
 .session-times button { min-height: 0; padding: 0; border: 0; font-size: inherit; }
 .session-activity b { font-weight: 550; }
