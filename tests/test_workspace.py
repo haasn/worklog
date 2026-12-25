@@ -288,6 +288,9 @@ class WorkspaceTest(unittest.TestCase):
             session = self.workspace.report(DATE)['sessions'][0]['id']
             moved = self.change('session', {'op': 'move', 'id': session, 'start': '2026-03-02T10:00Z', 'end': f'2026-03-02T{end}Z'})
         self.assertEqual([row[:2] for row in self.sessions(moved['report'])], [row[:2] for row in before])
+        # This would hide whatever is between them.
+        with self.assertRaisesRegex(ValueError, 'overlap'):
+            self.change('session', {'op': 'move', 'id': session, 'start': '2026-03-02T14:00Z', 'end': '2026-03-02T15:00Z'})
 
     def test_adding_time_within_an_edited_session_keeps_both_ends(self):
         session, = self.workspace.report(DATE)['sessions']

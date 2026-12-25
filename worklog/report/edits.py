@@ -391,8 +391,12 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
         start, end = _time(ledger, body['start']), _time(ledger, body['end'])
         if start >= end:
             raise ValueError('the end must be after the start')
-        return [*_make_room(ledger, start, end, session.id),
-                ('sessions', _apart(ledger, _edit(session, start=stamp(start), end=stamp(end)), session))]
+        record = _edit(session, start=stamp(start), end=stamp(end))
+        # Whatever is between the activity it covers and its new time would no longer be reported.
+        if (record.keys() & {'cover_start', 'cover_end'} and not (
+                record.get('cover_start', stamp(session.start)) < stamp(end) and stamp(start) < record.get('cover_end', stamp(session.end)))):
+            raise ValueError('choose times which overlap the original session, or add another one instead')
+        return [*_make_room(ledger, start, end, session.id), ('sessions', _apart(ledger, record, session))]
     at = stamp(_time(ledger, body['at']))
     edited = _edit(session)
     if pieces := _partition(edited, at):
