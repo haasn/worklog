@@ -525,13 +525,17 @@ def _matched(rule: Reason, attributes: Iterable[tuple[str, str]]) -> str | None:
 def _task_rules(ledger: Ledger, session: Session) -> list[dict]:
     """Explain which rules detected the tasks of a session, those matching most entries first.
 
+    An entry on none of the tasks of its project is explained by the rules of the project itself.
     Prompts can also have the task of their `conversation`, which is not a rule.
     """
-    detected = frozenset().union(*(item.owners.tasks for item in session.items))
+    overridden = {tuple(entry['ref']) for entry in ledger.records['entries']}
+    nodes = {item.index: item.owners.tasks or (frozenset() if ledger.entries[item.index].ref in overridden else
+                                               item.owners.projects - {EXCLUDED}) for item in session.items}
+    detected = frozenset().union(*nodes.values())
     rules = Patterns(task for task in ledger.records['tasks'] if task['id'] in detected)
     entries: dict[tuple[str, str, str], set[int]] = defaultdict(set)
     values: dict[tuple[str, str, str], Counter[tuple[str, str]]] = defaultdict(Counter)
-    for index, tasks in sorted({item.index: item.owners.tasks for item in session.items}.items()):
+    for index, tasks in sorted(nodes.items()):
         entry = ledger.entries[index]
         found = rules.reasons(entry.event['source'], entry.attributes + entry.hidden) if tasks else {}
         shown = (entry if _in_project(session) else _without_prompt(entry)).attributes + entry.hidden

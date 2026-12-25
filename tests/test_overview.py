@@ -156,7 +156,8 @@ class OverviewTest(unittest.TestCase):
                              ('01-01T10:40', 20, 'a', 'pi'), tasks=tasks)
         rules = detail(ledger, ledger.sessions[0])['task_rules']
         self.assertEqual([(rule['task_id'], rule['key'], rule['regex'], rule['count'], rule['values']) for rule in rules],
-                         [('x', 'machine', 'i$', 2, [['machine', 'pi']]), ('x', 'source', '^p', 2, [['source', 'pi']])])
+                         [('x', 'machine', 'i$', 2, [['machine', 'pi']]), ('x', 'source', '^p', 2, [['source', 'pi']]),
+                          ('a', 'project', '^a$', 1, [['project', 'a']])])
 
     def test_pending_dates_are_local(self):
         task = {'id': 't', 'name': 'T', 'parent': 'a', 'patterns': {'source': ['^git$']}}

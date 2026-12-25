@@ -406,12 +406,13 @@ function activityList(groups) {
   return el('div', null, list, more);
 }
 
+/** The tasks which a part can be on, or else its project. */
+const nodeIds = part => part.task_id ? [part.task_id] : part.candidates.length ? part.candidates : project(part.project_id) ? [part.project_id] : [];
+
 /** Explain why a session has its tasks: the rules which matched, or a choice by hand. */
 function taskReasons(parts, rules) {
   const chosen = new Map();
-  for (const part of parts) for (const id of part.task_id ? [part.task_id] : part.candidates) {
-    chosen.set(id, (chosen.get(id) ?? true) && part.labelled);
-  }
+  for (const part of parts) for (const id of nodeIds(part)) chosen.set(id, (chosen.get(id) ?? true) && part.labelled);
   if (!chosen.size) return null;
   return el('section', {class: 'session-reasons'}, el('h3', null, chosen.size === 1 ? 'Why this task' : 'Why these tasks'),
     [...chosen].map(([id, byHand]) => {
