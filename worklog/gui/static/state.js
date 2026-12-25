@@ -224,7 +224,8 @@ export function edit(message, ...steps) {
       } else load();
     }
     if (failure) {
-      toast = {...toast, message: failure.message, error: true};
+      // Only what was saved before it failed can be undone.
+      toast = {message: failure.message, error: true, undo: results.length ? toast.undo : null};
       // The report was probably out of date.
       load();
       throw failure;
