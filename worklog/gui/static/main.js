@@ -112,7 +112,7 @@ function settingsPage() {
       row('rounding', 'Round to', 'Each task in a session is rounded to the nearest multiple.', ['0m', '5m', '10m', '15m', '30m', '60m'], label),
       row('block', 'Count parallel work in blocks of', 'Everything matching within a block gets all of it. Longer blocks count more time for work done in parallel.', ['5m', '10m', '15m', '30m'], label),
       row('lead_in', 'Start a session early by', 'Work begins before it leaves a trace, such as a commit or a page visit. Never overlaps other sessions or idle time.', ['0m', '5m', '10m', '15m', '20m', '30m'], label),
-      row('inactivity_grace', 'End a session after', 'A longer gap without activity starts a new session.', ['5m', '10m', '15m', '20m', '30m', '45m', '60m'], label))),
+      row('inactivity_grace', 'End a session after', 'A longer gap without activity starts a new session. For the same work, the lead-in is added to this.', ['5m', '10m', '15m', '20m', '30m', '45m', '60m'], label))),
     section('Never count', 'Activity matching any of these is left out of all totals.', exclusionList()),
     section('Sources', 'What the scheduled import records on every machine using this config. Changes apply from the next import.', sourceList())];
 }

@@ -602,8 +602,21 @@ def _divide(session: Session, paths: Paths, block: int, over: dict[str, set[str]
     return sorted(parts, key=lambda part: (-part.elapsed, part.project or '', sorted(part.tasks))), shares
 
 
+def _join(previous: Session, session: Session) -> None:
+    """Continue a session after a gap, which belongs to the work on both sides."""
+    _, _, key, projects = previous.spans[-1]
+    previous.spans += [Span(previous.end, session.start, key, projects), *session.spans]
+    previous.end = session.end
+    previous.items = sorted(previous.items + session.items)
+    previous.measured += session.measured
+
+
+def _is_idle(idle: dict[str, list[Window]], start: int, end: int) -> bool:
+    return any(left < end and right > start for windows in idle.values() for left, right in windows)
+
+
 def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], records: list[dict],
-              paths: Paths, grace: int, block: int, over: dict[str, set[str]]) -> list[Session]:
+              paths: Paths, grace: int, lead: int, block: int, over: dict[str, set[str]]) -> list[Session]:
     covers = _covers(record for record in records
                      if record.get('task_id') is None or record['task_id'] in paths)
     windows = [window for window, _ in covers]
@@ -638,9 +651,17 @@ def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], record
             edit.items.extend(_ignore(edit.record, session.items, paths))
     detected = [session for session in detected if session.start < session.end or session.start not in closing]
     sessions = sorted(edited + detected, key=lambda session: (session.start, session.end))
+    idle = _idle(entries)
     result: list[Session] = []
     for session in sessions:
         previous = result[-1] if result else None
+        # The lead-in would claim most of such a gap anyway.
+        if (previous is not None and previous.record is None and session.record is None and session.key is not None
+                and grace < session.start - previous.end <= grace + lead
+                and _same_work(previous.key, _candidates(previous), session.key, _candidates(session))
+                and not _is_idle(idle, previous.end, session.start)):
+            _join(previous, session)
+            continue
         if previous is not None and session.start - previous.end <= grace:
             if (previous.record is not None and session.record is None
                     and previous.record['end'] == previous.record.get('cover_end')
@@ -808,7 +829,9 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
     An edited session keeps growing with matching activity, unless that edge
     was moved or the session was added by hand.
 
-    Detected sessions start up to `lead` before their first activity.
+    Detected sessions start up to `lead` before their first activity. The same
+    work continues after a gap of up to that much more than the grace period,
+    unless the desktop was idle.
 
     With a cache, only build what has changed since the last call with it.
     """
@@ -820,7 +843,7 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
     previous = cache.segments if cache is not None and cache.policy == policy else {}
     latest = {}
     result: list[Session] = []
-    for start, numbers, edits in _segments(entries, records['sessions'], max(grace, lead, MAX_GAP)):
+    for start, numbers, edits in _segments(entries, records['sessions'], max(grace + lead, MAX_GAP)):
         first, last = numbers.start, numbers.stop
         part = owners[first:last]
         tasks = set().union(*(owner.tasks for owner in set(part)),
@@ -850,7 +873,7 @@ def _build(segment: _Segment, grace: int, block: int, lead: int, over: dict[str,
     # A command is still something done by hand, so it keeps a session going without a project.
     passive = {index for index in soft if entries[index].event['type'] != 'shell.command'}
     while True:
-        sessions = _sessions(entries, owners, passive, edits, paths, grace, block, over)
+        sessions = _sessions(entries, owners, passive, edits, paths, grace, lead, block, over)
         confirmed = _confirm(sessions, owners, soft, visits, paths, grace)
         if confirmed == owners:
             # Only now, as it does not shorten the gaps between sessions.
