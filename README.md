@@ -135,7 +135,7 @@ Patterns are Python regular expressions which match anywhere in a value and igno
 
 The journal contains **shell command lines, prompts, commit subjects, forge comments, file names, chosen web pages and full window titles**, and is meant to be synced between your machines. Likely passwords and tokens in commands and prompts are replaced with `***`, but this only catches the usual forms. Disable a source, or use a separate, unsynced journal, if that is too much.
 
-The dashboard and its reports never show a full window title, only the parts matched by a project, a task or `window_title`.
+Reports only show the parts of a window title matched by a project, a task or `window_title`. The dashboard shows the full title in the evidence of a session, but only if the window counts for a task. It is never available over MCP.
 
 See [Sources](docs/sources.md) for what each source records and how to set it up, including API tokens.
 

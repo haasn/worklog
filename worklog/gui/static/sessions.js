@@ -413,11 +413,11 @@ function groupEntries(entries) {
       fields.get(field).push(value);
     }
     const values = field => fields.get(field) ?? [];
-    const text = shownFields.flatMap(field => values(field).map(value => field === 'data.item_number' ? `#${value}` : shorten(value))).join(' · ')
-      || values('data.page')[0] || values('project').join();
+    const text = entry.title ?? (shownFields.flatMap(field => values(field).map(value => field === 'data.item_number' ? `#${value}` : shorten(value))).join(' · ')
+      || values('data.page')[0] || values('project').join());
     const [url] = values('data.url');
     const [source = entry.type] = values('source');
-    const headline = ['data.subject', 'data.item_title', 'data.page_title', 'data.title_matches', 'data.command', 'branch', 'repository'].map(field => values(field)[0]).find(Boolean) || text;
+    const headline = entry.title || ['data.subject', 'data.item_title', 'data.page_title', 'data.title_matches', 'data.command', 'branch', 'repository'].map(field => values(field)[0]).find(Boolean) || text;
     const place = [values('branch')[0], values('data.worktree')[0]].filter(Boolean).join(' · ');
     const key = [entry.type, source, place, text, url, entry.projects, entry.tasks, entry.overridden].join('\0');
     const last = groups.at(-1);

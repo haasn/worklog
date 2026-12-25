@@ -555,8 +555,11 @@ def _task_rules(ledger: Ledger, session: Session) -> list[dict]:
             for (task, key, regex), found in sorted(entries.items(), key=lambda item: (-len(item[1]), item[0]))]
 
 
-def detail(ledger: Ledger, session: Session) -> dict:
-    """Describe the entries of one session, and what was being worked on when."""
+def detail(ledger: Ledger, session: Session, *, titles: bool = False) -> dict:
+    """Describe the entries of one session, and what was being worked on when.
+
+    With `titles`, include the full titles of windows which count for a project.
+    """
     overridden = {tuple(entry['ref']) for entry in ledger.records['entries']}
     found = {item.index: item.owners for item in session.items}
     rows = []
@@ -568,6 +571,8 @@ def detail(ledger: Ledger, session: Session) -> dict:
                      'projects': sorted(owners.projects), 'tasks': sorted(owners.tasks),
                      'overridden': entry.ref in overridden, 'type': entry.event['type'],
                      'attributes': [list(pair) for pair in entry.attributes]})
+        if titles and owners.projects - {EXCLUDED} and (title := dict(entry.hidden).get(TITLE)):
+            rows[-1]['title'] = title
     spans = [{'start': stamp(span.start), 'end': stamp(span.end), 'projects': sorted(span.projects),
               'tasks': sorted(span.key or ())} for span in _joined(session.spans)]
     return {'id': session.id, 'entries': rows, 'spans': spans, 'joins': _session_joins(session),

@@ -437,7 +437,7 @@ class WorkspaceTest(unittest.TestCase):
                          {'agent': ['work'], 'work': [], 'task': []})
         self.assertIn('# keep\n', path.read_text())
 
-    def test_full_window_titles_are_never_served(self):
+    def test_full_window_titles_are_only_served_as_evidence(self):
         self.journal.append([{'v': 1, 'source': 'activitywatch', 'id': 'w', 'machine': 'machine', 'type': 'window.focus',
                               'ts': '2026-03-02T10:00:00Z', 'duration': 600,
                               'data': {'app': 'firefox', 'title': 'SENTINEL Demo'}}])
@@ -451,6 +451,10 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(result[-3 - len(api.fields()['fields'])]['count'], 1)
         self.assertNotIn('SENTINEL', json.dumps(result))
         self.assertIn('Demo', json.dumps(result))
+        self.journal.append([{'v': 1, 'source': 'activitywatch', 'id': 'x', 'machine': 'machine', 'type': 'window.focus',
+                              'ts': '2026-03-02T10:20:00Z', 'duration': 60, 'data': {'app': 'firefox', 'title': 'Private'}}])
+        entries = api.session(api.report(DATE)['sessions'][0]['id'], titles=True)['entries']
+        self.assertEqual([entry['title'] for entry in entries if 'title' in entry], ['SENTINEL Demo'])
 
     def test_prompts_are_only_served_for_sessions_in_a_project(self):
         self.add('2026-03-02T15', 'other')
