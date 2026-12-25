@@ -7,6 +7,8 @@ import {byName} from './text.js';
 export const state = {report: null, error: null, busy: false};
 
 const listeners = [];
+/** What the server last reported, even if a later edit is about to replace it. */
+let latest = null;
 let request;
 let loadedAt = 0;
 let edits = Promise.resolve();
@@ -150,7 +152,7 @@ export async function load() {
   state.busy = true;
   update();
   try {
-    state.report = await api(`/api/report?${reportQuery()}`, {signal: controller.signal});
+    state.report = latest = await api(`/api/report?${reportQuery()}`, {signal: controller.signal});
     state.error = null;
     loadedAt = Date.now();
   } catch (error) {
@@ -181,7 +183,8 @@ export function dismiss() {
 }
 
 /**
- * Apply one edit, or several, as a single step to undo. Each is [action, body].
+ * Apply one edit, or several, as a single step to undo. Each is [action, body], or returns that for the latest
+ * report, so that it can follow others which are not done yet.
  */
 export function edit(message, ...steps) {
   waiting++;
@@ -193,8 +196,11 @@ export function edit(message, ...steps) {
     update();
     const search = location.search;
     try {
-      for (const [action, body] of steps) {
-        results.push(await post(`/api/edit/${action}?${reportQuery()}`, body));
+      for (const step of steps) {
+        const [action, body] = typeof step === 'function' ? step(latest) : step;
+        const result = await post(`/api/edit/${action}?${reportQuery()}`, body);
+        results.push(result);
+        latest = result.report ?? latest;
       }
     } catch (error) {
       failure = error;
