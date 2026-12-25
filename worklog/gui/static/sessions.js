@@ -295,16 +295,22 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
       const own = owner ? entries.filter(entry => entry.projects.includes(owner)) : [];
       const scoped = own.length > 0 && own.length !== entries.length;
       const view = el('div');
+      let highlighted = nodeIds(mainPart(parts));
       const scope = scoped && el('div', {class: 'segmented', role: 'group', 'aria-label': 'Activity scope'},
         [project(owner)?.name, 'All tasks'].map((label, index) => action(label, () => { showEverything = !!index; render(); })));
       function render() {
         const shown = !scoped || showEverything ? entries : own;
         if (scope) [...scope.children].forEach((button, index) => button.setAttribute('aria-pressed', String(showEverything === !!index)));
         const groups = groupEntries(shown);
-        view.replaceChildren(...[inProject && transcript(shown)].filter(Boolean),
+        view.style.setProperty('--match', highlighted.length === 1 ? tint(task(highlighted[0])) : 'var(--warn)');
+        view.replaceChildren(...[inProject && transcript(shown, highlighted)].filter(Boolean),
           el('div', {class: 'row session-activity-heading'}, el('h3', null, 'Activity'), scope),
-          activityList(groups), ...[taskReasons(scoped && !showEverything ? parts : session.parts, rules)].filter(Boolean),
-          recordedDetails(session, shown, groups, inProject));
+          activityList(groups, highlighted), ...[taskReasons(scoped && !showEverything ? parts : session.parts, rules, highlighted, ids => {
+            highlighted = ids;
+            render();
+            view.querySelector('.session-reason [aria-pressed=true]')?.focus({preventScroll: true});
+          })].filter(Boolean),
+          recordedDetails(session, shown, groups, inProject, highlighted));
       }
       evidence.replaceChildren(view);
       render();
@@ -352,24 +358,51 @@ function appendPages(container, items, render, first, batch = first) {
   return more;
 }
 
-function transcript(entries) {
+/** Like appendPages(), but fold long runs of other groups if some of them are highlighted. */
+function appendMatches(container, groups, highlighted, render, first, batch) {
+  const matching = groups.map(({entries: [entry]}) => matches(entry, highlighted));
+  const items = [];
+  for (let start = 0, end; start < groups.length; start = end) {
+    end = start + 1;
+    while (end < groups.length && matching[end] === matching[start]) end++;
+    const run = groups.slice(start, end);
+    const fold = matching.includes(true) && !matching[start] && run.length > 6;
+    items.push(...(fold ? [...run.slice(0, 2), {folded: run.slice(2, -1)}, run.at(-1)] : run));
+  }
+  return appendPages(container, items, item => item.folded ? action(`Show ${item.folded.length.toLocaleString()} others`, button => {
+    const rest = el('div');
+    const more = appendPages(rest, item.folded, render, batch);
+    if (more) rest.append(more);
+    button.replaceWith(rest);
+  }, {class: 'quiet session-fold'}) : render(item), first, batch);
+}
+
+function transcript(entries, highlighted) {
   const items = entries.map(entry => ({entry, text: get(entry, 'data.text')?.trim()}))
     .filter(({entry, text}) => text && (entry.type !== 'agent.command' || /\s/.test(text)));
   if (!items.length) return null;
   const row = ({entry, text}) => action([time(entry.start), el('span', null, text)], () => readMessage(entry, text),
-    {class: 'session-preview', 'aria-haspopup': 'dialog', title: `Read ${entrySource(entry)} · ${timeLabel(entry.start, timezone(), true)}`});
+    {class: `session-preview ${matchClass(entry, highlighted)}`, 'aria-haspopup': 'dialog', title: `Read ${entrySource(entry)} · ${timeLabel(entry.start, timezone(), true)}`});
   const limit = 5;
   const rest = el('div');
+  const hiddenMatches = items.slice(limit).filter(({entry}) => matches(entry, highlighted)).length;
   const more = items.length > limit && el('details', {class: 'session-transcript-more', ontoggle: event => {
     if (!event.currentTarget.open || rest.hasChildNodes()) return;
     const next = appendPages(rest, items.slice(limit), row, 50);
     if (next) event.currentTarget.append(next);
-  }}, el('summary', {class: 'accent'}, el('span', {class: 'session-show-more'}, `Show ${items.length - limit} more…`),
+  }}, el('summary', {class: 'accent'}, el('span', {class: 'session-show-more'}, `Show ${items.length - limit} more…`, hiddenMatches > 0 && el('small', null, ` ${hiddenMatches} highlighted`)),
     el('span', {class: 'session-show-fewer'}, 'Show fewer')), rest);
   const sources = [...new Set(items.map(({entry}) => entrySource(entry)))].join(', ');
   return el('section', {class: 'session-transcript'}, el('h3', null, 'Messages', el('small', {class: 'count'}, `${sources} · ${items.length.toLocaleString()}`)),
     items.slice(0, limit).map(row), more);
 }
+
+/** The tasks which a part can be on, or else its project. */
+const nodeIds = part => part.task_id ? [part.task_id] : part.candidates.length ? part.candidates : project(part.project_id) ? [part.project_id] : [];
+
+/** Whether an entry is on one of some tasks, or on a project but none of its tasks. */
+const matches = ({tasks, projects}, ids) => (tasks.length ? tasks : projects).some(id => ids.includes(id));
+const matchClass = (entry, ids) => matches(entry, ids) ? 'session-match' : '';
 
 function groupEntries(entries) {
   const groups = [];
@@ -386,7 +419,7 @@ function groupEntries(entries) {
     const [source = entry.type] = values('source');
     const headline = ['data.subject', 'data.item_title', 'data.page_title', 'data.title_matches', 'data.command', 'branch', 'repository'].map(field => values(field)[0]).find(Boolean) || text;
     const place = [values('branch')[0], values('data.worktree')[0]].filter(Boolean).join(' · ');
-    const key = [entry.type, source, place, text, url, entry.projects, entry.overridden].join('\0');
+    const key = [entry.type, source, place, text, url, entry.projects, entry.tasks, entry.overridden].join('\0');
     const last = groups.at(-1);
     if (last?.key === key) last.entries.push(entry);
     else groups.push({key, text, place, url, source, headline, entries: [entry]});
@@ -394,30 +427,29 @@ function groupEntries(entries) {
   return groups;
 }
 
-function activityList(groups) {
+function activityList(groups, highlighted) {
   if (!groups.length) return el('p', {class: 'hint'}, 'No activity in this interval');
   const list = el('div');
-  const more = appendPages(list, groups, ({entries, source, headline, url}) => {
+  const more = appendMatches(list, groups, highlighted, ({entries, source, headline, url}) => {
     const [entry] = entries;
-    return el('div', {class: 'session-activity'}, time(entry.start),
+    return el('div', {class: `session-activity ${matchClass(entry, highlighted)}`}, time(entry.start),
       el('div', null, el('b', null, external(url, headline || entry.type)), el('small', null,
         [source, get(entry, 'repository'), get(entry, 'branch')].filter(Boolean).join(' · '), entries.length > 1 && ` ×${entries.length}`)));
   }, 25, 50);
   return el('div', null, list, more);
 }
 
-/** The tasks which a part can be on, or else its project. */
-const nodeIds = part => part.task_id ? [part.task_id] : part.candidates.length ? part.candidates : project(part.project_id) ? [part.project_id] : [];
-
 /** Explain why a session has its tasks: the rules which matched, or a choice by hand. */
-function taskReasons(parts, rules) {
+function taskReasons(parts, rules, highlighted, highlight) {
   const chosen = new Map();
   for (const part of parts) for (const id of nodeIds(part)) chosen.set(id, (chosen.get(id) ?? true) && part.labelled);
   if (!chosen.size) return null;
   return el('section', {class: 'session-reasons'}, el('h3', null, chosen.size === 1 ? 'Why this task' : 'Why these tasks'),
     [...chosen].map(([id, byHand]) => {
       const row = task(id), found = byHand ? [] : rules.filter(rule => rule.task_id === id);
-      return el('div', {class: 'session-reason'},
+      const shown = highlighted.length === 1 && highlighted[0] === id;
+      return el('div', {class: 'session-reason'}, chosen.size > 1 && found.length > 0 && action('Highlight', () => highlight([id]),
+        {class: 'quiet session-reason-highlight', 'aria-pressed': String(shown), 'aria-label': `Highlight ${row?.name ?? id}`}),
         action([dot(tint(row)), taskName(row) ?? id], () => editLabel(row),
           {class: 'quiet', title: 'Edit the task and its rules', 'aria-haspopup': 'dialog', disabled: !row}),
         found.length ? el('ul', null, found.map(({key, regex, values, distinct, count, start}) => el('li', null,
@@ -429,16 +461,16 @@ function taskReasons(parts, rules) {
     }));
 }
 
-function recordedDetails(session, entries, groups, inProject) {
+function recordedDetails(session, entries, groups, inProject, highlighted) {
   const body = el('div');
   return el('details', {class: 'session-recorded', ontoggle: event => {
     if (!event.currentTarget.open || body.hasChildNodes()) return;
     const list = el('div');
-    const more = appendPages(list, groups, group => {
+    const more = appendMatches(list, groups, highlighted, group => {
       const [entry] = group.entries;
       const owner = entry.projects.length === 1 ? project(entry.projects[0]) : null;
       const title = entry.attributes.map(([field, value]) => `${fieldName(field)}: ${!inProject && field === 'data.text' ? shorten(value) : value}`).join('\n');
-      return el('div', {class: 'session-recorded-entry'},
+      return el('div', {class: `session-recorded-entry ${matchClass(entry, highlighted)}`},
         el('div', null, el('small', null, time(entry.start), ` · ${entry.type}`, group.place && ` · ${group.place}`, group.entries.length > 1 && ` ×${group.entries.length}`),
           el('div', {title}, group.url ? external(group.url, group.text) : withCommits(group.text, get(entry, 'project')))),
         action([owner && dot(owner.color), owner?.name ?? (entry.projects.length ? names(entry.projects) : '+ Task')],
