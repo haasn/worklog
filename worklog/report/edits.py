@@ -407,8 +407,9 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
         return _restore_sources(ledger, edited, pieces)
     if not edited['start'] < at < edited['end']:
         raise ValueError('split between the start and end of the session')
-    return [('sessions', _apart(ledger, _edit(session, end=at, cover_end=at), session)),
-            ('sessions', _new(_apart(ledger, _edit(session, start=at, cover_start=at), session)))]
+    # Without an edit of one side, it can be part of the other again.
+    return [('sessions', _apart(ledger, _edit(session, end=at, cover_end=at), session) | {'cover_end': at}),
+            ('sessions', _new(_apart(ledger, _edit(session, start=at, cover_start=at), session) | {'cover_start': at}))]
 
 
 def _portion(record: dict, sources: list[dict], cut: str) -> dict:

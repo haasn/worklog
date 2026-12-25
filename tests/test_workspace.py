@@ -259,6 +259,18 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(self.sessions(reset['report']), [('10:00', '10:55', 'unassigned', None, False)])
         self.assertEqual(self.sessions(self.undo(reset)['report']), self.sessions(merged['report']))
 
+    def test_resetting_either_side_of_a_split_joins_them_again(self):
+        self.configure('other', {'name': 'Other', 'project': 'other'})
+        self.add('2026-03-02T09', 'other')
+        session = self.workspace.report(DATE)['sessions'][1]
+        for side in (1, 2):
+            with self.subTest(side=side):
+                split = self.change('session', {'op': 'split', 'id': session['id'], 'at': '2026-03-02T10:30Z'})
+                reset = self.change('session', {'op': 'reset', 'ids': [split['report']['sessions'][side]['id']]})
+                rows = reset['report']['sessions']
+                self.assertEqual([row[:2] for row in self.sessions(reset['report'])], [('09:00', '10:00'), ('10:00', '10:55')])
+                self.change('session', {'op': 'reset', 'ids': [rows[1]['id']]})
+
     def test_excluding_a_session_does_not_take_the_next_one_along(self):
         self.add('2026-03-02T09', 'other')
         self.journal.append([{'v': 1, 'source': 'pi', 'id': 'short', 'machine': 'machine', 'type': 'agent.prompt',
