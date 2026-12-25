@@ -204,10 +204,10 @@ a.stat:hover { border-color: var(--primary); text-decoration: none; }
 .settings-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
 .settings-section + .settings-section { margin-top: 6px; }
 .report-section-intro p { margin-top: 2px; font-size: .9rem; }
-.setting { display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; padding: clamp(11px, 1.45vw, 18px); }
+.setting { display: grid; grid-template-columns: minmax(0, 28rem) 10rem; align-items: center; justify-content: space-between; gap: 8px 20px; padding: clamp(11px, 1.45vw, 18px); }
 .setting + .setting { border-top: 1px solid var(--border); }
 .setting p { margin-top: 3px; font-size: .9rem; overflow-wrap: anywhere; }
-.setting > button { min-width: 7rem; max-width: 100%; overflow-wrap: anywhere; }
+.setting > button { overflow-wrap: anywhere; }
 
 @media (width >= 96rem) {
   .settings-section { grid-template-columns: 22rem minmax(0, 1fr); gap: 2rem; }
@@ -222,5 +222,6 @@ a.stat:hover { border-color: var(--primary); text-decoration: none; }
   .calendar-shortcuts { grid-template-columns: 1fr 1fr; }
   .calendar-caption { grid-column: 1 / -1; }
   .calendar-grid { grid-template-columns: 1.15rem repeat(7, minmax(0, 1fr)); }
-  .setting { flex-wrap: wrap; }
+  .setting { grid-template-columns: minmax(0, 1fr); }
+  .setting > button { justify-self: start; min-width: 10rem; }
 }
