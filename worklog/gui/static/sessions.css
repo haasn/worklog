@@ -117,10 +117,18 @@
 .session-activity time { font-size: .85rem; color: var(--text-2); }
 .session-activity b { font-weight: 550; }
 .session-activity small { display: block; margin-top: .3rem; }
+/* What the highlighted task matched. The shadows reach into the padding around it. */
+.session-evidence .session-match {
+  background: color-mix(in srgb, var(--match) 13%, var(--bg));
+  box-shadow: -.6rem 0 color-mix(in srgb, var(--match) 13%, var(--bg)), calc(-.6rem - 3px) 0 var(--match);
+}
+.session-evidence .session-fold { display: block; min-height: 0; padding: .35rem 0; font-size: .85rem; }
 .session-reasons { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--border); }
 .session-reasons h3 { margin-bottom: .4rem; color: var(--text); font-size: 1rem; }
 .session-reason { padding-block: .3rem; overflow-wrap: anywhere; }
 .session-reason > button { display: inline-flex; align-items: center; gap: .5rem; padding-inline: 0; text-align: left; }
+.session-reason .session-reason-highlight { float: right; min-height: 0; padding: .1rem .5rem; font-size: .85rem; }
+.session-reason-highlight[aria-pressed=true] { background: var(--bg-3); color: var(--text); }
 .session-reason ul { margin: 0; padding: 0; list-style: none; }
 .session-reason li { padding-block: .25rem; }
 .session-reason li > small { display: block; margin-top: .15rem; }

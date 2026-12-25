@@ -17,7 +17,7 @@ def _read(name: str, query: dict[str, str]) -> dict | None:
     if not query.keys() <= arguments[name]:
         raise ValueError('invalid query parameters')
     if name == 'session':
-        return _workspace.session(query.get('id', ''))
+        return _workspace.session(query.get('id', ''), titles=True)
     if name == 'fields':
         return _workspace.fields()
     if name == 'pending':

@@ -6,7 +6,7 @@ Requires a running [ActivityWatch](https://docs.activitywatch.net/en/latest/api/
 
 The importer maps [recognized app IDs](../worklog/importers/activitywatch.py) to `terminal`, `editor`, `browser` or `media` in `data.category`, and Steam IDs of the form `steam_app_123` to `game`. `data.app` has the app ID, except for Steam games and IDs with unusual characters, and `data.title` the window title. Reports find the file and directory in the titles of Zed, and the directory and program in those of Konsole with its default tab title.
 
-Reports only show the parts of a title which a project or task matches. Set these patterns for each project in `tasks.toml`:
+Reports only show the parts of a title which a project or task matches, except in the evidence of a session in the dashboard. Set these patterns for each project in `tasks.toml`:
 
 ```toml
 [example]

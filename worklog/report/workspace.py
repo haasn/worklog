@@ -193,11 +193,11 @@ class Workspace:
             'tasks': ledger.records['tasks'], 'config': settings.describe(load_config()), 'ambiguous': _ambiguous(ledger.owners),
             'policy': ledger.policy, 'exclude': ledger.records['exclude'][0]['patterns']}
 
-    def session(self, identity: str, *, reviewed: bool = False) -> dict:
+    def session(self, identity: str, *, reviewed: bool = False, titles: bool = False) -> dict:
         with self._lock:
             ledger = self._ledger()
             session = find_session(ledger, identity)
-            detail = overview.detail(ledger, session)
+            detail = overview.detail(ledger, session, titles=titles)
             metadata = {'order': ledger.sessions.index(session)}
             if reviewed:
                 metadata['revision'] = session_revision(ledger, session, detail)

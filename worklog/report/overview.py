@@ -525,13 +525,17 @@ def _matched(rule: Reason, attributes: Iterable[tuple[str, str]]) -> str | None:
 def _task_rules(ledger: Ledger, session: Session) -> list[dict]:
     """Explain which rules detected the tasks of a session, those matching most entries first.
 
+    An entry on none of the tasks of its project is explained by the rules of the project itself.
     Prompts can also have the task of their `conversation`, which is not a rule.
     """
-    detected = frozenset().union(*(item.owners.tasks for item in session.items))
+    overridden = {tuple(entry['ref']) for entry in ledger.records['entries']}
+    nodes = {item.index: item.owners.tasks or (frozenset() if ledger.entries[item.index].ref in overridden else
+                                               item.owners.projects - {EXCLUDED}) for item in session.items}
+    detected = frozenset().union(*nodes.values())
     rules = Patterns(task for task in ledger.records['tasks'] if task['id'] in detected)
     entries: dict[tuple[str, str, str], set[int]] = defaultdict(set)
     values: dict[tuple[str, str, str], Counter[tuple[str, str]]] = defaultdict(Counter)
-    for index, tasks in sorted({item.index: item.owners.tasks for item in session.items}.items()):
+    for index, tasks in sorted(nodes.items()):
         entry = ledger.entries[index]
         found = rules.reasons(entry.event['source'], entry.attributes + entry.hidden) if tasks else {}
         shown = (entry if _in_project(session) else _without_prompt(entry)).attributes + entry.hidden
@@ -551,8 +555,11 @@ def _task_rules(ledger: Ledger, session: Session) -> list[dict]:
             for (task, key, regex), found in sorted(entries.items(), key=lambda item: (-len(item[1]), item[0]))]
 
 
-def detail(ledger: Ledger, session: Session) -> dict:
-    """Describe the entries of one session, and what was being worked on when."""
+def detail(ledger: Ledger, session: Session, *, titles: bool = False) -> dict:
+    """Describe the entries of one session, and what was being worked on when.
+
+    With `titles`, include the full titles of windows which count for a project.
+    """
     overridden = {tuple(entry['ref']) for entry in ledger.records['entries']}
     found = {item.index: item.owners for item in session.items}
     rows = []
@@ -564,6 +571,8 @@ def detail(ledger: Ledger, session: Session) -> dict:
                      'projects': sorted(owners.projects), 'tasks': sorted(owners.tasks),
                      'overridden': entry.ref in overridden, 'type': entry.event['type'],
                      'attributes': [list(pair) for pair in entry.attributes]})
+        if titles and owners.projects - {EXCLUDED} and (title := dict(entry.hidden).get(TITLE)):
+            rows[-1]['title'] = title
     spans = [{'start': stamp(span.start), 'end': stamp(span.end), 'projects': sorted(span.projects),
               'tasks': sorted(span.key or ())} for span in _joined(session.spans)]
     return {'id': session.id, 'entries': rows, 'spans': spans, 'joins': _session_joins(session),
