@@ -314,11 +314,10 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
       function render() {
         const shown = !scoped || showEverything ? entries : own;
         if (scope) [...scope.children].forEach((button, index) => button.setAttribute('aria-pressed', String(showEverything === !!index)));
-        const groups = groupEntries(shown);
         view.style.setProperty('--match', highlighted.length === 1 ? tint(task(highlighted[0])) : 'var(--warn)');
         view.replaceChildren(...[inProject && transcript(shown, highlighted)].filter(Boolean),
           el('div', {class: 'row session-activity-heading'}, el('h3', null, 'Activity'), scope),
-          activityList(groups, highlighted), timeline(session, shown, groups, inProject, highlighted),
+          activityList(session, inProject ? shown.filter(entry => !messageText(entry)) : shown, highlighted), timeline(session, shown, inProject, highlighted),
           sessionDetails(session, shown, () => taskReasons(scoped && !showEverything ? parts : session.parts, rules, highlighted, ids => {
             highlighted = ids;
             render();
@@ -353,16 +352,17 @@ function readMessage(entry, text) {
   ]});
 }
 
-/** render() runs only for the rows about to become visible. */
-function appendPages(container, items, render, first, batch = first) {
+/** render() runs only for the rows about to become visible, and label() for those which remain hidden. */
+function appendPages(container, items, render, first, batch = first, label = () => 'Show more') {
   container.append(...items.slice(0, first).map(render));
   let shown = first;
   if (shown >= items.length) return;
-  const more = action('Show more', () => {
+  const more = action(label(items.slice(shown)), () => {
     const page = items.slice(shown, shown + batch).map(render);
     for (const row of page) container.append(row);
     shown += page.length;
     if (shown === items.length) more.remove();
+    else more.replaceChildren(label(items.slice(shown)));
     if (page[0]) {
       const next = page[0].matches('button') ? page[0] : page[0].querySelector('button');
       next?.focus({preventScroll: true});
@@ -390,9 +390,14 @@ function appendMatches(container, groups, highlighted, render, first, batch) {
   }, {class: 'quiet session-fold'}) : render(item), first, batch);
 }
 
+/** The text to read of an entry, unlike a command without arguments. */
+function messageText(entry) {
+  const text = get(entry, 'data.text')?.trim();
+  return text && (entry.type !== 'agent.command' || /\s/.test(text)) ? text : null;
+}
+
 function transcript(entries, highlighted) {
-  const items = entries.map(entry => ({entry, text: get(entry, 'data.text')?.trim()}))
-    .filter(({entry, text}) => text && (entry.type !== 'agent.command' || /\s/.test(text)));
+  const items = entries.map(entry => ({entry, text: messageText(entry)})).filter(({text}) => text);
   if (!items.length) return null;
   const row = ({entry, text}) => action([time(entry.start), el('span', null, text)], () => readMessage(entry, text),
     {class: `session-preview ${matchClass(entry, highlighted)}`, 'aria-haspopup': 'dialog', title: `Read ${entrySource(entry)} · ${timeLabel(entry.start, timezone(), true)}`});
@@ -430,26 +435,97 @@ function groupEntries(entries) {
       || values('data.page')[0] || values('project').join());
     const [url] = values('data.url');
     const [source = entry.type] = values('source');
-    const headline = entry.title || ['data.subject', 'data.item_title', 'data.page_title', 'data.title_matches', 'data.command', 'branch', 'repository'].map(field => values(field)[0]).find(Boolean) || text;
     const place = [values('branch')[0], values('data.worktree')[0]].filter(Boolean).join(' · ');
     const key = [entry.type, source, place, text, url, entry.projects, entry.tasks, entry.overridden].join('\0');
     const last = groups.at(-1);
     if (last?.key === key) last.entries.push(entry);
-    else groups.push({key, text, place, url, source, headline, entries: [entry]});
+    else groups.push({key, text, place, url, entries: [entry]});
   }
   return groups;
 }
 
-function activityList(groups, highlighted) {
-  if (!groups.length) return el('p', {class: 'hint'}, 'No activity in this interval');
-  const list = el('div');
-  const more = appendMatches(list, groups, highlighted, ({entries, source, headline, url}) => {
-    const [entry] = entries;
-    return el('div', {class: `session-activity ${matchClass(entry, highlighted)}`}, time(entry.start),
-      el('div', null, el('b', null, external(url, headline || entry.type)), el('small', null,
-        [source, get(entry, 'repository'), get(entry, 'branch')].filter(Boolean).join(' · '), entries.length > 1 && ` ×${entries.length}`)));
-  }, 25, 50);
-  return el('div', {class: 'session-activity-list'}, list, more);
+const operations = {
+  'git.branch': 'Created', 'git.checkout': 'Checked out', 'git.clone': 'Cloned', 'git.pull': 'Pulled', 'git.push': 'Pushed',
+  'git.rebase': 'Rebased', 'git.rebase.abort': 'Aborted rebasing', 'git.rebase.finish': 'Finished rebasing',
+  'git.rebase.start': 'Started rebasing', 'git.reset': 'Reset', 'git.update': 'Updated',
+};
+
+/** Say what an entry is about in one line, with enough context to stand on its own. */
+function headline(entry) {
+  const first = fields => fields.map(field => get(entry, field)).find(Boolean);
+  const title = entry.title || first(['data.subject', 'data.item_title', 'data.page_title', 'data.title_matches', 'data.command']);
+  if (title) return title;
+  if (operations[entry.type]) return `${operations[entry.type]} ${first(['branch', 'data.worktree', 'repository', 'project']) ?? ''}`;
+  const program = get(entry, 'data.program'), directory = get(entry, 'data.directory');
+  if (program) return directory ? `${program} in ${directory}` : [program, get(entry, 'data.args')].filter(Boolean).join(' ');
+  return first(['data.file', 'data.cwd', 'data.app', 'data.page', 'branch', 'repository', 'project']) ?? entry.type;
+}
+
+const richness = entry => new Set(entry.attributes.map(([field]) => field).filter(field => !hidden.includes(field))).size + !!entry.title;
+
+/** Combine what looks the same, by strength. What matches comes first, then what has the most metadata. */
+function rankEntries(entries) {
+  const groups = new Map();
+  for (const entry of entries) {
+    const text = headline(entry), branch = get(entry, 'branch');
+    const forge = !/^(git|agent|window|web|shell|editor)\./.test(entry.type) && entry.type.replace(/[._]/g, ' ');
+    const repository = get(entry, 'repository') ?? get(entry, 'project');
+    const url = get(entry, 'data.url');
+    // Pages with the same title are usually parts of the same thing, so link to the first. Copies of a commit can be on several branches, or on none during a rebase.
+    const key = JSON.stringify([entry.strength, entrySource(entry), forge, text, repository, entry.projects, entry.tasks, !get(entry, 'data.subject') && branch]);
+    if (!groups.has(key)) groups.set(key, {text, forge, repository, url, entries: [], branches: new Set(), richness: 0});
+    const group = groups.get(key);
+    group.entries.push(entry);
+    if (branch) group.branches.add(branch);
+    group.richness = Math.max(group.richness, richness(entry));
+  }
+  const matched = ({entries: [entry]}) => entry.projects.length + entry.tasks.length > 0;
+  // The sort is stable, so the earliest comes first otherwise.
+  const ranked = [...groups.values()].sort((a, b) => matched(b) - matched(a) || b.richness - a.richness || b.entries.length - a.entries.length);
+  return Map.groupBy(ranked, ({entries: [entry]}) => entry.strength);
+}
+
+/** List when something happened, by the minute. */
+function times(entries) {
+  const counts = new Map();
+  for (const {start} of entries) {
+    const label = timeLabel(start, timezone());
+    if (!counts.has(label)) counts.set(label, {start, count: 0});
+    counts.get(label).count++;
+  }
+  const items = [...counts.values()].map(({start, count}) => el('span', null, time(start), count > 1 && ` ×${count}`));
+  // One more would take as much space as the button.
+  const limit = items.length > 7 ? 6 : items.length;
+  return el('small', {class: 'session-times'}, items.slice(0, limit), limit < items.length && action(`+${items.length - limit} more`,
+    button => button.replaceWith(...items.slice(limit)), {class: 'quiet'}));
+}
+
+const strengths = [['strong', 'Strong', 25], ['weak', 'Weak', 10], ['circumstantial', 'Circumstantial', 5]];
+
+function activityList(session, entries, highlighted) {
+  if (!entries.length) return el('p', {class: 'hint session-activity-list'}, 'No other activity in this interval');
+  const ranked = rankEntries(entries);
+  const marked = count => count > 0 && el('small', null, ` ${count.toLocaleString()} highlighted`);
+  const row = ({entries: [entry], entries: all, text, forge, repository, url, branches}) => {
+    const context = [entrySource(entry), forge, repository, ...branches].filter(value => value && !text.endsWith(` ${value}`));
+    return el('div', {class: `session-activity ${matchClass(entry, highlighted)}`},
+      el('b', null, external(url, shorten(text))), el('small', null, context.join(' · ')), times(all));
+  };
+  const rows = (groups, first) => {
+    const list = el('div');
+    const more = appendPages(list, groups, row, first, 50, rest => el('span', null, `Show ${Math.min(rest.length, 50)} more`,
+      marked(rest.filter(({entries: [entry]}) => matches(entry, highlighted)).length)));
+    return [list, more];
+  };
+  // Nothing else could explain the session.
+  if (ranked.size === 1 && ranked.has('noise')) return el('div', {class: 'session-activity-list'}, el('section', {class: 'session-strength'}, el('h4', null, 'Noise'), rows(ranked.get('noise'), 25)));
+  const noise = ranked.get('noise') ?? [];
+  const quiet = noise.flatMap(group => group.entries);
+  return el('div', {class: 'session-activity-list'},
+    strengths.filter(([strength]) => ranked.has(strength)).map(([strength, label, first]) => el('section', {class: `session-strength ${strength}`},
+      el('h4', null, label, el('small', {class: 'count'}, ranked.get(strength).length.toLocaleString())), rows(ranked.get(strength), first))),
+    quiet.length > 0 && section(session, 'noise', ['Noise · ', plural(quiet.length, 'entry', 'entries'), marked(quiet.filter(entry => matches(entry, highlighted)).length)].filter(Boolean),
+      () => rows(noise, 25)));
 }
 
 /** Explain why a session has its tasks: the rules which matched, or a choice by hand. */
@@ -489,10 +565,10 @@ function section(session, name, summary, fill) {
   }}, el('summary', null, summary), body);
 }
 
-function timeline(session, entries, groups, inProject, highlighted) {
+function timeline(session, entries, inProject, highlighted) {
   return section(session, 'timeline', `Timeline · ${plural(entries.length, 'entry', 'entries')}`, () => {
     const list = el('div');
-    const more = appendMatches(list, groups, highlighted, group => {
+    const more = appendMatches(list, groupEntries(entries), highlighted, group => {
       const [entry] = group.entries;
       const owner = entry.projects.length === 1 ? project(entry.projects[0]) : null;
       const title = entry.attributes.map(([field, value]) => `${fieldName(field)}: ${!inProject && field === 'data.text' ? shorten(value) : value}`).join('\n');

@@ -113,10 +113,15 @@
 .session-evidence summary { padding-block: .55rem; cursor: pointer; font-weight: 550; }
 .session-activity-heading { margin-bottom: .5rem; justify-content: space-between; align-items: center; flex-wrap: wrap; }
 .session-activity-heading h3 { color: var(--text); font-size: 1rem; }
-.session-activity { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: .8rem; padding: .8rem 0; overflow-wrap: anywhere; }
-.session-activity time { font-size: .85rem; color: var(--text-2); }
+.session-activity { padding: .55rem 0; overflow-wrap: anywhere; }
+.session-strength + .session-strength { margin-top: .9rem; }
+.session-strength h4 { margin: 0 0 .2rem; color: var(--text-2); font-size: .85rem; }
+.session-strength .count { margin-inline-start: .45rem; font-weight: 400; }
+.session-strength:is(.weak, .circumstantial) b { font-weight: 450; }
+.session-activity .session-times { display: flex; flex-wrap: wrap; gap: .1rem .7rem; }
+.session-times button { min-height: 0; padding: 0; border: 0; font-size: inherit; }
 .session-activity b { font-weight: 550; }
-.session-activity small { display: block; margin-top: .3rem; }
+.session-activity small { display: block; margin-top: .15rem; }
 /* What the highlighted task matched. The shadows reach into the padding around it. */
 .session-evidence .session-match {
   background: color-mix(in srgb, var(--match) 13%, var(--bg));
