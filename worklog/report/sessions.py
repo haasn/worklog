@@ -637,15 +637,7 @@ def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], record
                      for record in records)
     windows = [window for window, _ in covers]
     ends = [end for _, end in windows]
-    covered: list[list[Item]] = [[] for _ in covers]
     activity = _activity(entries, owners, soft)
-    for item in activity:
-        for number in range(bisect_right(ends, item.start), len(windows)):
-            left, right = windows[number]
-            if left > item.start and left >= item.end:
-                break
-            covered[number].append(item._replace(start=max(left, item.start), end=min(right, item.end)))
-    edited = [_edited(record, window, items, grace, paths) for (window, record), items in zip(covers, covered)]
     # Detect from all activity, so that an edit does not change the sessions around it.
     idle = _idle(entries)
     detected: list[Session] = []
@@ -659,12 +651,30 @@ def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], record
             _join(previous, session)
         else:
             detected.append(session)
+    # The lead-in of an edited session can start with the last entry of the one before, which keeps it.
+    starts = {start for start, _ in windows}
+    before = {id(session): session for session in detected
+              if session.end in starts and (lead or session.start < session.end)
+              and not any(start < session.end < end for start, end in windows)}
+    last = {item for session in before.values() for item in session.items if item.start == session.end}
+    covered: list[list[Item]] = [[] for _ in covers]
+    for item in activity:
+        if item in last:
+            continue
+        for number in range(bisect_right(ends, item.start), len(windows)):
+            left, right = windows[number]
+            if left > item.start and left >= item.end:
+                break
+            covered[number].append(item._replace(start=max(left, item.start), end=min(right, item.end)))
+    edited = [_edited(record, window, items, grace, paths) for (window, record), items in zip(covers, covered)]
     closing = dict(zip(ends, edited))
     sessions = list(edited)
     for session in detected:
         rest = list(_subtract(session.start, session.end, windows, ends))
+        if id(session) in before and session.start == session.end:
+            rest = [(session.start, session.end)]
         # A point at the very end starts the next session, unless there is none.
-        if session.end in closing and any(_subtract(session.end, session.end, windows, ends)):
+        if session.end in closing and (id(session) in before or any(_subtract(session.end, session.end, windows, ends))):
             edit = closing[session.end]
             edit.items.extend(_ignore(edit.record, [item for item in session.items if item.start == session.end], paths))
             rest = [(start, end) for start, end in rest if start < end]
