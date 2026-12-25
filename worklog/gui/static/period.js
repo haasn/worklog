@@ -125,6 +125,7 @@ function calendar() {
     const date = event.target.closest('[data-date]')?.dataset.date;
     if (!date || event.button) return;
     event.preventDefault();
+    body.setPointerCapture(event.pointerId);
     if (event.shiftKey && start) anchor = start;
     else anchor = date;
     dragged = true;
@@ -139,6 +140,12 @@ function calendar() {
     if (!dragged) return;
     dragged = false;
     go(range(start, end));
+  });
+  body.addEventListener('pointercancel', () => {
+    if (!dragged) return;
+    dragged = false;
+    [start, end] = [current.start, current.end];
+    mark();
   });
   body.addEventListener('keydown', event => {
     const date = event.target.dataset.date;
