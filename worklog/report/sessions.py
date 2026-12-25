@@ -602,6 +602,21 @@ def _divide(session: Session, paths: Paths, block: int, over: dict[str, set[str]
     return sorted(parts, key=lambda part: (-part.elapsed, part.project or '', sorted(part.tasks))), shares
 
 
+def _cut(session: Session, start: int, end: int) -> Session | None:
+    """Return the part of a detected session which edited ones leave, if anything happened in it."""
+    items = [item._replace(start=max(item.start, start), end=min(item.end, end)) for item in session.items
+             if item.start < end and item.end > start or start <= item.start == item.end <= end
+             and (item.start < end or end in (start, session.end))]
+    if not items:
+        return None
+    if start > session.start:
+        start = min(items).start
+    spans = [span._replace(start=max(span.start, start), end=min(span.end, end)) for span in session.spans
+             if span.start < end and span.end > start or start == end and span.start <= start <= span.end]
+    key = session.key if any(item.claimed for item in items) else None
+    return Session(start, end, key, measured=_measured(items, start, end), items=sorted(items), spans=spans)
+
+
 def _join(previous: Session, session: Session) -> None:
     """Continue a session after a gap, which belongs to the work on both sides."""
     _, _, key, projects = previous.spans[-1]
@@ -622,46 +637,44 @@ def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], record
     windows = [window for window, _ in covers]
     ends = [end for _, end in windows]
     covered: list[list[Item]] = [[] for _ in covers]
-    free = []
-    for item in _activity(entries, owners, soft):
-        if not windows:
-            free.append(item)
-            continue
-        free.extend(item._replace(start=start, end=end)
-                    for start, end in _subtract(item.start, item.end, windows, ends))
+    activity = _activity(entries, owners, soft)
+    for item in activity:
         for number in range(bisect_right(ends, item.start), len(windows)):
             left, right = windows[number]
             if left > item.start and left >= item.end:
                 break
             covered[number].append(item._replace(start=max(left, item.start), end=min(right, item.end)))
-    free.sort()
-    detected: list[Session] = []
-    position = 0
-    for left, _ in [*windows, (None, None)]:
-        first = position
-        while position < len(free) and (left is None or free[position].start < left):
-            position += 1
-        detected.extend(_detect(free[first:position], grace, paths))
     edited = [_edited(record, window, items, grace, paths) for (window, record), items in zip(covers, covered)]
-    # A point at the very end starts the next session, unless there is none.
-    closing = dict(zip(ends, edited))
-    for session in detected:
-        if session.start == session.end and session.start in closing:
-            edit = closing[session.start]
-            edit.items.extend(_ignore(edit.record, session.items, paths))
-    detected = [session for session in detected if session.start < session.end or session.start not in closing]
-    sessions = sorted(edited + detected, key=lambda session: (session.start, session.end))
+    # Detect from all activity, so that an edit does not change the sessions around it.
     idle = _idle(entries)
-    result: list[Session] = []
-    for session in sessions:
-        previous = result[-1] if result else None
+    detected: list[Session] = []
+    for session in _detect(activity, grace, paths):
+        previous = detected[-1] if detected else None
         # The lead-in would claim most of such a gap anyway.
-        if (previous is not None and previous.record is None and session.record is None and session.key is not None
+        if (previous is not None and session.key is not None
                 and grace < session.start - previous.end <= grace + lead
                 and _same_work(previous.key, _candidates(previous), session.key, _candidates(session))
                 and not _is_idle(idle, previous.end, session.start)):
             _join(previous, session)
-            continue
+        else:
+            detected.append(session)
+    closing = dict(zip(ends, edited))
+    sessions = list(edited)
+    for session in detected:
+        rest = list(_subtract(session.start, session.end, windows, ends))
+        # A point at the very end starts the next session, unless there is none.
+        if session.end in closing and any(_subtract(session.end, session.end, windows, ends)):
+            edit = closing[session.end]
+            edit.items.extend(_ignore(edit.record, [item for item in session.items if item.start == session.end], paths))
+            rest = [(start, end) for start, end in rest if start < end]
+        if rest == [(session.start, session.end)]:
+            sessions.append(session)
+        else:
+            sessions.extend(part for start, end in rest if (part := _cut(session, start, end)) is not None)
+    sessions.sort(key=lambda session: (session.start, session.end))
+    result: list[Session] = []
+    for session in sessions:
+        previous = result[-1] if result else None
         if previous is not None and session.start - previous.end <= grace:
             if (previous.record is not None and session.record is None
                     and previous.record['end'] == previous.record.get('cover_end')

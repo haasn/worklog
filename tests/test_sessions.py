@@ -329,6 +329,14 @@ class SessionsTest(unittest.TestCase):
         # A deleted task falls back to detection.
         self.assertEqual(self.spans(events, edit(0, 60, task_id='gone')), [(0, 60, 'A')])
 
+    def test_edits_do_not_change_the_sessions_around_them(self):
+        # Without the short session, those around it would be one.
+        events = points(0, 30, 'a') + points(36, 60, 'b') + points(66, 86, 'a')
+        before = self.spans(events)
+        self.assertEqual(before, [(0, 36, 'A'), (36, 66, 'B'), (66, 86, 'A')])
+        self.assertEqual(self.spans(events, edit(36, 66, excluded=True)), [before[0], (36, 66, 'excluded'), before[2]])
+        self.assertEqual(self.spans(events, edit(45, 51, task_id='A')), [before[0], (36, 45, 'B'), (45, 51, 'A'), (51, 66, 'B'), before[2]])
+
     def test_edited_sessions_grow_with_matching_activity(self):
         events = points(0, 60, 'a')
         self.assertEqual(self.spans(events, edit(0, 40, task_id='A')), [(0, 60, 'A')])
