@@ -393,6 +393,10 @@ class Workspace:
         """
         with self._lock:
             ledger = self._ledger(keep=params is not None)
+            if params is not None:
+                # The edit itself can add or remove the selected project or task.
+                overview.parse({key: value for key, value in params.items() if key not in ('project', 'task')},
+                               ledger.records, ledger.policy)
             if action == 'session' and session_revisions is not None:
                 ids = [body['id']] if 'id' in body else body.get('ids', [])
                 if session_revisions.keys() != set(ids):
@@ -411,7 +415,7 @@ class Workspace:
                 return result
             try:
                 return result | {'report': self._report(params, keep=True)}
-            except ValueError:
+            except (ValueError, OverflowError):
                 # The edit is saved, but might have removed what the report is about.
                 return result | {'report': None}
 
