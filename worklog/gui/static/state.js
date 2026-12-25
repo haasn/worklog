@@ -172,9 +172,20 @@ export function refresh() {
   if (!request && Date.now() - loadedAt > 60_000) load();
 }
 
-/** Select a task by its ID if it is about to change, or no longer if it is about to be deleted. */
+/**
+ * Select a task by its ID if it is about to change, or no longer if it is about to be deleted.
+ * Returns a function to go back if that fails.
+ */
 export function keepSelected(id, deleted) {
-  if (selected()?.id === id) history.replaceState(null, '', href({project: null, task: deleted ? null : id}));
+  if (selected()?.id !== id) return () => {};
+  const before = location.href;
+  history.replaceState(null, '', href({project: null, task: deleted ? null : id}));
+  const {href: after} = location;
+  return () => {
+    if (location.href !== after || after === before) return;
+    history.replaceState(null, '', before);
+    load();
+  };
 }
 
 export function dismiss() {

@@ -313,11 +313,12 @@ export function editLabel(record = {}, parent = record.parent ?? null) {
 
   async function save(steps, deleted = false) {
     submit.disabled = true;
-    if (record.id) keepSelected(record.id, deleted);
+    const goBack = record.id && keepSelected(record.id, deleted);
     try {
       await edit(...steps);
       dialog.close();
     } catch (error) {
+      goBack?.();
       fail(error);
     } finally {
       submit.disabled = false;
@@ -333,7 +334,7 @@ export function editLabel(record = {}, parent = record.parent ?? null) {
     const changed = {...record, archived};
     archive.disabled = submit.disabled = true;
     problem.hidden = true;
-    keepSelected(record.id);
+    const goBack = keepSelected(record.id);
     try {
       const [{report}] = await edit(`${archived ? 'Archived' : 'Unarchived'} ${record.name}`,
         saveTasks(changed));
@@ -345,6 +346,7 @@ export function editLabel(record = {}, parent = record.parent ?? null) {
       Object.assign(draft, {archived, config: record.config});
       archive.textContent = archived ? 'Unarchive' : 'Archive';
     } catch (error) {
+      goBack();
       fail(error);
     } finally {
       archive.disabled = submit.disabled = false;

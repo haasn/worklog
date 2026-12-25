@@ -94,8 +94,8 @@ export function moveTasks(container, expand) {
     expand(parent.id);
     // Links can name a task by its path, which changes.
     const current = selected();
-    if (current) keepSelected(current.id);
-    edit(`Moved ${row.name} to ${parent.name}`, updateTask(row.id, () => ({parent: parent.id}))).catch(() => {});
+    const goBack = current && keepSelected(current.id);
+    edit(`Moved ${row.name} to ${parent.name}`, updateTask(row.id, () => ({parent: parent.id}))).catch(() => goBack?.());
   }
 
   container.addEventListener('pointerdown', event => {
