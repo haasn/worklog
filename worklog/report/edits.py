@@ -479,17 +479,17 @@ def _merge(ledger: Ledger, selected: list[sessions.Session]) -> list[Change]:
     projects = {part.project for session in selected for part in session.parts}
     if ignored := ignored - projects - ({sessions.NONE} if projects != {None} else set()):
         record['ignored'] = sorted(ignored)
+    # Keep what was chosen for a project, unless the sessions disagree.
+    chosen: dict[str, set[str | None]] = {}
+    for session in selected:
+        for part in session.parts:
+            if part.chosen:
+                for project in _origins(ledger, session, [part.project or sessions.NONE]):
+                    chosen.setdefault(project, set()).add(next(iter(part.tasks), part.project))
     if len(tasks) == 1:
         record['task_id'], = tasks
-    else:
-        # Keep what was chosen for a project, unless the sessions disagree.
-        chosen: dict[str, set[str | None]] = {}
-        for session in selected:
-            for part in session.parts:
-                if part.chosen:
-                    for project in _origins(ledger, session, [part.project or sessions.NONE]):
-                        chosen.setdefault(project, set()).add(next(iter(part.tasks), part.project))
-        if kept := {project: next(iter(found)) for project, found in chosen.items() if len(found) == 1}:
-            record['tasks'] = kept
+        chosen.pop(ledger.tree.root(record['task_id']), None)
+    if kept := {project: next(iter(found)) for project, found in chosen.items() if len(found) == 1}:
+        record['tasks'] = kept
     return [*(_remove(session.record) for session in selected[1:] if session.record is not None),
             ('sessions', _apart(ledger, record, first, last))]
