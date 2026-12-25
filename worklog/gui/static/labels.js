@@ -467,11 +467,13 @@ function pickSuggestionProject(anchor, {field, value}) {
   });
 }
 
+let suggested = {report: null, items: null, request: null};
+
 /** Offer unclaimed activity as new projects, or as attributes of existing ones. */
 export function suggestionPanel() {
   const title = heading('Add to a task, or never count', 0);
   const list = el('ul', {class: 'label-assignment-list'}, el('li', {class: 'muted'}, 'Loading…'));
-  api('/api/suggestions').then(({suggestions}) => {
+  const fill = suggestions => {
     setCount(title, suggestions.length);
     const rows = suggestions.map(item => el('li', {class: 'label-assignment'},
       el('div', {class: 'spacer'}, suggestionText(item), el('small', null, entries(item.count))),
@@ -479,7 +481,21 @@ export function suggestionPanel() {
         'aria-haspopup': 'listbox', 'aria-label': `Assign task for ${item.value}`,
       })));
     list.replaceChildren(...(rows.length ? rows : [el('li', {class: 'muted'}, 'No recent unclaimed activity to suggest.')]));
-  }).catch(error => list.replaceChildren(el('li', {class: 'problem'}, error.message)));
+  };
+  // Show what is known already, so that the sessions below do not move.
+  const shown = suggested.items;
+  if (shown) fill(shown);
+  if (suggested.report !== state.report) {
+    suggested = {...suggested, report: state.report, request: api('/api/suggestions').then(({suggestions}) => suggestions)};
+  }
+  const current = suggested;
+  current.request.then(items => {
+    current.items = items;
+    if (items !== shown) fill(items);
+  }, error => {
+    current.report = null;
+    list.replaceChildren(el('li', {class: 'problem'}, error.message));
+  });
   return el('section', {class: 'card labels-panel'}, title, list);
 }
 

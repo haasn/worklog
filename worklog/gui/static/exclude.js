@@ -4,7 +4,7 @@ import {el} from './dom.js';
 import {patternName} from './fields.js';
 import {addRegex, addValue, listPatterns, patternTable, removeRegex} from './patterns.js';
 import {pickRule, regexText} from './rule-picker.js';
-import {edit, project, state} from './state.js';
+import {edit, project, state, update} from './state.js';
 import {describeMatches} from './text.js';
 import {heading, showSheet} from './ui.js';
 
@@ -40,6 +40,16 @@ function confirmRule(key, regex, old) {
   });
 }
 
+/** Remove a rule from the list at once, before the report without it is ready. */
+function removeRule({key, regex}) {
+  const {report} = state;
+  const exclude = removeRegex(report.exclude, key, regex);
+  const step = saveExclusions(exclude);
+  edit('Removed the rule', step).catch(() => {});
+  Object.assign(report, {exclude, config: {...report.config, exclude: step[1].changes[0].value}});
+  update();
+}
+
 /** All rules, each of which can be edited. */
 export function exclusionList() {
   const rules = listPatterns(state.report.exclude);
@@ -55,6 +65,6 @@ export function exclusionList() {
         onclick: event => pickRule(event.currentTarget, {...rule, onpick: (key, regex) => confirmRule(key, regex, rule)})},
       el('small', {class: 'muted'}, patternName(rule.key)), regexText(rule.regex)),
       el('button', {type: 'button', class: 'quiet danger', 'aria-label': `Remove ${patternName(rule.key)} ${rule.regex}`,
-        onclick: () => edit('Removed the rule', saveExclusions(removeRegex(state.report.exclude, rule.key, rule.regex))).catch(() => {})}, '×'))))
+        onclick: () => removeRule(rule)}, '×'))))
       : el('p', {class: 'muted'}, 'No rules yet.'));
 }

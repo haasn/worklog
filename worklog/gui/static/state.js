@@ -10,6 +10,7 @@ const listeners = [];
 let request;
 let loadedAt = 0;
 let edits = Promise.resolve();
+let waiting = 0;
 let toast = null;
 
 export const onChange = listener => listeners.push(listener);
@@ -183,7 +184,9 @@ export function dismiss() {
  * Apply one edit, or several, as a single step to undo. Each is [action, body].
  */
 export function edit(message, ...steps) {
+  waiting++;
   const run = async () => {
+    waiting--;
     const results = [];
     let failure;
     state.busy = true;
@@ -202,10 +205,11 @@ export function edit(message, ...steps) {
       const undo = undos.length === 1 ? undos[0] :
         {action: undos[0].action, body: {changes: undos.flatMap(item => item.body.changes)}};
       toast = {message, undo: message ? () => edit('', [undo.action, undo.body]) : null};
-      if (search === location.search && !request) {
+      if (waiting && !failure) {
+        // The next edit also reports this one, and may already be on screen.
+      } else if (search === location.search && !request) {
         state.report = results.at(-1).report;
         state.error = null;
-        loadedAt = Date.now();
         if (isOutdated()) load();
       } else load();
     }
