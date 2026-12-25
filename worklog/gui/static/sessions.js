@@ -474,8 +474,8 @@ const richness = entry => new Set(entry.attributes.map(([field]) => field).filte
 
 const strengths = ['strong', 'weak', 'circumstantial', 'noise'];
 
-/** Combine what looks the same. The strongest comes first, then what matches, then what has the most metadata. */
-function rankEntries(entries) {
+/** Combine what looks the same. The strongest comes first, then what is highlighted, then other matches, then what has the most metadata. */
+function rankEntries(entries, highlighted) {
   const groups = new Map();
   for (const entry of entries) {
     const text = headline(entry), branch = get(entry, 'branch');
@@ -490,7 +490,7 @@ function rankEntries(entries) {
     if (branch) group.branches.add(branch);
     group.richness = Math.max(group.richness, richness(entry));
   }
-  const matched = ({entries: [entry]}) => entry.projects.length + entry.tasks.length > 0;
+  const matched = ({entries: [entry]}) => matches(entry, highlighted) ? 2 : entry.projects.length + entry.tasks.length > 0 ? 1 : 0;
   // The sort is stable, so the earliest comes first otherwise.
   const order = ({entries: [entry]}) => strengths.indexOf(entry.strength);
   return [...groups.values()].sort((a, b) => order(a) - order(b) || matched(b) - matched(a) || b.richness - a.richness || b.entries.length - a.entries.length);
@@ -519,7 +519,7 @@ function activityList(session, entries, highlighted) {
       el('b', null, external(url, shorten(text))), el('small', null, context.join(' · ')), times(all));
   };
   return el('div', {class: 'session-activity-list'},
-    expandable(session, 'activity', rankEntries(entries), row, 10, ({entries: [entry]}) => matches(entry, highlighted)));
+    expandable(session, 'activity', rankEntries(entries, highlighted), row, 10, ({entries: [entry]}) => matches(entry, highlighted)));
 }
 
 /** Explain why a session has its tasks: the rules which matched, or a choice by hand. */
