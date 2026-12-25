@@ -105,11 +105,11 @@
   line-height: 1.55;
 }
 .session-transcript .session-preview:hover { color: var(--primary); }
-.session-preview + .session-preview, .session-transcript-more { border-top: 1px solid var(--border); }
+.session-preview + .session-preview, .session-rest { border-top: 1px solid var(--border); }
 .session-preview time { flex: none; min-width: 2.4rem; color: var(--text-2); font-size: .85rem; }
 .session-preview span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .session-preview::after { content: '›'; margin-inline-start: auto; color: var(--primary); }
-.session-transcript-more[open] .session-show-more, .session-transcript-more:not([open]) .session-show-fewer { display: none; }
+.session-rest[open] .session-show-more, .session-rest:not([open]) .session-show-fewer { display: none; }
 .session-evidence summary { padding-block: .55rem; cursor: pointer; font-weight: 550; }
 .session-activity-heading { margin-bottom: .5rem; justify-content: space-between; align-items: center; flex-wrap: wrap; }
 .session-activity-heading h3 { color: var(--text); font-size: 1rem; }

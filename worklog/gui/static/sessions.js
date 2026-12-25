@@ -396,23 +396,27 @@ function messageText(entry) {
   return text && (entry.type !== 'agent.command' || /\s/.test(text)) ? text : null;
 }
 
+/** Show the first few items, and the others on request. */
+function expandable(items, render, limit, isHighlighted) {
+  const rest = el('div');
+  const hiddenMatches = items.slice(limit).filter(isHighlighted).length;
+  const more = items.length > limit && el('details', {class: 'session-rest', ontoggle: event => {
+    if (!event.currentTarget.open || rest.hasChildNodes()) return;
+    const next = appendPages(rest, items.slice(limit), render, 50);
+    if (next) event.currentTarget.append(next);
+  }}, el('summary', {class: 'accent'}, el('span', {class: 'session-show-more'}, `Show ${items.length - limit} more…`, hiddenMatches > 0 && el('small', null, ` ${hiddenMatches} highlighted`)),
+    el('span', {class: 'session-show-fewer'}, 'Show fewer')), rest);
+  return [items.slice(0, limit).map(render), more];
+}
+
 function transcript(entries, highlighted) {
   const items = entries.map(entry => ({entry, text: messageText(entry)})).filter(({text}) => text);
   if (!items.length) return null;
   const row = ({entry, text}) => action([time(entry.start), el('span', null, text)], () => readMessage(entry, text),
     {class: `session-preview ${matchClass(entry, highlighted)}`, 'aria-haspopup': 'dialog', title: `Read ${entrySource(entry)} · ${timeLabel(entry.start, timezone(), true)}`});
-  const limit = 5;
-  const rest = el('div');
-  const hiddenMatches = items.slice(limit).filter(({entry}) => matches(entry, highlighted)).length;
-  const more = items.length > limit && el('details', {class: 'session-transcript-more', ontoggle: event => {
-    if (!event.currentTarget.open || rest.hasChildNodes()) return;
-    const next = appendPages(rest, items.slice(limit), row, 50);
-    if (next) event.currentTarget.append(next);
-  }}, el('summary', {class: 'accent'}, el('span', {class: 'session-show-more'}, `Show ${items.length - limit} more…`, hiddenMatches > 0 && el('small', null, ` ${hiddenMatches} highlighted`)),
-    el('span', {class: 'session-show-fewer'}, 'Show fewer')), rest);
   const sources = [...new Set(items.map(({entry}) => entrySource(entry)))].join(', ');
   return el('section', {class: 'session-transcript'}, el('h3', null, 'Messages', el('small', {class: 'count'}, `${sources} · ${items.length.toLocaleString()}`)),
-    items.slice(0, limit).map(row), more);
+    expandable(items, row, 5, ({entry}) => matches(entry, highlighted)));
 }
 
 /** The tasks which a part can be on, or else its project. */
