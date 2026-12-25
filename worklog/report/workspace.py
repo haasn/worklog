@@ -196,9 +196,10 @@ class Workspace:
             'tasks': ledger.records['tasks'], 'config': settings.describe(load_config()), 'ambiguous': _ambiguous(ledger.owners),
             'policy': ledger.policy, 'exclude': ledger.records['exclude'][0]['patterns']}
 
-    def session(self, identity: str, *, reviewed: bool = False, titles: bool = False) -> dict:
+    def session(self, identity: str, *, reviewed: bool = False, titles: bool = False, keep: bool = False) -> dict:
+        """Describe a session, with `keep` as in the last report."""
         with self._lock:
-            ledger = self._ledger()
+            ledger = self._ledger(keep=keep)
             session = find_session(ledger, identity)
             detail = overview.detail(ledger, session, titles=titles)
             metadata = {'order': ledger.sessions.index(session)}
@@ -323,7 +324,7 @@ class Workspace:
                                for project, number in shared.most_common()],
                     'claimed': [{'project_id': project, 'count': number} for project, number in claimed.most_common()]}
 
-    def evidence(self, body: dict) -> dict:
+    def evidence(self, body: dict, *, keep: bool = False) -> dict:
         """List attributes of sessions which could identify a draft task, but do not yet match it.
 
         With `project_id`, only consider that part of the sessions. Pages and
@@ -339,7 +340,7 @@ class Workspace:
         counts: dict[str, Counter[str]] = {}
         links: dict[matching.Attribute, dict[str, str]] = {}
         with self._lock:
-            ledger = self._ledger()
+            ledger = self._ledger(keep=keep)
             scope = frozenset().union(*_scope(ledger, draft))
             found = {item.index: item.owners for identity in body['ids'] for item in find_session(ledger, identity).items}
             for index, owner in found.items():
