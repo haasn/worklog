@@ -78,7 +78,7 @@ export const pathName = row => pathOf(row).map(({name}) => name).join(' › ');
 /** The color to show for a task, which has some of those above it. */
 export function tint(row) {
   const [own, ...above] = pathOf(row).reverse();
-  return above.reduce((color, parent) => `color-mix(in oklab, ${shade(parent.color)} 25%, ${color})`, shade(own?.color));
+  return above.reduce((color, parent) => `color-mix(in oklab, ${shade(parent.color)} 30%, ${color})`, shade(own?.color));
 }
 
 /** Sort tasks below their parent, those with subtasks first and then by name. */
