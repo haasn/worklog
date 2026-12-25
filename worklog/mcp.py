@@ -273,8 +273,9 @@ def _write_tools(server: FastMCP, workspace: Workspace) -> None:
         """Undo an edit using a recent handle issued by this server process. Changes must still be current."""
         if (inverse := inverses.get(handle)) is None:
             raise ValueError('unknown or expired undo handle')
-        del inverses[handle]
-        return apply(inverse['action'], inverse['body'])
+        result = apply(inverse['action'], inverse['body'])
+        inverses.pop(handle, None)
+        return result
 
 
 def create_server(*, read_only: bool = False) -> FastMCP:

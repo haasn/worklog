@@ -328,6 +328,22 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(self.spans(events, edit(0, 30, cover=(0, 60)), edit(40, 60)), [(0, 30, 'A'), (40, 60, 'A')])
         # A deleted task falls back to detection.
         self.assertEqual(self.spans(events, edit(0, 60, task_id='gone')), [(0, 60, 'A')])
+        self.assertEqual(self.spans(events, edit(0, 20, cover=(0, 60), task_id='gone')), [(0, 20, 'A')])
+        self.assertEqual(self.spans(events, edit(0, 60, task_id='gone', excluded=True)), [(0, 60, 'excluded')])
+
+    def test_edits_do_not_change_the_sessions_around_them(self):
+        # Without the short session, those around it would be one.
+        events = points(0, 30, 'a') + points(36, 60, 'b') + points(66, 86, 'a')
+        before = self.spans(events)
+        self.assertEqual(before, [(0, 36, 'A'), (36, 66, 'B'), (66, 86, 'A')])
+        self.assertEqual(self.spans(events, edit(36, 66, excluded=True)), [before[0], (36, 66, 'excluded'), before[2]])
+        self.assertEqual(self.spans(events, edit(45, 51, task_id='A')), [before[0], (36, 45, 'B'), (45, 51, 'A'), (51, 66, 'B'), before[2]])
+
+    def test_edits_leave_the_entry_which_their_lead_in_starts_with(self):
+        events = [event(15, 'b'), *points(27, 47, 'a')]
+        before = self.spans(events, lead=15)
+        self.assertEqual(before, [(0, 15, 'B'), (15, 47, 'A')])
+        self.assertEqual(self.spans(events, edit(15, 47, task_id='A'), lead=15), before)
 
     def test_edited_sessions_grow_with_matching_activity(self):
         events = points(0, 60, 'a')

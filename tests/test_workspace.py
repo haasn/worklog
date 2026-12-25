@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from worklog.journal import Journal
-from worklog.report import workspace
+from worklog.report import store, workspace
 from worklog.report.workspace import Workspace
 
 DATE = {'date': '2026-03'}
@@ -149,6 +149,9 @@ class WorkspaceTest(unittest.TestCase):
         excluded = self.change('session', body)
         self.assertEqual([row['status'] for row in excluded['report']['sessions']], ['excluded', 'excluded'])
         self.assertEqual(self.undo(excluded)['report']['sessions'], before)
+        excluded = self.change('session', body)['report']['sessions']
+        merged = self.change('session', {'op': 'merge', 'ids': [row['id'] for row in excluded]})
+        self.assertEqual([row['status'] for row in merged['report']['sessions']], ['excluded'])
 
     def test_excluding_by_a_rule_can_be_undone(self):
         self.add('2026-03-02T15', 'other')
@@ -256,6 +259,18 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(self.sessions(reset['report']), [('10:00', '10:55', 'unassigned', None, False)])
         self.assertEqual(self.sessions(self.undo(reset)['report']), self.sessions(merged['report']))
 
+    def test_resetting_either_side_of_a_split_joins_them_again(self):
+        self.configure('other', {'name': 'Other', 'project': 'other'})
+        self.add('2026-03-02T09', 'other')
+        session = self.workspace.report(DATE)['sessions'][1]
+        for side in (1, 2):
+            with self.subTest(side=side):
+                split = self.change('session', {'op': 'split', 'id': session['id'], 'at': '2026-03-02T10:30Z'})
+                reset = self.change('session', {'op': 'reset', 'ids': [split['report']['sessions'][side]['id']]})
+                rows = reset['report']['sessions']
+                self.assertEqual([row[:2] for row in self.sessions(reset['report'])], [('09:00', '10:00'), ('10:00', '10:55')])
+                self.change('session', {'op': 'reset', 'ids': [rows[1]['id']]})
+
     def test_excluding_a_session_does_not_take_the_next_one_along(self):
         self.add('2026-03-02T09', 'other')
         self.journal.append([{'v': 1, 'source': 'pi', 'id': 'short', 'machine': 'machine', 'type': 'agent.prompt',
@@ -264,6 +279,36 @@ class WorkspaceTest(unittest.TestCase):
         excluded = self.change('session', {'op': 'exclude', 'ids': [first['id']], 'excluded': True})
         self.assertEqual([(row['status'], row['start'], row['end']) for row in excluded['report']['sessions']],
                          [('excluded', first['start'], first['end']), (second['status'], second['start'], second['end'])])
+
+    def test_a_labelled_session_stays_apart_from_the_next_one(self):
+        self.configure('other', {'name': 'Other', 'project': 'other'})
+        self.add('2026-03-02T11', 'other')
+        self.add('2026-03-02T12', 'work')
+        _, session, _ = before = self.sessions()
+        ids = [row['id'] for row in self.workspace.report(DATE)['sessions']]
+        labelled = self.change('session', {'op': 'label', 'ids': [ids[1]], 'task_id': 'task'})
+        self.assertEqual(self.sessions(labelled['report']), [before[0], (*session[:2], 'assigned', 'task', True), before[2]])
+        # What is trimmed from it stays covered.
+        moved = self.change('session', {'op': 'move', 'id': labelled['report']['sessions'][1]['id'],
+                                        'start': '2026-03-02T11:15Z', 'end': '2026-03-02T11:45Z'})
+        self.assertEqual([row[:2] for row in self.sessions(moved['report'])], [before[0][:2], ('11:15', '11:45'), before[2][:2]])
+
+    def test_moving_an_edge_back_restores_the_next_session(self):
+        self.add('2026-03-02T12', 'other')
+        before = self.sessions()
+        for end in ('12:55', '10:55'):
+            session = self.workspace.report(DATE)['sessions'][0]['id']
+            moved = self.change('session', {'op': 'move', 'id': session, 'start': '2026-03-02T10:00Z', 'end': f'2026-03-02T{end}Z'})
+        self.assertEqual([row[:2] for row in self.sessions(moved['report'])], [row[:2] for row in before])
+        # This would hide whatever is between them.
+        with self.assertRaisesRegex(ValueError, 'overlap'):
+            self.change('session', {'op': 'move', 'id': session, 'start': '2026-03-02T14:00Z', 'end': '2026-03-02T15:00Z'})
+
+    def test_time_trimmed_from_an_excluded_session_counts_again(self):
+        session, = self.workspace.report(DATE)['sessions']
+        self.change('session', {'op': 'exclude', 'ids': [session['id']], 'excluded': True})
+        moved = self.change('session', {'op': 'move', 'id': session['id'], 'start': '2026-03-02T10:00Z', 'end': '2026-03-02T10:30Z'})
+        self.assertEqual([row[:3] for row in self.sessions(moved['report'])], [('10:00', '10:30', 'excluded'), ('10:30', '10:55', 'unassigned')])
 
     def test_adding_time_within_an_edited_session_keeps_both_ends(self):
         session, = self.workspace.report(DATE)['sessions']
@@ -500,6 +545,34 @@ class WorkspaceTest(unittest.TestCase):
         self.configure('sub', {'name': 'Sub', 'branch': '^old', 'parent': 'other'})
         for task, expected in (('work', (True, True)), ('other', (True, False)), ('sub', (False, False))):
             self.assertEqual(tuple(row['task'] for row in self.workspace.branches(task=task)['branches']), expected)
+
+    def test_editing_a_session_keeps_its_deleted_task(self):
+        session, = self.workspace.report(DATE)['sessions']
+        self.change('session', {'op': 'label', 'ids': [session['id']], 'task_id': 'task'})
+        deleted = self.configure('task', None, self.TASK)
+        moved = self.change('session', {'op': 'move', 'id': session['id'], 'start': '2026-03-02T10:10Z', 'end': '2026-03-02T10:55Z'})
+        self.assertEqual(self.sessions(moved['report']), [('10:10', '10:55', 'unassigned', None, True)])
+        self.assertEqual(self.sessions(self.undo(deleted)['report']), [('10:10', '10:55', 'assigned', 'task', True)])
+
+    def test_undoing_the_task_which_is_on_screen(self):
+        created = self.configure('new', {'parent': 'work', 'name': 'New'})
+        query = DATE | {'task': 'new'}
+        undone = self.workspace.change('undo', created['undo']['body'], query)
+        self.assertIsNone(undone['report'])
+        self.assertEqual(self.workspace.change('undo', undone['undo']['body'], query)['report']['tasks'], created['report']['tasks'])
+
+    def test_a_failed_edit_changes_nothing(self):
+        self.add('2026-03-02T12', 'work')
+        before = self.workspace.report(DATE)
+        body = {'op': 'label', 'ids': [row['id'] for row in before['sessions']],
+                'task': {'id': 'new', 'value': {'parent': 'work', 'name': 'New'}, 'expected': None}}
+        save = store.save_record
+        with patch.object(store, 'save_record') as saving:
+            saving.side_effect = lambda *args, **kwargs: self.fail('disk') if saving.call_count == 2 else save(*args, **kwargs)
+            with self.assertRaisesRegex(AssertionError, 'disk'):
+                self.change('session', body)
+        self.assertEqual(self.workspace.report(DATE), before)
+        self.assertEqual(len(self.change('session', body)['saved']), 3)
 
     def test_labelling_can_save_the_task_in_the_same_edit(self):
         before = self.workspace.report(DATE)

@@ -2,7 +2,7 @@ import {api, post} from './api.js';
 import {el} from './dom.js';
 import {excludeValue} from './exclude.js';
 import {fieldName, newColor, nextColor, patternName} from './fields.js';
-import {addRegex, addValue, deleteTask, listPatterns, newTaskId, removeRegex, saveTasks} from './patterns.js';
+import {addRegex, addValue, deleteTask, listPatterns, newTaskId, removeRegex, saveTasks, updateTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
 import {pickRule, regexText} from './rule-picker.js';
 import {edit, isProject, isWithin, keepSelected, link, pathOf, project, projectOf, projects, sortTasks, state, task, taskName, timezone, tint} from './state.js';
@@ -313,11 +313,12 @@ export function editLabel(record = {}, parent = record.parent ?? null) {
 
   async function save(steps, deleted = false) {
     submit.disabled = true;
-    if (record.id) keepSelected(record.id, deleted);
+    const goBack = record.id && keepSelected(record.id, deleted);
     try {
       await edit(...steps);
       dialog.close();
     } catch (error) {
+      goBack?.();
       fail(error);
     } finally {
       submit.disabled = false;
@@ -333,7 +334,7 @@ export function editLabel(record = {}, parent = record.parent ?? null) {
     const changed = {...record, archived};
     archive.disabled = submit.disabled = true;
     problem.hidden = true;
-    keepSelected(record.id);
+    const goBack = keepSelected(record.id);
     try {
       const [{report}] = await edit(`${archived ? 'Archived' : 'Unarchived'} ${record.name}`,
         saveTasks(changed));
@@ -345,6 +346,7 @@ export function editLabel(record = {}, parent = record.parent ?? null) {
       Object.assign(draft, {archived, config: record.config});
       archive.textContent = archived ? 'Unarchive' : 'Archive';
     } catch (error) {
+      goBack();
       fail(error);
     } finally {
       archive.disabled = submit.disabled = false;
@@ -397,7 +399,7 @@ function pickBranchTask(anchor, row, parent) {
     items: [
       {label: 'New task…', pick: () => editLabel({name: row.branch, patterns: addValue({}, 'branch', row.branch), parent: parent.id})},
       ...sortTasks(tasks).map(task => ({label: taskName(task), color: tint(task), heading: 'Add to',
-        pick: () => edit(`Added to ${task.name}`, saveTasks({...task, patterns: addValue(task.patterns, 'branch', row.branch)})).catch(() => {})})),
+        pick: () => edit(`Added to ${task.name}`, updateTask(task.id, ({patterns}) => ({patterns: addValue(patterns, 'branch', row.branch)}))).catch(() => {})})),
     ],
   });
 }
@@ -461,7 +463,7 @@ function pickSuggestionProject(anchor, {field, value}) {
     items: [
       {label: 'New task…', pick: () => editLabel({patterns: addValue({}, field, value), name: suggestedName(value)})},
       ...projects().filter(row => !row.archived).map(row => ({label: row.name, color: row.color, heading: 'Add to',
-        pick: () => edit(`Added to ${row.name}`, saveTasks({...row, patterns: addValue(row.patterns, field, value)})).catch(() => {})})),
+        pick: () => edit(`Added to ${row.name}`, updateTask(row.id, ({patterns}) => ({patterns: addValue(patterns, field, value)}))).catch(() => {})})),
       {label: 'Never count this', heading: 'Not work', pick: () => excludeValue(field, value)},
     ],
   });
@@ -499,8 +501,15 @@ export function suggestionPanel() {
   return el('section', {class: 'card labels-panel'}, title, list);
 }
 
-/** With no projects yet, choose the first ones from recent activity. */
+let onboarding = null;
+
+/** With no projects yet, choose the first ones from recent activity. Keeps what was entered as long as it is on screen. */
 export function firstRun(recorded) {
+  const intro = `${recorded} recorded in this period. Pick what to report on. Use the same name twice to combine rows.`;
+  if (onboarding?.isConnected) {
+    onboarding.querySelector('p').textContent = intro;
+    return onboarding;
+  }
   const title = heading('Choose your tasks', 0);
   const list = el('ul', {class: 'label-onboarding-list'}, el('li', {class: 'muted'}, 'Loading…'));
   const button = el('button', {type: 'button', class: 'primary', disabled: true}, 'Create tasks');
@@ -535,8 +544,8 @@ export function firstRun(recorded) {
       edit(`Created ${plural(created.length, 'task', 'tasks')}`, saveTasks(...created)).catch(() => {});
     });
   }).catch(error => list.replaceChildren(el('li', {class: 'problem'}, error.message)));
-  return el('section', {class: 'card labels-panel'}, title,
-    el('p', {class: 'muted'}, `${recorded} recorded in this period. Pick what to report on. Use the same name twice to combine rows.`), list,
+  return onboarding = el('section', {class: 'card labels-panel'}, title,
+    el('p', {class: 'muted'}, intro), list,
     el('div', {class: 'actions label-onboarding-actions'},
       action('Create another way…', 'accent', () => editLabel(), {'aria-haspopup': 'dialog'}), button));
 }

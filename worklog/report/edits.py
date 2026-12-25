@@ -1,7 +1,7 @@
 """Turn requested edits into changed records and config tables."""
 
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from datetime import datetime
 from hashlib import sha256
 from itertools import groupby
@@ -23,14 +23,20 @@ def _identity(kind: str, *parts: str) -> str:
 
 
 def save(changes: list[Change]) -> tuple[list[dict], list[Change]]:
-    """Apply changes, and return what was saved along with the changes to undo them."""
+    """Apply changes, and return what was saved along with the changes to undo them. If one fails, undo the others."""
     changes = [(kind, data if kind in _TABLES else store.validate_record(kind, data)) for kind, data in changes]
     saved: list[dict] = []
     undo: list[Change] = []
-    for kind, group in groupby(changes, key=lambda change: change[0] if change[0] in _TABLES else 'records'):
-        rows, inverse = _save_records(list(group)) if kind == 'records' else _save_tables(kind, [data for _, data in group])
-        saved += rows
-        undo = inverse + undo
+    try:
+        for kind, group in groupby(changes, key=lambda change: change[0] if change[0] in _TABLES else 'records'):
+            steps = _save_records(list(group)) if kind == 'records' else [_save_tables(kind, [data for _, data in group])]
+            for rows, inverse in steps:
+                saved += rows
+                undo = inverse + undo
+    except Exception:
+        if undo:
+            save(undo)
+        raise
     return saved, undo
 
 
@@ -40,11 +46,10 @@ def _save_tables(kind: str, changes: list[dict]) -> tuple[list[dict], list[Chang
     return changes, [(kind, {key: data[key], 'value': data['expected'], 'expected': data['value']}) for data in reversed(changes)]
 
 
-def _save_records(changes: list[Change]) -> tuple[list[dict], list[Change]]:
+def _save_records(changes: list[Change]) -> Iterator[tuple[list[dict], list[Change]]]:
     root = data_path()
     previous = store.load_records(root, include_deleted=True)
     stored = {(kind, record['id']): record for kind, records in previous.items() for record in records}
-    saved, undo = [], []
     for kind, record in changes:
         before = stored.get((kind, record.get('id')))
         # A record which was edited before may only exist as a tombstone.
@@ -52,10 +57,8 @@ def _save_records(changes: list[Change]) -> tuple[list[dict], list[Change]]:
         if before is not None and before.get('deleted') and 'revision' not in record:
             record = {**record, 'revision': before['revision'], 'deleted': False}
         after = store.save_record(root, kind, record, new_id=new_id)
-        saved.append(after)
         restored = before if before is not None else {'id': after['id'], 'deleted': True}
-        undo.append((kind, restored | {'revision': after['revision']}))
-    return saved, undo[::-1]
+        yield [after], [(kind, restored | {'revision': after['revision']})]
 
 
 # How to save each kind of table, and what tells which one it is.
@@ -182,15 +185,22 @@ def _time(ledger: Ledger, value: object) -> int:
     return matching.microseconds(moment.isoformat())
 
 
+def _inside(record: dict, edge: str) -> str:
+    """Return a time next to an edge. A session does not grow if it says to cover only that, but still covers all of itself."""
+    return stamp(matching.microseconds(record[edge]) + (1 if edge == 'start' else -1))
+
+
 def _edit(session: sessions.Session, *, start: str | None = None, end: str | None = None, **fields: object) -> dict:
     """Describe the current state of a session as a record covering it."""
     actual_start, actual_end = stamp(session.start), stamp(session.end)
-    record = session.record or {'excluded': False, 'start': actual_start, 'end': actual_end,
-                                'cover_start': actual_start, 'cover_end': actual_end}
-    if 'cover_start' in record:
-        record = {**record, 'cover_start': min(record['cover_start'], actual_start)}
-    if 'cover_end' in record:
-        record = {**record, 'cover_end': max(record['cover_end'], actual_end)}
+    # Keeping its ID lets several edits follow each other, without a new report between them.
+    record = session.saved or {'id': session.id, 'excluded': False, 'start': actual_start, 'end': actual_end,
+                               'cover_start': actual_start, 'cover_end': actual_end}
+    for edge, actual, moved, widest in (('start', actual_start, start, min), ('end', actual_end, end, max)):
+        cover = f'cover_{edge}'
+        # Moving an edge outwards does not cover more for good, so that moving it back restores what is there.
+        if cover in record and (actual != record[edge] or moved and record[cover] == _inside(record, edge)):
+            record = {**record, cover: widest(record[cover], actual)}
     return _resize(record | fields, start or actual_start, end or actual_end)
 
 
@@ -279,15 +289,20 @@ def _count_again(record: dict, path: tuple[str, ...]) -> dict:
     return result | ({'ignored': ignored} if ignored else {})
 
 
-def _apart(ledger: Ledger, session: sessions.Session, record: dict) -> dict:
-    """Do not let a session which leaves out work grow into others which are already separate from it."""
+def _apart(ledger: Ledger, record: dict, first: sessions.Session, last: sessions.Session | None = None) -> dict:
+    """Do not let a session grow into others which are already separate from it. It can replace several."""
     grace = seconds('report.inactivity_grace', ledger.policy['inactivity_grace']) * SECOND
-    number = ledger.sessions.index(session)
-    before, after = ledger.sessions[max(number - 1, 0):number], ledger.sessions[number + 1:number + 2]
-    fixed = {'cover_start'} if any(session.start - other.end <= grace for other in before) else set()
-    fixed |= {'cover_end'} if any(other.start - session.end <= grace for other in after) else set()
-    # Unless the edge also covers what was trimmed.
-    return {key: value for key, value in record.items() if key not in fixed or value != record[key.removeprefix('cover_')]}
+    last = last or first
+    left, right = ledger.sessions.index(first), ledger.sessions.index(last)
+    before, after = ledger.sessions[max(left - 1, 0):left], ledger.sessions[right + 1:right + 2]
+    fixed = ['start'] if any(first.start - other.end <= grace for other in before) else []
+    fixed += ['end'] if any(other.start - last.end <= grace for other in after) else []
+    result = dict(record)
+    for edge in fixed:
+        # Unless the edge also covers what was trimmed.
+        if record.get(f'cover_{edge}') == record[edge]:
+            result[f'cover_{edge}'] = _inside(record, edge)
+    return result
 
 
 def _new(record: dict) -> dict:
@@ -364,27 +379,37 @@ def edit_session(ledger: Ledger, body: dict) -> list[Change]:
                 return overview.undecided(ledger, session)
             return [body['project_id']] if 'project_id' in body else None
         if operation == 'ignore':
-            return [('sessions', _apart(ledger, session, _ignore(ledger, session, scope(session) or []))) for session in selected]
+            return [('sessions', _apart(ledger, _ignore(ledger, session, scope(session) or []), session)) for session in selected]
         if operation == 'label':
             task = saved[0][1]['value'].get('parent') if saved else body['task_id']
             path = *ledger.tree.path(task), body['task_id']
-            return saved + [('sessions', _count_again(_label(ledger, session, body['task_id'], scope(session)), path))
+            return saved + [('sessions', _apart(ledger, _count_again(_label(ledger, session, body['task_id'], scope(session)), path), session))
                             for session in selected]
-        return [('sessions', _apart(ledger, session, _edit(session, excluded=body['excluded']))) for session in selected]
+        return [('sessions', _apart(ledger, _edit(session, excluded=body['excluded']), session)) for session in selected]
     session = find_session(ledger, body['id'])
     if operation == 'move':
         start, end = _time(ledger, body['start']), _time(ledger, body['end'])
         if start >= end:
             raise ValueError('the end must be after the start')
-        return [*_make_room(ledger, start, end, session.id), ('sessions', _edit(session, start=stamp(start), end=stamp(end)))]
+        record = _edit(session, start=stamp(start), end=stamp(end))
+        # Whatever is between the activity it covers and its new time would no longer be reported.
+        if (record.keys() & {'cover_start', 'cover_end'} and not (
+                record.get('cover_start', stamp(session.start)) < stamp(end) and stamp(start) < record.get('cover_end', stamp(session.end)))):
+            raise ValueError('choose times which overlap the original session, or add another one instead')
+        if session.excluded:
+            # What is trimmed from it was work after all.
+            record |= {cover: _inside(record, edge) for edge in ('start', 'end')
+                       if (cover := f'cover_{edge}') in record and record[edge] != stamp(getattr(session, edge))}
+        return [*_make_room(ledger, start, end, session.id), ('sessions', _apart(ledger, record, session))]
     at = stamp(_time(ledger, body['at']))
     edited = _edit(session)
     if pieces := _partition(edited, at):
         return _restore_sources(ledger, edited, pieces)
     if not edited['start'] < at < edited['end']:
         raise ValueError('split between the start and end of the session')
-    return [('sessions', _edit(session, end=at, cover_end=at)),
-            ('sessions', _new(_edit(session, start=at, cover_start=at)))]
+    # Without an edit of one side, it can be part of the other again.
+    return [('sessions', _apart(ledger, _edit(session, end=at, cover_end=at), session) | {'cover_end': at}),
+            ('sessions', _new(_apart(ledger, _edit(session, start=at, cover_start=at), session) | {'cover_start': at}))]
 
 
 def _portion(record: dict, sources: list[dict], cut: str) -> dict:
@@ -444,7 +469,7 @@ def _merge(ledger: Ledger, selected: list[sessions.Session]) -> list[Change]:
     first, last = selected[0], selected[-1]
     if first.start == last.end:
         raise ValueError('these sessions have no duration')
-    record = dict(_edit(first), end=stamp(last.end), excluded=False,
+    record = dict(_edit(first), end=stamp(last.end), excluded=all(session.excluded for session in selected),
                   merged_from=[_snapshot(session) for session in selected])
     last_edited = _edit(last)
     record.pop('cover_end', None)
@@ -459,16 +484,17 @@ def _merge(ledger: Ledger, selected: list[sessions.Session]) -> list[Change]:
     projects = {part.project for session in selected for part in session.parts}
     if ignored := ignored - projects - ({sessions.NONE} if projects != {None} else set()):
         record['ignored'] = sorted(ignored)
+    # Keep what was chosen for a project, unless the sessions disagree.
+    chosen: dict[str, set[str | None]] = {}
+    for session in selected:
+        for part in session.parts:
+            if part.chosen:
+                for project in _origins(ledger, session, [part.project or sessions.NONE]):
+                    chosen.setdefault(project, set()).add(next(iter(part.tasks), part.project))
     if len(tasks) == 1:
         record['task_id'], = tasks
-    else:
-        # Keep what was chosen for a project, unless the sessions disagree.
-        chosen: dict[str, set[str | None]] = {}
-        for session in selected:
-            for part in session.parts:
-                if part.chosen:
-                    for project in _origins(ledger, session, [part.project or sessions.NONE]):
-                        chosen.setdefault(project, set()).add(next(iter(part.tasks), part.project))
-        if kept := {project: next(iter(found)) for project, found in chosen.items() if len(found) == 1}:
-            record['tasks'] = kept
-    return [*(_remove(session.record) for session in selected[1:] if session.record is not None), ('sessions', record)]
+        chosen.pop(ledger.tree.root(record['task_id']), None)
+    if kept := {project: next(iter(found)) for project, found in chosen.items() if len(found) == 1}:
+        record['tasks'] = kept
+    return [*(_remove(session.record) for session in selected[1:] if session.record is not None),
+            ('sessions', _apart(ledger, record, first, last))]

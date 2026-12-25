@@ -101,6 +101,8 @@ class Session:
     items: list[Item] = field(default_factory=list)
     spans: list[Span] = field(default_factory=list)
     record: dict | None = None
+    # The same as it was saved, even if its task was deleted.
+    saved: dict | None = None
     id: str = ''
 
 
@@ -342,14 +344,18 @@ def _ignore(record: dict, items: list[Item], paths: Paths) -> list[Item]:
 def _edited(record: dict, cover: Window, items: list[Item], grace: int, paths: Paths) -> Session:
     start, end = max(microseconds(record['start']), cover[0]), min(microseconds(record['end']), cover[1])
     items = _ignore(record, items, paths)
+    saved = record
+    if record.get('task_id') is not None and record['task_id'] not in paths:
+        # Without its task, a session keeps its times and whether it is excluded.
+        record = {key: value for key, value in record.items() if key != 'task_id'}
     chosen = (record.get('task_id'), *record.get('tasks', {}).values())
     if any(task is not None for task in chosen) and all(
             item.owners.projects == {EXCLUDED} for item in items if item.claimed):
         # Choosing a task says that this was work after all.
         items = [item._replace(owners=Owners()) for item in items]
     spans = _spans(items, grace) if items else []
-    session = Session(start, end, excluded=record['excluded'], record=record, items=items, spans=spans,
-                      measured=_measured(items, start, end), id=record['id'])
+    session = Session(start, end, excluded=record['excluded'], record=record, saved=saved, items=items,
+                      spans=spans, measured=_measured(items, start, end), id=record['id'])
     if any(item.claimed for item in items):
         session.key = frozenset().union(*(item.owners.tasks for item in items))
     return session
@@ -602,6 +608,21 @@ def _divide(session: Session, paths: Paths, block: int, over: dict[str, set[str]
     return sorted(parts, key=lambda part: (-part.elapsed, part.project or '', sorted(part.tasks))), shares
 
 
+def _cut(session: Session, start: int, end: int) -> Session | None:
+    """Return the part of a detected session which edited ones leave, if anything happened in it."""
+    items = [item._replace(start=max(item.start, start), end=min(item.end, end)) for item in session.items
+             if item.start < end and item.end > start or start <= item.start == item.end <= end
+             and (item.start < end or end in (start, session.end))]
+    if not items:
+        return None
+    if start > session.start:
+        start = min(items).start
+    spans = [span._replace(start=max(span.start, start), end=min(span.end, end)) for span in session.spans
+             if span.start < end and span.end > start or start == end and span.start <= start <= span.end]
+    key = session.key if any(item.claimed for item in items) else None
+    return Session(start, end, key, measured=_measured(items, start, end), items=sorted(items), spans=spans)
+
+
 def _join(previous: Session, session: Session) -> None:
     """Continue a session after a gap, which belongs to the work on both sides."""
     _, _, key, projects = previous.spans[-1]
@@ -617,51 +638,58 @@ def _is_idle(idle: dict[str, list[Window]], start: int, end: int) -> bool:
 
 def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], records: list[dict],
               paths: Paths, grace: int, lead: int, block: int, over: dict[str, set[str]]) -> list[Session]:
-    covers = _covers(record for record in records
-                     if record.get('task_id') is None or record['task_id'] in paths)
+    covers = _covers(records)
     windows = [window for window, _ in covers]
     ends = [end for _, end in windows]
+    activity = _activity(entries, owners, soft)
+    # Detect from all activity, so that an edit does not change the sessions around it.
+    idle = _idle(entries)
+    detected: list[Session] = []
+    for session in _detect(activity, grace, paths):
+        previous = detected[-1] if detected else None
+        # The lead-in would claim most of such a gap anyway.
+        if (previous is not None and session.key is not None
+                and grace < session.start - previous.end <= grace + lead
+                and _same_work(previous.key, _candidates(previous), session.key, _candidates(session))
+                and not _is_idle(idle, previous.end, session.start)):
+            _join(previous, session)
+        else:
+            detected.append(session)
+    # The lead-in of an edited session can start with the last entry of the one before, which keeps it.
+    starts = {start for start, _ in windows}
+    before = {id(session): session for session in detected
+              if session.end in starts and (lead or session.start < session.end)
+              and not any(start < session.end < end for start, end in windows)}
+    last = {item for session in before.values() for item in session.items if item.start == session.end}
     covered: list[list[Item]] = [[] for _ in covers]
-    free = []
-    for item in _activity(entries, owners, soft):
-        if not windows:
-            free.append(item)
+    for item in activity:
+        if item in last:
             continue
-        free.extend(item._replace(start=start, end=end)
-                    for start, end in _subtract(item.start, item.end, windows, ends))
         for number in range(bisect_right(ends, item.start), len(windows)):
             left, right = windows[number]
             if left > item.start and left >= item.end:
                 break
             covered[number].append(item._replace(start=max(left, item.start), end=min(right, item.end)))
-    free.sort()
-    detected: list[Session] = []
-    position = 0
-    for left, _ in [*windows, (None, None)]:
-        first = position
-        while position < len(free) and (left is None or free[position].start < left):
-            position += 1
-        detected.extend(_detect(free[first:position], grace, paths))
     edited = [_edited(record, window, items, grace, paths) for (window, record), items in zip(covers, covered)]
-    # A point at the very end starts the next session, unless there is none.
     closing = dict(zip(ends, edited))
+    sessions = list(edited)
     for session in detected:
-        if session.start == session.end and session.start in closing:
-            edit = closing[session.start]
-            edit.items.extend(_ignore(edit.record, session.items, paths))
-    detected = [session for session in detected if session.start < session.end or session.start not in closing]
-    sessions = sorted(edited + detected, key=lambda session: (session.start, session.end))
-    idle = _idle(entries)
+        rest = list(_subtract(session.start, session.end, windows, ends))
+        if id(session) in before and session.start == session.end:
+            rest = [(session.start, session.end)]
+        # A point at the very end starts the next session, unless there is none.
+        if session.end in closing and (id(session) in before or any(_subtract(session.end, session.end, windows, ends))):
+            edit = closing[session.end]
+            edit.items.extend(_ignore(edit.record, [item for item in session.items if item.start == session.end], paths))
+            rest = [(start, end) for start, end in rest if start < end]
+        if rest == [(session.start, session.end)]:
+            sessions.append(session)
+        else:
+            sessions.extend(part for start, end in rest if (part := _cut(session, start, end)) is not None)
+    sessions.sort(key=lambda session: (session.start, session.end))
     result: list[Session] = []
     for session in sessions:
         previous = result[-1] if result else None
-        # The lead-in would claim most of such a gap anyway.
-        if (previous is not None and previous.record is None and session.record is None and session.key is not None
-                and grace < session.start - previous.end <= grace + lead
-                and _same_work(previous.key, _candidates(previous), session.key, _candidates(session))
-                and not _is_idle(idle, previous.end, session.start)):
-            _join(previous, session)
-            continue
         if previous is not None and session.start - previous.end <= grace:
             if (previous.record is not None and session.record is None
                     and previous.record['end'] == previous.record.get('cover_end')
@@ -674,12 +702,17 @@ def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], record
                 _extend(session, previous, grace, paths)
                 result.pop()
         result.append(session)
+    known = {session.id for session in result if session.id}
     for session in result:
         session.unclaimed = _unclaimed(session)
         session.parts, session.shares = _divide(session, paths, block, over)
         if not session.id:
             first = min(session.items)
             session.id = sha256('\0'.join((*entries[first.index].ref, str(session.start))).encode()).hexdigest()[:32]
+            while session.id in known:
+                # An edited session has it, but was moved away from what this one starts with.
+                session.id = sha256(session.id.encode()).hexdigest()[:32]
+            known.add(session.id)
     return result
 
 
@@ -704,11 +737,10 @@ def _lead_in(sessions: list[Session], entries: list[Entry], paths: Paths, lead: 
 
 
 def _stretches(sessions: list[Session], grace: int) -> Iterator[list[Session]]:
-    """Group sessions without a break between them. An edited session stands alone."""
+    """Group sessions without a break between them."""
     group: list[Session] = []
     for session in sessions:
-        if group and (session.record is not None or group[-1].record is not None
-                      or session.start - group[-1].end > grace):
+        if group and session.start - group[-1].end > grace:
             yield group
             group = []
         group.append(session)
@@ -748,16 +780,17 @@ def _confirm(sessions: list[Session], owners: list[Owners], soft: set[int], visi
         read = [item for item in items if item.index in visits]
         projects |= _often(read, lambda owner: owner.projects)
         tasks |= _often(read, lambda owner: owner.tasks)
-        for record in (session.record for session in stretch if session.record is not None):
-            chosen = {record.get('task_id'), *record.get('tasks', {}), *record.get('tasks', {}).values()} & paths.keys()
-            tasks |= chosen
-            projects |= {*record.get('tasks', {}), *(paths[task][0] for task in chosen)}
-        for item in items:
-            if item.index in soft:
-                # Edits can divide an entry between several stretches.
-                other = kept.get(item.index, Owners())
-                kept[item.index] = Owners(other.projects | item.owners.projects & projects,
-                                          other.tasks | item.owners.tasks & tasks)
+        for session in stretch:
+            # What was chosen for an edited session only counts there.
+            choices = (session.record or {}).get('tasks', {})
+            chosen = {(session.record or {}).get('task_id'), *choices, *choices.values()} & paths.keys()
+            allowed = projects.union(choices, (paths[task][0] for task in chosen)), tasks | chosen
+            for item in session.items:
+                if item.index in soft:
+                    # Edits can divide an entry between several sessions.
+                    other = kept.get(item.index, Owners())
+                    kept[item.index] = Owners(other.projects | item.owners.projects & allowed[0],
+                                              other.tasks | item.owners.tasks & allowed[1])
     return [kept.get(index, owner) for index, owner in enumerate(owners)]
 
 

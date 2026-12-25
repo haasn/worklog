@@ -196,9 +196,10 @@ class Workspace:
             'tasks': ledger.records['tasks'], 'config': settings.describe(load_config()), 'ambiguous': _ambiguous(ledger.owners),
             'policy': ledger.policy, 'exclude': ledger.records['exclude'][0]['patterns']}
 
-    def session(self, identity: str, *, reviewed: bool = False, titles: bool = False) -> dict:
+    def session(self, identity: str, *, reviewed: bool = False, titles: bool = False, keep: bool = False) -> dict:
+        """Describe a session, with `keep` as in the last report."""
         with self._lock:
-            ledger = self._ledger()
+            ledger = self._ledger(keep=keep)
             session = find_session(ledger, identity)
             detail = overview.detail(ledger, session, titles=titles)
             metadata = {'order': ledger.sessions.index(session)}
@@ -323,7 +324,7 @@ class Workspace:
                                for project, number in shared.most_common()],
                     'claimed': [{'project_id': project, 'count': number} for project, number in claimed.most_common()]}
 
-    def evidence(self, body: dict) -> dict:
+    def evidence(self, body: dict, *, keep: bool = False) -> dict:
         """List attributes of sessions which could identify a draft task, but do not yet match it.
 
         With `project_id`, only consider that part of the sessions. Pages and
@@ -339,7 +340,7 @@ class Workspace:
         counts: dict[str, Counter[str]] = {}
         links: dict[matching.Attribute, dict[str, str]] = {}
         with self._lock:
-            ledger = self._ledger()
+            ledger = self._ledger(keep=keep)
             scope = frozenset().union(*_scope(ledger, draft))
             found = {item.index: item.owners for identity in body['ids'] for item in find_session(ledger, identity).items}
             for index, owner in found.items():
@@ -387,12 +388,15 @@ class Workspace:
                session_revisions: Mapping[str, str] | None = None) -> dict:
         """Apply an edit and return its inverse, refreshing the report only when requested.
 
-        That report leaves out new activity, as adding it takes much longer than most edits.
+        That report leaves out new activity, as adding it takes much longer than most edits. It is None if it cannot be
+        reported on `params` anymore.
         """
         with self._lock:
             ledger = self._ledger(keep=params is not None)
             if params is not None:
-                overview.parse(params, ledger.records, ledger.policy)
+                # The edit itself can add or remove the selected project or task.
+                overview.parse({key: value for key, value in params.items() if key not in ('project', 'task')},
+                               ledger.records, ledger.policy)
             if action == 'session' and session_revisions is not None:
                 ids = [body['id']] if 'id' in body else body.get('ids', [])
                 if session_revisions.keys() != set(ids):
@@ -407,7 +411,13 @@ class Workspace:
                 raise ValueError('unknown report endpoint')
             saved, undo = save(edits[action](ledger, body))
             result = {'saved': saved, 'undo': {'action': 'undo', 'body': {'changes': undo}}}
-            return result if params is None else result | {'report': self._report(params, keep=True)}
+            if params is None:
+                return result
+            try:
+                return result | {'report': self._report(params, keep=True)}
+            except (ValueError, OverflowError):
+                # The edit is saved, but might have removed what the report is about.
+                return result | {'report': None}
 
 
 def _draft(body: dict, *others: str) -> dict:

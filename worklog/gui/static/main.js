@@ -7,10 +7,11 @@ import {moveTasks} from './move.js';
 import {periodBar} from './period.js';
 import {closePopover, dot, openPicker, openPopover, popoverOpen} from './picker.js';
 import {pie} from './pie.js';
+import {keepScroll, restoreScroll} from './scroll.js';
 import {sessionDays} from './sessions.js';
 import './sidebar.js';
 import {sourceList} from './sources.js';
-import {currentToast, dismiss, edit, filters, groupBy, isProject, isUncounted, isWithin, link, load, navigate, onChange, page, pathOf, projectOf, query, refresh, select, selected, sortTasks, state, subtasks, tint, uncounted} from './state.js';
+import {currentToast, dismiss, edit, filters, groupBy, isProject, isUncounted, isWithin, link, load, navigate, onChange, page, pathOf, projectOf, query, refresh, select, selected, setShown, sortTasks, state, subtasks, tint, uncounted} from './state.js';
 import {countSessions} from './text.js';
 import {hours} from './time.js';
 
@@ -95,14 +96,14 @@ const toolbar = title => el('header', {class: 'report-toolbar'},
 const sectionIntro = (title, hint) => el('header', {class: 'report-section-intro'}, el('h2', null, title), el('p', {class: 'muted'}, hint));
 
 function settingsPage() {
-  const {policy, config} = state.report;
+  const {policy} = state.report;
   const minutes = {'0m': 'Off', '5m': '5 minutes', '10m': '10 minutes', '15m': '15 minutes', '20m': '20 minutes', '30m': '30 minutes', '45m': '45 minutes', '60m': '1 hour'};
   const row = (key, title, hint, values, name = value => value) => el('div', {class: 'setting'},
     el('div', null, el('strong', null, title), el('p', {class: 'muted'}, hint)),
     el('button', {type: 'button', class: 'report-select', 'data-focus': key, 'aria-label': `${title}: ${name(policy[key])}`, 'aria-haspopup': 'listbox', onclick: event => openPicker(event.currentTarget, {
       label: title, placeholder: `${title}…`,
       items: [...new Set([...values, policy[key]])].map(value => ({label: name(value), checked: value === policy[key],
-        pick: () => edit(`${title}: ${name(value)}`, ['config', {changes: [{table: ['report'], value: {...config.report, [key]: value}, expected: config.report}]}]).catch(() => {})})),
+        pick: () => edit(`${title}: ${name(value)}`, latest => ['config', {changes: [{table: ['report'], value: {...latest.config.report, [key]: value}, expected: latest.config.report}]}]).catch(() => {})})),
     })}, name(policy[key])));
   const label = value => minutes[value] ?? value;
   const section = (title, hint, content) => el('section', {class: 'settings-section'}, sectionIntro(title, hint), content);
@@ -241,9 +242,17 @@ function openShortcuts(event) {
 const quickNavigation = el('button', {type: 'button', class: 'report-select', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: openShortcuts}, 'Jump to…');
 byId('quick-navigation').append(quickNavigation);
 
+/** The query of the report on screen, whose lists can be scrolled. */
+let scrolled = null;
+/** Where to go on the page once it is there, after going back to it. */
+let pageTop = null;
+
 function show() {
   postponed = false;
+  showMessages();
   const name = page();
+  // Keep the page until the report for the next one is there.
+  if (name === 'report' && state.report && state.search !== location.search) return;
   const focus = document.activeElement?.closest?.('#content, #sidebar') && document.activeElement.dataset.focus;
   const path = name === 'report' && state.report ? subject().map(row => row.name ?? row) : [];
   document.title = `${path.join(' › ') || pages[name]} · Worklog`;
@@ -253,27 +262,40 @@ function show() {
   nav.replaceChildren(...navigation(name));
   if (scroll) nav.querySelector('.sidebar-shortcuts').scrollTop = scroll;
   quickNavigation.disabled = !state.report;
-  byId('content').setAttribute('aria-busy', String(state.busy));
+  const content = byId('content');
+  if (scrolled !== null) keepScroll(content, scrolled);
+  if (state.report) content.replaceChildren(...render[name]().flat().filter(Boolean));
+  scrolled = name === 'report' && state.report ? location.search : null;
+  if (scrolled !== null) restoreScroll(content, scrolled);
+  // The browser itself can't go further down than the page before allowed.
+  if (pageTop !== null) window.scrollTo(0, pageTop);
+  pageTop = null;
+  setShown();
+  if (focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
+}
+
+function showMessages() {
   byId('error').replaceChildren(...(state.error ? [el('p', null, state.error), el('button', {type: 'button', onclick: load}, 'Retry'),
     location.search && el('button', {type: 'button', onclick: () => { history.pushState(null, '', location.pathname + location.hash); load(); }}, 'Clear filters')].filter(Boolean) : []));
-  if (state.report) byId('content').replaceChildren(...render[name]().flat().filter(Boolean));
-  if (focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
   const toast = currentToast();
   byId('toast').className = toast?.error ? 'error' : '';
   byId('toast').replaceChildren(...(toast ? [el('span', null, toast.message), toast.undo && el('button', {type: 'button', onclick: toast.undo}, 'Undo'),
     el('button', {type: 'button', class: 'quiet', 'aria-label': 'Dismiss', onclick: dismiss}, '×')].filter(Boolean) : []));
 }
 
-// Replacing an element while it is being clicked would lose the click.
 let pressed = false;
 let postponed = false;
+/** Whether replacing elements would lose a click, what a popover or dialog belongs to, or what is being typed. */
+const inUse = () => pressed || popoverOpen() || !!document.querySelector('dialog[open]') || !!document.activeElement?.matches('#content input:not([type=checkbox])');
+const resume = () => setTimeout(() => { if (postponed && !inUse()) show(); });
 const release = () => setTimeout(() => {
   pressed = false;
-  if (postponed) show();
+  resume();
 });
 window.addEventListener('pointerdown', () => { pressed = true; }, true);
 window.addEventListener('pointerup', release, true);
 window.addEventListener('pointercancel', release, true);
+for (const type of ['toggle', 'close', 'focusout']) window.addEventListener(type, resume, true);
 
 moveTasks(byId('navigation'), id => {
   if (!collapsed.delete(id)) return;
@@ -282,10 +304,17 @@ moveTasks(byId('navigation'), id => {
 });
 
 onChange(() => {
-  if (pressed) postponed = true;
-  else show();
+  if (inUse()) {
+    postponed = true;
+    showMessages();
+  } else show();
 });
-window.addEventListener('popstate', () => { closePopover(); load(); });
+window.addEventListener('popstate', event => {
+  closePopover();
+  pageTop = event.state?.top ?? null;
+  if (state.search === location.search) show();
+  load();
+});
 window.addEventListener('focus', () => {
   // Do not replace anything that is being edited.
   if (!popoverOpen() && !document.querySelector('dialog[open]')) refresh();

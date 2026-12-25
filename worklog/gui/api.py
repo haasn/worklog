@@ -17,7 +17,7 @@ def _read(name: str, query: dict[str, str]) -> dict | None:
     if not query.keys() <= arguments[name]:
         raise ValueError('invalid query parameters')
     if name == 'session':
-        return _workspace.session(query.get('id', ''), titles=True)
+        return _workspace.session(query.get('id', ''), titles=True, keep=True)
     if name == 'fields':
         return _workspace.fields()
     if name == 'pending':
@@ -40,7 +40,7 @@ def dispatch(method: str, path: str, query: dict[str, str], body: dict) -> dict:
         if method == 'POST' and name == 'match':
             return _workspace.match(body)
         if method == 'POST' and name == 'evidence':
-            return _workspace.evidence(body)
+            return _workspace.evidence(body, keep=True)
         if method == 'POST' and name.startswith('edit/'):
             return _workspace.change(name.removeprefix('edit/'), body, query)
         raise ValueError('unknown report endpoint')

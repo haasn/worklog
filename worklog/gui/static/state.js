@@ -1,12 +1,17 @@
-import {api, post} from './api.js';
+import {api, isSame, post} from './api.js';
 import {shade} from './colors.js';
 import {el} from './dom.js';
 import {byName} from './text.js';
 
-/** The report on screen. The query lives in the URL, so that it survives a reload. */
-export const state = {report: null, error: null, busy: false};
+/** The last report, and the query it is for. The one to show lives in the URL, so that it survives a reload. */
+export const state = {report: null, search: null, error: null};
+/** Where the page on screen was rendered. */
+let shown = null;
+export const setShown = () => { shown = location.href; };
 
 const listeners = [];
+/** What the server last reported, even if a later edit is about to replace it. */
+let latest = null;
 let request;
 let loadedAt = 0;
 let edits = Promise.resolve();
@@ -130,6 +135,7 @@ export function href(changes, target = page()) {
 
 export function navigate(changes, target) {
   const before = location.search;
+  history.replaceState({top: window.scrollY}, '');
   history.pushState(null, '', href(changes, target));
   toast = null;
   if (location.search === before) update();
@@ -144,13 +150,20 @@ export function link(changes, target, ...content) {
   }}, content);
 }
 
+/** Show that something is going on, without rendering the page again. */
+const setBusy = busy => document.getElementById('content').setAttribute('aria-busy', String(busy));
+
 export async function load() {
   request?.abort();
   const controller = request = new AbortController();
-  state.busy = true;
-  update();
+  const {search} = location;
+  setBusy(true);
+  let changed = true;
   try {
-    state.report = await api(`/api/report?${reportQuery()}`, {signal: controller.signal});
+    latest = await api(`/api/report?${reportQuery()}`, {signal: controller.signal});
+    changed = !!state.error || search !== state.search || !isSame(latest, state.report);
+    if (changed) state.report = latest;
+    state.search = search;
     state.error = null;
     loadedAt = Date.now();
   } catch (error) {
@@ -159,9 +172,9 @@ export async function load() {
   }
   if (request === controller) {
     request = undefined;
-    state.busy = false;
-    if (!state.error && isOutdated()) load();
-    else update();
+    setBusy(false);
+    if (!state.error && (search !== location.search || isOutdated())) load();
+    else if (changed || shown !== location.href) update();
   }
 }
 
@@ -170,9 +183,20 @@ export function refresh() {
   if (!request && Date.now() - loadedAt > 60_000) load();
 }
 
-/** Select a task by its ID if it is about to change, or no longer if it is about to be deleted. */
+/**
+ * Select a task by its ID if it is about to change, or no longer if it is about to be deleted.
+ * Returns a function to go back if that fails.
+ */
 export function keepSelected(id, deleted) {
-  if (selected()?.id === id) history.replaceState(null, '', href({project: null, task: deleted ? null : id}));
+  if (selected()?.id !== id) return () => {};
+  const before = location.href;
+  history.replaceState(null, '', href({project: null, task: deleted ? null : id}));
+  const {href: after} = location;
+  return () => {
+    if (location.href !== after || after === before) return;
+    history.replaceState(null, '', before);
+    load();
+  };
 }
 
 export function dismiss() {
@@ -181,7 +205,8 @@ export function dismiss() {
 }
 
 /**
- * Apply one edit, or several, as a single step to undo. Each is [action, body].
+ * Apply one edit, or several, as a single step to undo. Each is [action, body], or returns that for the latest
+ * report, so that it can follow others which are not done yet.
  */
 export function edit(message, ...steps) {
   waiting++;
@@ -189,17 +214,19 @@ export function edit(message, ...steps) {
     waiting--;
     const results = [];
     let failure;
-    state.busy = true;
-    update();
-    const search = location.search;
+    setBusy(true);
+    const {search} = location;
     try {
-      for (const [action, body] of steps) {
-        results.push(await post(`/api/edit/${action}?${reportQuery()}`, body));
+      for (const step of steps) {
+        const [action, body] = typeof step === 'function' ? step(latest) : step;
+        const result = await post(`/api/edit/${action}?${reportQuery()}`, body);
+        results.push(result);
+        latest = result.report ?? latest;
       }
     } catch (error) {
       failure = error;
     }
-    state.busy = !!request;
+    setBusy(!!request);
     if (results.length) {
       const undos = results.map(result => result.undo).reverse();
       const undo = undos.length === 1 ? undos[0] :
@@ -207,14 +234,21 @@ export function edit(message, ...steps) {
       toast = {message, undo: message ? () => edit('', [undo.action, undo.body]) : null};
       if (waiting && !failure) {
         // The next edit also reports this one, and may already be on screen.
+      } else if (!results.at(-1).report) {
+        // What the report was about is gone.
+        history.replaceState(null, '', href(select()));
+        load();
       } else if (search === location.search && !request) {
         state.report = results.at(-1).report;
+        state.search = search;
         state.error = null;
         if (isOutdated()) load();
       } else load();
     }
     if (failure) {
-      toast = {...toast, message: failure.message, error: true};
+      // Only what was saved before it failed can be undone.
+      toast = {message: failure.message, error: true, undo: results.length ? toast.undo : null};
+      update();
       // The report was probably out of date.
       load();
       throw failure;

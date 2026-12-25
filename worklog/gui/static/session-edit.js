@@ -120,6 +120,8 @@ function editTime(session, split) {
   const hint = el('small', {class: 'session-edit-hint', 'aria-live': 'polite'});
   // A prior join can restore a point session at either edge of the merged interval.
   const valid = ([a, b]) => split ? !!joinAt(a) || (start < a && a < end) : a < b;
+  // Only activity of the original session is known to belong to it. Others are checked when saving.
+  const elsewhere = ([a, b]) => !split && !session.edited && (b <= start || a >= end);
   const ruler = scrubber(labels, zone, (i, at) => {
     const rounded = Math.round(at / MINUTE) * MINUTE;
     const [min, max] = range();
@@ -154,7 +156,8 @@ function editTime(session, split) {
   }
   function refresh() {
     const {values, error} = fields.read(valid);
-    submit.disabled = !values;
+    const away = !!values && elsewhere(values);
+    submit.disabled = !values || away;
     if (values) points = values;
     const join = split && joinAt(points[0]);
     const cut = split && (join || {left: points[0], right: points[0]});
@@ -165,9 +168,10 @@ function editTime(session, split) {
     buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(joins[i] === join)));
     hint.textContent = error ?? (!values ? (split ? 'Choose a time inside the session.' : 'The end must be after the start.') :
       join ? `Restores the previous boundary${join.right > join.left ? ` and ${duration(join.right - join.left)} gap` : ''}.` :
+      away ? 'Choose times which overlap the session, or add a new one instead.' :
       from < before || to > after ? 'Overlapping sessions may be trimmed.' :
       split ? 'Drag the marker to divide the session.' : 'Drag either end or enter exact times.');
-    return !!values;
+    return !!values && !away;
   }
   refresh();
 }
