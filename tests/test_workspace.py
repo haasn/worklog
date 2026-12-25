@@ -265,6 +265,19 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual([(row['status'], row['start'], row['end']) for row in excluded['report']['sessions']],
                          [('excluded', first['start'], first['end']), (second['status'], second['start'], second['end'])])
 
+    def test_a_labelled_session_stays_apart_from_the_next_one(self):
+        self.configure('other', {'name': 'Other', 'project': 'other'})
+        self.add('2026-03-02T11', 'other')
+        self.add('2026-03-02T12', 'work')
+        _, session, _ = before = self.sessions()
+        ids = [row['id'] for row in self.workspace.report(DATE)['sessions']]
+        labelled = self.change('session', {'op': 'label', 'ids': [ids[1]], 'task_id': 'task'})
+        self.assertEqual(self.sessions(labelled['report']), [before[0], (*session[:2], 'assigned', 'task', True), before[2]])
+        # What is trimmed from it stays covered.
+        moved = self.change('session', {'op': 'move', 'id': labelled['report']['sessions'][1]['id'],
+                                        'start': '2026-03-02T11:15Z', 'end': '2026-03-02T11:45Z'})
+        self.assertEqual([row[:2] for row in self.sessions(moved['report'])], [before[0][:2], ('11:15', '11:45'), before[2][:2]])
+
     def test_moving_an_edge_back_restores_the_next_session(self):
         self.add('2026-03-02T12', 'other')
         before = self.sessions()
