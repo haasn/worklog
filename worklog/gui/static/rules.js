@@ -13,7 +13,7 @@ const order = field => field === 'branch' ? -1 : rank(field);
 /**
  * Ask which attributes of sessions should also be matched from now on.
  *
- * Calls `onsubmit` with the new patterns, or with null to leave them alone,
+ * Calls `onsubmit` with a function which adds to patterns, or with null to leave them alone,
  * which includes when there is nothing to ask. `action` names the button for a
  * number of rules, and `describe` adds to what they match. With `owner`, only
  * that project of the sessions counts.
@@ -75,7 +75,7 @@ export async function askRules(anchor, {title, action, describe = () => '', patt
     content: [el('div', {class: 'evidence-groups'}, groups), matches],
     onsubmit: dialog => {
       dialog.close();
-      onsubmit(chosen().length ? added(patterns) : null);
+      onsubmit(chosen().length ? added : null);
     }, onclose: () => {
       generation++;
       clearTimeout(timer);

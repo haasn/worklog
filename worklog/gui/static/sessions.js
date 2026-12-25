@@ -60,8 +60,11 @@ function pickTask(anchor, {sessions, owner, undecided = false, from, onpick}) {
   /** Label with a task, which is saved as well if it is new or gets more patterns. */
   const label = row => askRules(anchor, {title: `Also detect ${row.name} by…`,
     action: count => count ? `Assign and add ${plural(count, 'rule', 'rules')}` : 'Assign only',
-    patterns: row.patterns, parent: row.parent, over: row.over, ids, owner: scope.project_id, onsubmit: patterns => change(`Assigned to ${row.name}`, ['session',
-    {op: 'label', ids, ...scope, ...(patterns || !row.config ? {task: taskChange({...row, ...(patterns && {patterns})})} : {task_id: row.id})}])});
+    patterns: row.patterns, parent: row.parent, over: row.over, ids, owner: scope.project_id, onsubmit: added => change(`Assigned to ${row.name}`, ({tasks}) => {
+      const latest = tasks.find(({id}) => id === row.id) ?? row;
+      return ['session', {op: 'label', ids, ...scope,
+        ...(added || !row.config ? {task: taskChange({...latest, patterns: added ? added(latest.patterns) : latest.patterns})} : {task_id: row.id})}];
+    })});
   const entry = (row, name = row.name, heading) => ({
     label: name, color: tint(row), heading, checked: parts.length > 0 && parts.every(part => isWithin(nodeOf(part), row)),
     ...(below(row).length ? {open: () => level(row)} : {pick: () => !isProject(row) && !onpick ? label(row) : assign(row)}),
@@ -105,11 +108,11 @@ const notWork = (anchor, ids, whole = true) => askRules(anchor, {
   title: 'Never count by…', describe: describeLoss, patterns: state.report.exclude, ids, owner: whole ? undefined : 'none',
   action: count => count ? 'Never count' : ids.length > 1 ? 'Only these sessions' : 'Only this session',
   // The rules might not match everything in these sessions.
-  onsubmit: patterns => settle(ids, whole, patterns),
+  onsubmit: added => settle(ids, whole, added),
 });
 
-const settle = (ids, whole, patterns) => change(patterns ? 'Added to what is never counted' : 'Not counted as work',
-  ['session', {ids, ...(whole ? {op: 'exclude', excluded: true} : {op: 'ignore', project_id: 'none'})}], ...(patterns ? [saveExclusions(patterns)] : []));
+const settle = (ids, whole, added) => change(added ? 'Added to what is never counted' : 'Not counted as work',
+  ['session', {ids, ...(whole ? {op: 'exclude', excluded: true} : {op: 'ignore', project_id: 'none'})}], ...(added ? [saveExclusions(added)] : []));
 
 const reset = session => change('Back to automatic', ['session', {op: 'reset', ids: [session.id]}]);
 

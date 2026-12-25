@@ -54,4 +54,10 @@ export function newTaskId(name, taken = []) {
 /** Change a task to its new fields. An existing one still has its former `config`. */
 export const taskChange = row => ({id: row.id, value: taskTable(row), expected: row.config ?? null});
 export const saveTasks = (...rows) => ['tasks', {changes: rows.map(taskChange)}];
+/** Change an existing task as it is by then, which returns its new fields. */
+export const updateTask = (id, change) => ({tasks}) => {
+  const row = tasks.find(row => row.id === id);
+  if (!row) throw new Error('This task no longer exists.');
+  return saveTasks({...row, ...change(row)});
+};
 export const deleteTask = ({id, config}) => ['tasks', {changes: [{id, value: null, expected: config}]}];

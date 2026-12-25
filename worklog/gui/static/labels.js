@@ -2,7 +2,7 @@ import {api, post} from './api.js';
 import {el} from './dom.js';
 import {excludeValue} from './exclude.js';
 import {fieldName, newColor, nextColor, patternName} from './fields.js';
-import {addRegex, addValue, deleteTask, listPatterns, newTaskId, removeRegex, saveTasks} from './patterns.js';
+import {addRegex, addValue, deleteTask, listPatterns, newTaskId, removeRegex, saveTasks, updateTask} from './patterns.js';
 import {dot, openPicker} from './picker.js';
 import {pickRule, regexText} from './rule-picker.js';
 import {edit, isProject, isWithin, keepSelected, link, pathOf, project, projectOf, projects, sortTasks, state, task, taskName, timezone, tint} from './state.js';
@@ -397,7 +397,7 @@ function pickBranchTask(anchor, row, parent) {
     items: [
       {label: 'New task…', pick: () => editLabel({name: row.branch, patterns: addValue({}, 'branch', row.branch), parent: parent.id})},
       ...sortTasks(tasks).map(task => ({label: taskName(task), color: tint(task), heading: 'Add to',
-        pick: () => edit(`Added to ${task.name}`, saveTasks({...task, patterns: addValue(task.patterns, 'branch', row.branch)})).catch(() => {})})),
+        pick: () => edit(`Added to ${task.name}`, updateTask(task.id, ({patterns}) => ({patterns: addValue(patterns, 'branch', row.branch)}))).catch(() => {})})),
     ],
   });
 }
@@ -461,7 +461,7 @@ function pickSuggestionProject(anchor, {field, value}) {
     items: [
       {label: 'New task…', pick: () => editLabel({patterns: addValue({}, field, value), name: suggestedName(value)})},
       ...projects().filter(row => !row.archived).map(row => ({label: row.name, color: row.color, heading: 'Add to',
-        pick: () => edit(`Added to ${row.name}`, saveTasks({...row, patterns: addValue(row.patterns, field, value)})).catch(() => {})})),
+        pick: () => edit(`Added to ${row.name}`, updateTask(row.id, ({patterns}) => ({patterns: addValue(patterns, field, value)}))).catch(() => {})})),
       {label: 'Never count this', heading: 'Not work', pick: () => excludeValue(field, value)},
     ],
   });

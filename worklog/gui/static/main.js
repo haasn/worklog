@@ -95,14 +95,14 @@ const toolbar = title => el('header', {class: 'report-toolbar'},
 const sectionIntro = (title, hint) => el('header', {class: 'report-section-intro'}, el('h2', null, title), el('p', {class: 'muted'}, hint));
 
 function settingsPage() {
-  const {policy, config} = state.report;
+  const {policy} = state.report;
   const minutes = {'0m': 'Off', '5m': '5 minutes', '10m': '10 minutes', '15m': '15 minutes', '20m': '20 minutes', '30m': '30 minutes', '45m': '45 minutes', '60m': '1 hour'};
   const row = (key, title, hint, values, name = value => value) => el('div', {class: 'setting'},
     el('div', null, el('strong', null, title), el('p', {class: 'muted'}, hint)),
     el('button', {type: 'button', class: 'report-select', 'data-focus': key, 'aria-label': `${title}: ${name(policy[key])}`, 'aria-haspopup': 'listbox', onclick: event => openPicker(event.currentTarget, {
       label: title, placeholder: `${title}…`,
       items: [...new Set([...values, policy[key]])].map(value => ({label: name(value), checked: value === policy[key],
-        pick: () => edit(`${title}: ${name(value)}`, ['config', {changes: [{table: ['report'], value: {...config.report, [key]: value}, expected: config.report}]}]).catch(() => {})})),
+        pick: () => edit(`${title}: ${name(value)}`, latest => ['config', {changes: [{table: ['report'], value: {...latest.config.report, [key]: value}, expected: latest.config.report}]}]).catch(() => {})})),
     })}, name(policy[key])));
   const label = value => minutes[value] ?? value;
   const section = (title, hint, content) => el('section', {class: 'settings-section'}, sectionIntro(title, hint), content);

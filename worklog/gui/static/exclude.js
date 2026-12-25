@@ -8,9 +8,11 @@ import {edit, project, state, update} from './state.js';
 import {describeMatches} from './text.js';
 import {heading, showSheet} from './ui.js';
 
-/** Save all rules as a single edit. */
-export const saveExclusions = patterns => ['config', {changes: [
-  {table: ['exclude'], value: Object.keys(patterns).length ? patternTable(patterns) : null, expected: state.report.config.exclude}]}];
+const exclusionTable = patterns => Object.keys(patterns).length ? patternTable(patterns) : null;
+
+/** Change the rules as they are by then as a single edit. */
+export const saveExclusions = change => ({exclude, config}) => ['config', {changes: [
+  {table: ['exclude'], value: exclusionTable(change(exclude)), expected: config.exclude}]}];
 
 /** Warn about activity which would no longer count for a project. */
 export function describeLoss({claimed}) {
@@ -21,17 +23,16 @@ export function describeLoss({claimed}) {
 
 /** Never count activity with a value of an attribute. */
 export const excludeValue = (field, value) =>
-  edit(`Never counting ${value}`, saveExclusions(addValue(state.report.exclude, field, value))).catch(() => {});
+  edit(`Never counting ${value}`, saveExclusions(patterns => addValue(patterns, field, value))).catch(() => {});
 
 function confirmRule(key, regex, old) {
   const matches = el('p', {class: 'hint', 'aria-live': 'polite'}, 'Checking what this matches…');
   const {dialog} = showSheet({label: 'Never count', className: 'exclusion-confirm', action: 'Save rule',
     content: [el('div', {class: 'exclusion-pattern'}, el('small', {class: 'muted'}, patternName(key)), regexText(regex)), matches],
     onsubmit: dialog => {
-      const base = state.report.exclude;
-      const others = old ? removeRegex(base, old.key, old.regex) : base;
       dialog.close();
-      edit('Saved what is never counted', saveExclusions(addRegex(others, key, regex))).catch(() => {});
+      edit('Saved what is never counted', saveExclusions(patterns =>
+        addRegex(old ? removeRegex(patterns, old.key, old.regex) : patterns, key, regex))).catch(() => {});
     }});
   post('/api/match', {patterns: addRegex({}, key, regex)}).then(result => {
     if (dialog.open) matches.textContent = describeMatches(result) + describeLoss(result);
@@ -42,11 +43,10 @@ function confirmRule(key, regex, old) {
 
 /** Remove a rule from the list at once, before the report without it is ready. */
 function removeRule({key, regex}) {
-  const {report} = state;
-  const exclude = removeRegex(report.exclude, key, regex);
-  const step = saveExclusions(exclude);
-  edit('Removed the rule', step).catch(() => {});
-  Object.assign(report, {exclude, config: {...report.config, exclude: step[1].changes[0].value}});
+  const remove = patterns => removeRegex(patterns, key, regex);
+  edit('Removed the rule', saveExclusions(remove)).catch(() => {});
+  const exclude = remove(state.report.exclude);
+  state.report = {...state.report, exclude, config: {...state.report.config, exclude: exclusionTable(exclude)}};
   update();
 }
 
