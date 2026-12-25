@@ -716,7 +716,7 @@ def _stretches(sessions: list[Session], grace: int) -> Iterator[list[Session]]:
         yield group
 
 
-def _is_visit(event: Event) -> bool:
+def is_visit(event: Event) -> bool:
     return event['type'] == 'web.visit' and not _CHAT.match(str(event.get('data', {}).get('page', '')))
 
 
@@ -869,7 +869,7 @@ def build(entries: list[Entry], owners: list[Owners], records: dict[str, list[di
 def _build(segment: _Segment, grace: int, block: int, lead: int, over: dict[str, set[str]]) -> list[Session]:
     _, entries, owners, edits, paths, overridden = segment
     soft = {index for index, entry in enumerate(entries) if _is_soft(entry.event)}.difference(overridden)
-    visits = {index for index in soft if _is_visit(entries[index].event)}
+    visits = {index for index in soft if is_visit(entries[index].event)}
     # A command is still something done by hand, so it keeps a session going without a project.
     passive = {index for index in soft if entries[index].event['type'] != 'shell.command'}
     while True:

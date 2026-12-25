@@ -16,6 +16,7 @@ from .patterns import EXCLUDED, TITLE, UNCLAIMED, Patterns, Reason
 from .periods import CALENDAR, calendar_slices, midnight, next_date, parse_date
 from .projects import SELECTORS, selector_path, selector_value
 from .sessions import NONE, SEVERAL, Part, Session
+from .strength import strength
 from .tree import Tree
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -570,6 +571,7 @@ def detail(ledger: Ledger, session: Session, *, titles: bool = False) -> dict:
         rows.append({'ref': list(entry.ref), 'start': stamp(entry.start), 'end': stamp(entry.end),
                      'projects': sorted(owners.projects), 'tasks': sorted(owners.tasks),
                      'overridden': entry.ref in overridden, 'type': entry.event['type'],
+                     'strength': strength(entry, owners, entry.ref in overridden),
                      'attributes': [list(pair) for pair in entry.attributes]})
         if titles and owners.projects - {EXCLUDED} and (title := dict(entry.hidden).get(TITLE)):
             rows[-1]['title'] = title
