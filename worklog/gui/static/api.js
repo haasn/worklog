@@ -11,4 +11,13 @@ export async function api(path, options) {
   return body;
 }
 
+const texts = new WeakMap();
+function serialize(body) {
+  if (!texts.has(body)) texts.set(body, JSON.stringify(body));
+  return texts.get(body);
+}
+
+/** Whether two responses are the same. Each is only serialized once, as they can be large. */
+export const isSame = (left, right) => serialize(left) === serialize(right);
+
 export const post = (path, body) => api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});

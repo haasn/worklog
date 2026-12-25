@@ -1,4 +1,4 @@
-import {api} from './api.js';
+import {api, isSame} from './api.js';
 import {shade} from './colors.js';
 import {withCommits} from './commits.js';
 import {el, external, svg} from './dom.js';
@@ -333,7 +333,7 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix, known) {
   const load = () => {
     if (!shown) evidence.replaceChildren(el('p', {class: 'hint'}, 'Loading evidence…'));
     detail(session).then(result => {
-      if (shown && JSON.stringify(result) === JSON.stringify(shown)) return;
+      if (shown && isSame(result, shown)) return;
       shown = result;
       showEntries(result);
       const list = panel.closest('[data-scroll]');

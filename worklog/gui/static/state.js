@@ -1,4 +1,4 @@
-import {api, post} from './api.js';
+import {api, isSame, post} from './api.js';
 import {shade} from './colors.js';
 import {el} from './dom.js';
 import {byName} from './text.js';
@@ -161,7 +161,7 @@ export async function load() {
   let changed = true;
   try {
     latest = await api(`/api/report?${reportQuery()}`, {signal: controller.signal});
-    changed = !!state.error || search !== state.search || JSON.stringify(latest) !== JSON.stringify(state.report);
+    changed = !!state.error || search !== state.search || !isSame(latest, state.report);
     if (changed) state.report = latest;
     state.search = search;
     state.error = null;
