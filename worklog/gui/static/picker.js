@@ -57,8 +57,9 @@ let count = 0;
  * text without an exact match into another item. Instead of `pick`, `open`
  * returns another {title, items, create} to choose from next. The current
  * choice is `checked`, and one which is `unlikely` is never preselected by itself.
+ * `path` lists such levels to start below, from which one can go back.
  */
-export function openPicker(anchor, {items, create, placeholder = 'Search…', label = placeholder}) {
+export function openPicker(anchor, {items, create, path = [], placeholder = 'Search…', label = placeholder}) {
   const id = `picker-${++count}`;
   let shown = [];
   let active = 0;
@@ -96,8 +97,7 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
   function choose(item) {
     if (!item) return;
     if (item.open) {
-      levels.push({items, create, title: title.textContent});
-      show(item.open());
+      enter(item.open());
       input.focus();
       return;
     }
@@ -106,6 +106,11 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
   }
 
   const goBack = () => show(levels.pop());
+
+  function enter(level) {
+    levels.push({items, create, title: title.textContent});
+    show(level);
+  }
 
   function show(level) {
     ({items, create} = level);
@@ -167,7 +172,8 @@ export function openPicker(anchor, {items, create, placeholder = 'Search…', la
     else input.removeAttribute('aria-activedescendant');
     return true;
   }
-  update();
+  if (path.length) path.forEach(enter);
+  else update();
   input.focus();
 }
 

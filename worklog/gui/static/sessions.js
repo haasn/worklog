@@ -46,10 +46,10 @@ const change = (message, ...steps) => edit(message, ...steps).catch(() => {});
 /**
  * Choose the task of whole sessions, or only of their parts in the project `owner` or which are `undecided`.
  *
- * This goes down from the projects. No task stays where it is, which at the top means that it was not work.
+ * This goes down from the projects, starting at the task `from` if there is one. No task stays where it is, which at the top means that it was not work.
  * A session is excluded if that leaves nothing in it.
  */
-function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
+function pickTask(anchor, {sessions, owner, undecided = false, from, onpick}) {
   const parts = sessions.flatMap(item => item.parts).filter(part => undecided ? part.needs_review : owner === undefined || part.project_id === owner);
   const owners = new Set(parts.map(part => part.project_id));
   const scope = undecided ? {undecided} : owner === undefined ? {} : {project_id: owner ?? 'none'};
@@ -88,6 +88,7 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
       ['session', {op: 'ignore', ids, ...scope}])};
   const candidates = sessions.length === 1 ? parts.flatMap(part => part.candidates).map(task).filter(Boolean) : [];
   openPicker(anchor, {
+    path: from && below(from).length ? pathOf(from).map(level) : [],
     label: 'Task', placeholder: 'Find or create a task…', create: create(known.length === 1 ? project(known[0]) : null),
     items: find([none,
       none && !whole && !undecided && {label: 'No task at all', unlikely: true, below: 'Nothing in this session was work', pick: () => notWork(anchor, ids)},
@@ -104,9 +105,11 @@ const notWork = (anchor, ids, whole = true) => askRules(anchor, {
   title: 'Never count by…', describe: describeLoss, patterns: state.report.exclude, ids, owner: whole ? undefined : 'none',
   action: count => count ? 'Never count' : ids.length > 1 ? 'Only these sessions' : 'Only this session',
   // The rules might not match everything in these sessions.
-  onsubmit: patterns => change(patterns ? 'Added to what is never counted' : 'Not counted as work',
-    ['session', {ids, ...(whole ? {op: 'exclude', excluded: true} : {op: 'ignore', project_id: 'none'})}], ...(patterns ? [saveExclusions(patterns)] : [])),
+  onsubmit: patterns => patterns ? change('Added to what is never counted', settle(ids, whole), saveExclusions(patterns)) : exclude(ids, whole),
 });
+
+const settle = (ids, whole) => ['session', {ids, ...(whole ? {op: 'exclude', excluded: true} : {op: 'ignore', project_id: 'none'})}];
+const exclude = (ids, whole = true) => change('Not counted as work', settle(ids, whole));
 
 const reset = session => change('Back to automatic', ['session', {op: 'reset', ids: [session.id]}]);
 
@@ -167,6 +170,13 @@ const describe = session => [
   session.status === 'unclaimed' ? 'No task' : session.parts.map(partName).filter((name, index, all) => all.indexOf(name) === index).join(', '),
 ].filter(Boolean).join(' · ');
 
+/** Exclude a session without a task right away, unless something else in it is work. */
+function excludeButton(session, part, focusPrefix) {
+  if (part.task_id || part.candidates.length || part.labelled || session.start === session.end
+    || session.parts.some(other => other !== part && other.project_id !== 'excluded')) return null;
+  return action('Exclude', () => exclude([session.id]), {class: 'quiet', title: 'Only this session was not work', 'data-focus': `${focusPrefix}exclude-${session.start}`});
+}
+
 function taskButton(session, part, focusPrefix) {
   const chosen = task(part.task_id);
   const names = candidateNames(part);
@@ -175,7 +185,7 @@ function taskButton(session, part, focusPrefix) {
     'aria-label': session.parts.length > 1 ? `${label}, ${partName(part)}` : null, 'aria-haspopup': 'listbox',
     title: chosen && part.needs_review ? 'Choose which part of this it was' : null,
     class: `label ${names || part.needs_review ? 'warning' : chosen || part.labelled ? '' : 'empty-label'}`, disabled: session.start === session.end,
-    onclick: event => pickTask(event.currentTarget, {sessions: [session], owner: part.project_id})},
+    onclick: event => pickTask(event.currentTarget, {sessions: [session], owner: part.project_id, from: part.needs_review && !names ? nodeOf(part) : undefined})},
   chosen && dot(tint(chosen)), label);
 }
 
@@ -256,7 +266,7 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
   const tasks = el('div', {class: 'actions'});
   const partList = el('div', {class: 'session-parts'});
   const excluded = excludedButton(session, focusPrefix);
-  const partTask = part => !excluded && part.project_id !== 'excluded' && taskButton(session, part, focusPrefix);
+  const partTask = part => !excluded && part.project_id !== 'excluded' && [taskButton(session, part, focusPrefix), excludeButton(session, part, focusPrefix)];
   function showParts() {
     const expanded = expandedParts.has(session.id), others = session.parts.length - 1;
     const toggle = others > 0 && action(expanded ? 'Show less' : `+${others} more`, () => {
@@ -264,7 +274,7 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
       showParts();
       tasks.lastChild.focus();
     }, {class: 'quiet', 'aria-expanded': String(expanded), title: expanded ? null : 'Show all tasks of this session', 'data-focus': `${focusPrefix}parts-${session.start}`});
-    tasks.replaceChildren(...[excluded, !(expanded && toggle) && partTask(mainPart(parts)), toggle].filter(Boolean));
+    tasks.replaceChildren(...[excluded, !(expanded && toggle) && partTask(mainPart(parts)), toggle].flat().filter(Boolean));
     partList.replaceChildren(...(expanded && toggle ? session.parts.map(part => el('div', {class: 'session-part'}, projectName(session, part),
       el('small', {title: `${hours(part.rounded_seconds)} rounded`}, hours(part.actual_seconds)), partTask(part))) : []));
   }
