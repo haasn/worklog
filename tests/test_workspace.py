@@ -149,6 +149,9 @@ class WorkspaceTest(unittest.TestCase):
         excluded = self.change('session', body)
         self.assertEqual([row['status'] for row in excluded['report']['sessions']], ['excluded', 'excluded'])
         self.assertEqual(self.undo(excluded)['report']['sessions'], before)
+        excluded = self.change('session', body)['report']['sessions']
+        merged = self.change('session', {'op': 'merge', 'ids': [row['id'] for row in excluded]})
+        self.assertEqual([row['status'] for row in merged['report']['sessions']], ['excluded'])
 
     def test_excluding_by_a_rule_can_be_undone(self):
         self.add('2026-03-02T15', 'other')

@@ -460,7 +460,7 @@ def _merge(ledger: Ledger, selected: list[sessions.Session]) -> list[Change]:
     first, last = selected[0], selected[-1]
     if first.start == last.end:
         raise ValueError('these sessions have no duration')
-    record = dict(_edit(first), end=stamp(last.end), excluded=False,
+    record = dict(_edit(first), end=stamp(last.end), excluded=all(session.excluded for session in selected),
                   merged_from=[_snapshot(session) for session in selected])
     last_edited = _edit(last)
     record.pop('cover_end', None)
