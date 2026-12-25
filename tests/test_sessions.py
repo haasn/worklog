@@ -339,6 +339,12 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(self.spans(events, edit(36, 66, excluded=True)), [before[0], (36, 66, 'excluded'), before[2]])
         self.assertEqual(self.spans(events, edit(45, 51, task_id='A')), [before[0], (36, 45, 'B'), (45, 51, 'A'), (51, 66, 'B'), before[2]])
 
+    def test_edits_leave_the_entry_which_their_lead_in_starts_with(self):
+        events = [event(15, 'b'), *points(27, 47, 'a')]
+        before = self.spans(events, lead=15)
+        self.assertEqual(before, [(0, 15, 'B'), (15, 47, 'A')])
+        self.assertEqual(self.spans(events, edit(15, 47, task_id='A'), lead=15), before)
+
     def test_edited_sessions_grow_with_matching_activity(self):
         events = points(0, 60, 'a')
         self.assertEqual(self.spans(events, edit(0, 40, task_id='A')), [(0, 60, 'A')])
