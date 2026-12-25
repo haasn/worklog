@@ -85,7 +85,7 @@ function reportPage() {
   const visible = outside || sessions.some(item => item.status !== 'unclaimed' || item.needs_review);
   return [toolbar(reportTitle()), totals(),
     outside && query().get('project') !== 'excluded' && suggestionPanel(), visible && el('div', {class: 'report-overview'}, chart(groupBy() !== 'task'), pie()),
-    divided && branchPanel(divided),
+    divided && branchPanel(divided), query().get('project') === 'excluded' && exclusionList(),
     visible ? sessionDays() : el('p', {class: 'card empty'}, 'Nothing here. Try another period or remove a filter.')];
 }
 
