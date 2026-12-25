@@ -105,9 +105,11 @@ const notWork = (anchor, ids, whole = true) => askRules(anchor, {
   title: 'Never count by…', describe: describeLoss, patterns: state.report.exclude, ids, owner: whole ? undefined : 'none',
   action: count => count ? 'Never count' : ids.length > 1 ? 'Only these sessions' : 'Only this session',
   // The rules might not match everything in these sessions.
-  onsubmit: patterns => change(patterns ? 'Added to what is never counted' : 'Not counted as work',
-    ['session', {ids, ...(whole ? {op: 'exclude', excluded: true} : {op: 'ignore', project_id: 'none'})}], ...(patterns ? [saveExclusions(patterns)] : [])),
+  onsubmit: patterns => patterns ? change('Added to what is never counted', settle(ids, whole), saveExclusions(patterns)) : exclude(ids, whole),
 });
+
+const settle = (ids, whole) => ['session', {ids, ...(whole ? {op: 'exclude', excluded: true} : {op: 'ignore', project_id: 'none'})}];
+const exclude = (ids, whole = true) => change('Not counted as work', settle(ids, whole));
 
 const reset = session => change('Back to automatic', ['session', {op: 'reset', ids: [session.id]}]);
 
@@ -167,6 +169,13 @@ const describe = session => [
   sessionTimes(session, timezone()), hours(session.actual_seconds), taskName(task(session.task_id)),
   session.status === 'unclaimed' ? 'No task' : session.parts.map(partName).filter((name, index, all) => all.indexOf(name) === index).join(', '),
 ].filter(Boolean).join(' · ');
+
+/** Exclude a session without a task right away, unless something else in it is work. */
+function excludeButton(session, part, focusPrefix) {
+  if (part.task_id || part.candidates.length || part.labelled || session.start === session.end
+    || session.parts.some(other => other !== part && other.project_id !== 'excluded')) return null;
+  return action('Exclude', () => exclude([session.id]), {class: 'quiet', title: 'Only this session was not work', 'data-focus': `${focusPrefix}exclude-${session.start}`});
+}
 
 function taskButton(session, part, focusPrefix) {
   const chosen = task(part.task_id);
@@ -257,7 +266,7 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
   const tasks = el('div', {class: 'actions'});
   const partList = el('div', {class: 'session-parts'});
   const excluded = excludedButton(session, focusPrefix);
-  const partTask = part => !excluded && part.project_id !== 'excluded' && taskButton(session, part, focusPrefix);
+  const partTask = part => !excluded && part.project_id !== 'excluded' && [taskButton(session, part, focusPrefix), excludeButton(session, part, focusPrefix)];
   function showParts() {
     const expanded = expandedParts.has(session.id), others = session.parts.length - 1;
     const toggle = others > 0 && action(expanded ? 'Show less' : `+${others} more`, () => {
@@ -265,7 +274,7 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
       showParts();
       tasks.lastChild.focus();
     }, {class: 'quiet', 'aria-expanded': String(expanded), title: expanded ? null : 'Show all tasks of this session', 'data-focus': `${focusPrefix}parts-${session.start}`});
-    tasks.replaceChildren(...[excluded, !(expanded && toggle) && partTask(mainPart(parts)), toggle].filter(Boolean));
+    tasks.replaceChildren(...[excluded, !(expanded && toggle) && partTask(mainPart(parts)), toggle].flat().filter(Boolean));
     partList.replaceChildren(...(expanded && toggle ? session.parts.map(part => el('div', {class: 'session-part'}, projectName(session, part),
       el('small', {title: `${hours(part.rounded_seconds)} rounded`}, hours(part.actual_seconds)), partTask(part))) : []));
   }
