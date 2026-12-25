@@ -534,6 +534,14 @@ class WorkspaceTest(unittest.TestCase):
         for task, expected in (('work', (True, True)), ('other', (True, False)), ('sub', (False, False))):
             self.assertEqual(tuple(row['task'] for row in self.workspace.branches(task=task)['branches']), expected)
 
+    def test_editing_a_session_keeps_its_deleted_task(self):
+        session, = self.workspace.report(DATE)['sessions']
+        self.change('session', {'op': 'label', 'ids': [session['id']], 'task_id': 'task'})
+        deleted = self.configure('task', None, self.TASK)
+        moved = self.change('session', {'op': 'move', 'id': session['id'], 'start': '2026-03-02T10:10Z', 'end': '2026-03-02T10:55Z'})
+        self.assertEqual(self.sessions(moved['report']), [('10:10', '10:55', 'unassigned', None, True)])
+        self.assertEqual(self.sessions(self.undo(deleted)['report']), [('10:10', '10:55', 'assigned', 'task', True)])
+
     def test_undoing_the_task_which_is_on_screen(self):
         created = self.configure('new', {'parent': 'work', 'name': 'New'})
         query = DATE | {'task': 'new'}

@@ -101,6 +101,8 @@ class Session:
     items: list[Item] = field(default_factory=list)
     spans: list[Span] = field(default_factory=list)
     record: dict | None = None
+    # The same as it was saved, even if its task was deleted.
+    saved: dict | None = None
     id: str = ''
 
 
@@ -342,14 +344,18 @@ def _ignore(record: dict, items: list[Item], paths: Paths) -> list[Item]:
 def _edited(record: dict, cover: Window, items: list[Item], grace: int, paths: Paths) -> Session:
     start, end = max(microseconds(record['start']), cover[0]), min(microseconds(record['end']), cover[1])
     items = _ignore(record, items, paths)
+    saved = record
+    if record.get('task_id') is not None and record['task_id'] not in paths:
+        # Without its task, a session keeps its times and whether it is excluded.
+        record = {key: value for key, value in record.items() if key != 'task_id'}
     chosen = (record.get('task_id'), *record.get('tasks', {}).values())
     if any(task is not None for task in chosen) and all(
             item.owners.projects == {EXCLUDED} for item in items if item.claimed):
         # Choosing a task says that this was work after all.
         items = [item._replace(owners=Owners()) for item in items]
     spans = _spans(items, grace) if items else []
-    session = Session(start, end, excluded=record['excluded'], record=record, items=items, spans=spans,
-                      measured=_measured(items, start, end), id=record['id'])
+    session = Session(start, end, excluded=record['excluded'], record=record, saved=saved, items=items,
+                      spans=spans, measured=_measured(items, start, end), id=record['id'])
     if any(item.claimed for item in items):
         session.key = frozenset().union(*(item.owners.tasks for item in items))
     return session
@@ -632,9 +638,7 @@ def _is_idle(idle: dict[str, list[Window]], start: int, end: int) -> bool:
 
 def _sessions(entries: list[Entry], owners: list[Owners], soft: set[int], records: list[dict],
               paths: Paths, grace: int, lead: int, block: int, over: dict[str, set[str]]) -> list[Session]:
-    # Without its task, a session keeps its times and whether it is excluded.
-    covers = _covers({key: value for key, value in record.items() if key != 'task_id' or value is None or value in paths}
-                     for record in records)
+    covers = _covers(records)
     windows = [window for window, _ in covers]
     ends = [end for _, end in windows]
     activity = _activity(entries, owners, soft)

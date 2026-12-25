@@ -194,8 +194,8 @@ def _edit(session: sessions.Session, *, start: str | None = None, end: str | Non
     """Describe the current state of a session as a record covering it."""
     actual_start, actual_end = stamp(session.start), stamp(session.end)
     # Keeping its ID lets several edits follow each other, without a new report between them.
-    record = session.record or {'id': session.id, 'excluded': False, 'start': actual_start, 'end': actual_end,
-                                'cover_start': actual_start, 'cover_end': actual_end}
+    record = session.saved or {'id': session.id, 'excluded': False, 'start': actual_start, 'end': actual_end,
+                               'cover_start': actual_start, 'cover_end': actual_end}
     for edge, actual, moved, widest in (('start', actual_start, start, min), ('end', actual_end, end, max)):
         cover = f'cover_{edge}'
         # Moving an edge outwards does not cover more for good, so that moving it back restores what is there.
