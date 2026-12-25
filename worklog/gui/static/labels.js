@@ -501,8 +501,15 @@ export function suggestionPanel() {
   return el('section', {class: 'card labels-panel'}, title, list);
 }
 
-/** With no projects yet, choose the first ones from recent activity. */
+let onboarding = null;
+
+/** With no projects yet, choose the first ones from recent activity. Keeps what was entered as long as it is on screen. */
 export function firstRun(recorded) {
+  const intro = `${recorded} recorded in this period. Pick what to report on. Use the same name twice to combine rows.`;
+  if (onboarding?.isConnected) {
+    onboarding.querySelector('p').textContent = intro;
+    return onboarding;
+  }
   const title = heading('Choose your tasks', 0);
   const list = el('ul', {class: 'label-onboarding-list'}, el('li', {class: 'muted'}, 'Loading…'));
   const button = el('button', {type: 'button', class: 'primary', disabled: true}, 'Create tasks');
@@ -537,8 +544,8 @@ export function firstRun(recorded) {
       edit(`Created ${plural(created.length, 'task', 'tasks')}`, saveTasks(...created)).catch(() => {});
     });
   }).catch(error => list.replaceChildren(el('li', {class: 'problem'}, error.message)));
-  return el('section', {class: 'card labels-panel'}, title,
-    el('p', {class: 'muted'}, `${recorded} recorded in this period. Pick what to report on. Use the same name twice to combine rows.`), list,
+  return onboarding = el('section', {class: 'card labels-panel'}, title,
+    el('p', {class: 'muted'}, intro), list,
     el('div', {class: 'actions label-onboarding-actions'},
       action('Create another way…', 'accent', () => editLabel(), {'aria-haspopup': 'dialog'}), button));
 }
