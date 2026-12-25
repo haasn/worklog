@@ -46,10 +46,10 @@ const change = (message, ...steps) => edit(message, ...steps).catch(() => {});
 /**
  * Choose the task of whole sessions, or only of their parts in the project `owner` or which are `undecided`.
  *
- * This goes down from the projects. No task stays where it is, which at the top means that it was not work.
+ * This goes down from the projects, starting at the task `from` if there is one. No task stays where it is, which at the top means that it was not work.
  * A session is excluded if that leaves nothing in it.
  */
-function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
+function pickTask(anchor, {sessions, owner, undecided = false, from, onpick}) {
   const parts = sessions.flatMap(item => item.parts).filter(part => undecided ? part.needs_review : owner === undefined || part.project_id === owner);
   const owners = new Set(parts.map(part => part.project_id));
   const scope = undecided ? {undecided} : owner === undefined ? {} : {project_id: owner ?? 'none'};
@@ -88,6 +88,7 @@ function pickTask(anchor, {sessions, owner, undecided = false, onpick}) {
       ['session', {op: 'ignore', ids, ...scope}])};
   const candidates = sessions.length === 1 ? parts.flatMap(part => part.candidates).map(task).filter(Boolean) : [];
   openPicker(anchor, {
+    path: from && below(from).length ? pathOf(from).map(level) : [],
     label: 'Task', placeholder: 'Find or create a task…', create: create(known.length === 1 ? project(known[0]) : null),
     items: find([none,
       none && !whole && !undecided && {label: 'No task at all', unlikely: true, below: 'Nothing in this session was work', pick: () => notWork(anchor, ids)},
@@ -175,7 +176,7 @@ function taskButton(session, part, focusPrefix) {
     'aria-label': session.parts.length > 1 ? `${label}, ${partName(part)}` : null, 'aria-haspopup': 'listbox',
     title: chosen && part.needs_review ? 'Choose which part of this it was' : null,
     class: `label ${names || part.needs_review ? 'warning' : chosen || part.labelled ? '' : 'empty-label'}`, disabled: session.start === session.end,
-    onclick: event => pickTask(event.currentTarget, {sessions: [session], owner: part.project_id})},
+    onclick: event => pickTask(event.currentTarget, {sessions: [session], owner: part.project_id, from: part.needs_review && !names ? nodeOf(part) : undefined})},
   chosen && dot(tint(chosen)), label);
 }
 
