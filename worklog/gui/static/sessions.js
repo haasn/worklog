@@ -315,7 +315,7 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
         const shown = !scoped || showEverything ? entries : own;
         if (scope) [...scope.children].forEach((button, index) => button.setAttribute('aria-pressed', String(showEverything === !!index)));
         view.style.setProperty('--match', highlighted.length === 1 ? tint(task(highlighted[0])) : 'var(--warn)');
-        view.replaceChildren(...[inProject && transcript(shown, highlighted)].filter(Boolean),
+        view.replaceChildren(...[inProject && transcript(session, shown, highlighted)].filter(Boolean),
           el('div', {class: 'row session-activity-heading'}, el('h3', null, 'Activity'), scope),
           activityList(session, inProject ? shown.filter(entry => !messageText(entry)) : shown, highlighted), timeline(session, shown, inProject, highlighted),
           sessionDetails(session, shown, () => taskReasons(scoped && !showEverything ? parts : session.parts, rules, highlighted, ids => {
@@ -352,17 +352,16 @@ function readMessage(entry, text) {
   ]});
 }
 
-/** render() runs only for the rows about to become visible, and label() for those which remain hidden. */
-function appendPages(container, items, render, first, batch = first, label = () => 'Show more') {
+/** render() runs only for the rows about to become visible. */
+function appendPages(container, items, render, first, batch = first) {
   container.append(...items.slice(0, first).map(render));
   let shown = first;
   if (shown >= items.length) return;
-  const more = action(label(items.slice(shown)), () => {
+  const more = action('Show more', () => {
     const page = items.slice(shown, shown + batch).map(render);
     for (const row of page) container.append(row);
     shown += page.length;
     if (shown === items.length) more.remove();
-    else more.replaceChildren(label(items.slice(shown)));
     if (page[0]) {
       const next = page[0].matches('button') ? page[0] : page[0].querySelector('button');
       next?.focus({preventScroll: true});
@@ -396,23 +395,33 @@ function messageText(entry) {
   return text && (entry.type !== 'agent.command' || /\s/.test(text)) ? text : null;
 }
 
-function transcript(entries, highlighted) {
+/** Show the first few items, and the others on request. */
+function expandable(session, name, items, render, limit, isHighlighted) {
+  const key = `${session.id} ${name}`, open = openSections.has(key);
+  const rest = el('div');
+  const hiddenMatches = items.slice(limit).filter(isHighlighted).length;
+  const fill = () => {
+    const next = appendPages(rest, items.slice(limit), render, 50);
+    if (next) rest.after(next);
+  };
+  const more = items.length > limit && el('details', {class: 'session-rest', open, ontoggle: event => {
+    if (!event.currentTarget.open) return openSections.delete(key);
+    openSections.add(key);
+    if (!rest.hasChildNodes()) fill();
+  }}, el('summary', {class: 'accent'}, el('span', {class: 'session-show-more'}, `Show ${(items.length - limit).toLocaleString()} more…`, hiddenMatches > 0 && el('small', null, ` ${hiddenMatches} highlighted`)),
+    el('span', {class: 'session-show-fewer'}, 'Show fewer')), rest);
+  if (more && open) fill();
+  return [items.slice(0, limit).map(render), more];
+}
+
+function transcript(session, entries, highlighted) {
   const items = entries.map(entry => ({entry, text: messageText(entry)})).filter(({text}) => text);
   if (!items.length) return null;
   const row = ({entry, text}) => action([time(entry.start), el('span', null, text)], () => readMessage(entry, text),
     {class: `session-preview ${matchClass(entry, highlighted)}`, 'aria-haspopup': 'dialog', title: `Read ${entrySource(entry)} · ${timeLabel(entry.start, timezone(), true)}`});
-  const limit = 5;
-  const rest = el('div');
-  const hiddenMatches = items.slice(limit).filter(({entry}) => matches(entry, highlighted)).length;
-  const more = items.length > limit && el('details', {class: 'session-transcript-more', ontoggle: event => {
-    if (!event.currentTarget.open || rest.hasChildNodes()) return;
-    const next = appendPages(rest, items.slice(limit), row, 50);
-    if (next) event.currentTarget.append(next);
-  }}, el('summary', {class: 'accent'}, el('span', {class: 'session-show-more'}, `Show ${items.length - limit} more…`, hiddenMatches > 0 && el('small', null, ` ${hiddenMatches} highlighted`)),
-    el('span', {class: 'session-show-fewer'}, 'Show fewer')), rest);
   const sources = [...new Set(items.map(({entry}) => entrySource(entry)))].join(', ');
   return el('section', {class: 'session-transcript'}, el('h3', null, 'Messages', el('small', {class: 'count'}, `${sources} · ${items.length.toLocaleString()}`)),
-    items.slice(0, limit).map(row), more);
+    expandable(session, 'messages', items, row, 5, ({entry}) => matches(entry, highlighted)));
 }
 
 /** The tasks which a part can be on, or else its project. */
@@ -463,7 +472,9 @@ function headline(entry) {
 
 const richness = entry => new Set(entry.attributes.map(([field]) => field).filter(field => !hidden.includes(field))).size + !!entry.title;
 
-/** Combine what looks the same, by strength. What matches comes first, then what has the most metadata. */
+const strengths = ['strong', 'weak', 'circumstantial', 'noise'];
+
+/** Combine what looks the same. The strongest comes first, then what matches, then what has the most metadata. */
 function rankEntries(entries) {
   const groups = new Map();
   for (const entry of entries) {
@@ -481,8 +492,8 @@ function rankEntries(entries) {
   }
   const matched = ({entries: [entry]}) => entry.projects.length + entry.tasks.length > 0;
   // The sort is stable, so the earliest comes first otherwise.
-  const ranked = [...groups.values()].sort((a, b) => matched(b) - matched(a) || b.richness - a.richness || b.entries.length - a.entries.length);
-  return Map.groupBy(ranked, ({entries: [entry]}) => entry.strength);
+  const order = ({entries: [entry]}) => strengths.indexOf(entry.strength);
+  return [...groups.values()].sort((a, b) => order(a) - order(b) || matched(b) - matched(a) || b.richness - a.richness || b.entries.length - a.entries.length);
 }
 
 /** List when something happened, by the minute. */
@@ -500,32 +511,15 @@ function times(entries) {
     button => button.replaceWith(...items.slice(limit)), {class: 'quiet'}));
 }
 
-const strengths = [['strong', 'Strong', 25], ['weak', 'Weak', 10], ['circumstantial', 'Circumstantial', 5]];
-
 function activityList(session, entries, highlighted) {
   if (!entries.length) return el('p', {class: 'hint session-activity-list'}, 'No other activity in this interval');
-  const ranked = rankEntries(entries);
-  const marked = count => count > 0 && el('small', null, ` ${count.toLocaleString()} highlighted`);
   const row = ({entries: [entry], entries: all, text, forge, repository, url, branches}) => {
     const context = [entrySource(entry), forge, repository, ...branches].filter(value => value && !text.endsWith(` ${value}`));
     return el('div', {class: `session-activity ${matchClass(entry, highlighted)}`},
       el('b', null, external(url, shorten(text))), el('small', null, context.join(' · ')), times(all));
   };
-  const rows = (groups, first) => {
-    const list = el('div');
-    const more = appendPages(list, groups, row, first, 50, rest => el('span', null, `Show ${Math.min(rest.length, 50)} more`,
-      marked(rest.filter(({entries: [entry]}) => matches(entry, highlighted)).length)));
-    return [list, more];
-  };
-  // Nothing else could explain the session.
-  if (ranked.size === 1 && ranked.has('noise')) return el('div', {class: 'session-activity-list'}, el('section', {class: 'session-strength'}, el('h4', null, 'Noise'), rows(ranked.get('noise'), 25)));
-  const noise = ranked.get('noise') ?? [];
-  const quiet = noise.flatMap(group => group.entries);
   return el('div', {class: 'session-activity-list'},
-    strengths.filter(([strength]) => ranked.has(strength)).map(([strength, label, first]) => el('section', {class: `session-strength ${strength}`},
-      el('h4', null, label, el('small', {class: 'count'}, ranked.get(strength).length.toLocaleString())), rows(ranked.get(strength), first))),
-    quiet.length > 0 && section(session, 'noise', ['Noise · ', plural(quiet.length, 'entry', 'entries'), marked(quiet.filter(entry => matches(entry, highlighted)).length)].filter(Boolean),
-      () => rows(noise, 25)));
+    expandable(session, 'activity', rankEntries(entries), row, 10, ({entries: [entry]}) => matches(entry, highlighted)));
 }
 
 /** Explain why a session has its tasks: the rules which matched, or a choice by hand. */
