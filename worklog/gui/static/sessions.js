@@ -318,12 +318,12 @@ function sessionPanel({session, parts}, owner, showDate, focusPrefix) {
         view.style.setProperty('--match', highlighted.length === 1 ? tint(task(highlighted[0])) : 'var(--warn)');
         view.replaceChildren(...[inProject && transcript(shown, highlighted)].filter(Boolean),
           el('div', {class: 'row session-activity-heading'}, el('h3', null, 'Activity'), scope),
-          activityList(groups, highlighted), ...[taskReasons(scoped && !showEverything ? parts : session.parts, rules, highlighted, ids => {
+          activityList(groups, highlighted), timeline(session, shown, groups, inProject, highlighted),
+          sessionDetails(session, shown, () => taskReasons(scoped && !showEverything ? parts : session.parts, rules, highlighted, ids => {
             highlighted = ids;
             render();
             view.querySelector('.session-reason [aria-pressed=true]')?.focus({preventScroll: true});
-          })].filter(Boolean),
-          recordedDetails(session, shown, groups, inProject, highlighted));
+          })));
       }
       evidence.replaceChildren(view);
       render();
@@ -449,7 +449,7 @@ function activityList(groups, highlighted) {
       el('div', null, el('b', null, external(url, headline || entry.type)), el('small', null,
         [source, get(entry, 'repository'), get(entry, 'branch')].filter(Boolean).join(' · '), entries.length > 1 && ` ×${entries.length}`)));
   }, 25, 50);
-  return el('div', null, list, more);
+  return el('div', {class: 'session-activity-list'}, list, more);
 }
 
 /** Explain why a session has its tasks: the rules which matched, or a choice by hand. */
@@ -474,10 +474,23 @@ function taskReasons(parts, rules, highlighted, highlight) {
     }));
 }
 
-function recordedDetails(session, entries, groups, inProject, highlighted) {
-  const body = el('div');
-  return el('details', {class: 'session-recorded', ontoggle: event => {
-    if (!event.currentTarget.open || body.hasChildNodes()) return;
+// Kept when an edit or another highlight renders the evidence again.
+const openSections = new Set();
+
+/** A closed section, which only runs fill() once it is opened. */
+function section(session, name, summary, fill) {
+  const key = `${session.id} ${name}`;
+  const open = openSections.has(key);
+  const body = el('div', null, open && fill());
+  return el('details', {class: 'session-section', open, ontoggle: event => {
+    if (!event.currentTarget.open) return openSections.delete(key);
+    openSections.add(key);
+    if (!body.hasChildNodes()) body.append(...[fill()].flat().filter(Boolean));
+  }}, el('summary', null, summary), body);
+}
+
+function timeline(session, entries, groups, inProject, highlighted) {
+  return section(session, 'timeline', `Timeline · ${plural(entries.length, 'entry', 'entries')}`, () => {
     const list = el('div');
     const more = appendMatches(list, groups, highlighted, group => {
       const [entry] = group.entries;
@@ -489,11 +502,13 @@ function recordedDetails(session, entries, groups, inProject, highlighted) {
         action([owner && dot(owner.color), owner?.name ?? (entry.projects.length ? names(entry.projects) : '+ Task')],
           anchor => pickEntryProject(anchor, group.entries), {class: 'label', 'aria-label': 'Change the task of this activity', 'aria-haspopup': 'listbox'}));
     }, 100, 100);
-    body.append(el('div', {class: 'row session-recorded-tags'}, session.tags.map(tagLink),
-      session.edited && action('Back to automatic', () => reset(session), {class: 'quiet'})), attributeList(entries), list);
-    if (more) body.append(more);
-  }}, el('summary', null, `Recorded details · ${plural(entries.length, 'entry', 'entries')}`), body);
+    return [list, more];
+  });
 }
+
+const sessionDetails = (session, entries, reasons) => section(session, 'details', 'Details', () => [reasons(),
+  el('div', {class: 'row session-recorded-tags'}, session.tags.map(tagLink),
+    session.edited && action('Back to automatic', () => reset(session), {class: 'quiet'})), attributeList(entries)]);
 
 const dayLabel = date => formatDate(date, {weekday: 'long', day: 'numeric', month: 'long'});
 const browser = {shownDays: DAYS, showShort: false, selections: new Map()};
