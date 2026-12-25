@@ -57,6 +57,18 @@ class SessionsTest(unittest.TestCase):
         events = [event(0, 'a'), event(10, 'c', machine='laptop'), event(20, 'a'), event(31, 'a')]
         self.assertEqual(self.spans(events), [(0, 20, 'A'), (31, 31, 'A')])
 
+    def test_the_same_work_continues_after_the_lead_in(self):
+        idle = event(12, until=14, kind='desktop.idle')
+        for name, events, expected in (
+                ('same task', [event(0, 'a'), event(25, 'a')], [(-15, 25, 'A')]),
+                ('same project', [event(0, 'c'), event(25, 'c')], [(-15, 25, None)]),
+                ('too long', [event(0, 'a'), event(26, 'a')], [(-15, 0, 'A'), (11, 26, 'A')]),
+                ('another task', [event(0, 'a'), event(25, 'b')], [(-15, 0, 'A'), (10, 25, 'B')]),
+                ('another project', [event(0, 'c'), event(25)], [(-15, 0, None), (25, 25, None)]),
+                ('idle', [event(0, 'a'), idle, event(25, 'a')], [(-15, 0, 'A'), (14, 25, 'A')])):
+            with self.subTest(name):
+                self.assertEqual(self.spans(events, lead=15), expected)
+
     def test_a_preferred_project_gets_the_time_it_shares(self):
         events = [*points(0, 60, 'a'), *points(20, 25, 'b')]
         cache = Cache()
