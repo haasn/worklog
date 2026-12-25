@@ -5,6 +5,9 @@ import {byName} from './text.js';
 
 /** The last report, and the query it is for. The one to show lives in the URL, so that it survives a reload. */
 export const state = {report: null, search: null, error: null};
+/** Where the page on screen was rendered. */
+let shown = null;
+export const setShown = () => { shown = location.href; };
 
 const listeners = [];
 /** What the server last reported, even if a later edit is about to replace it. */
@@ -154,8 +157,11 @@ export async function load() {
   const controller = request = new AbortController();
   const {search} = location;
   setBusy(true);
+  let changed = true;
   try {
-    state.report = latest = await api(`/api/report?${reportQuery()}`, {signal: controller.signal});
+    latest = await api(`/api/report?${reportQuery()}`, {signal: controller.signal});
+    changed = !!state.error || search !== state.search || JSON.stringify(latest) !== JSON.stringify(state.report);
+    if (changed) state.report = latest;
     state.search = search;
     state.error = null;
     loadedAt = Date.now();
@@ -167,7 +173,7 @@ export async function load() {
     request = undefined;
     setBusy(false);
     if (!state.error && (search !== location.search || isOutdated())) load();
-    else update();
+    else if (changed || shown !== location.href) update();
   }
 }
 

@@ -10,7 +10,7 @@ import {pie} from './pie.js';
 import {sessionDays} from './sessions.js';
 import './sidebar.js';
 import {sourceList} from './sources.js';
-import {currentToast, dismiss, edit, filters, groupBy, isProject, isUncounted, isWithin, link, load, navigate, onChange, page, pathOf, projectOf, query, refresh, select, selected, sortTasks, state, subtasks, tint, uncounted} from './state.js';
+import {currentToast, dismiss, edit, filters, groupBy, isProject, isUncounted, isWithin, link, load, navigate, onChange, page, pathOf, projectOf, query, refresh, select, selected, setShown, sortTasks, state, subtasks, tint, uncounted} from './state.js';
 import {countSessions} from './text.js';
 import {hours} from './time.js';
 
@@ -257,6 +257,7 @@ function show() {
   if (scroll) nav.querySelector('.sidebar-shortcuts').scrollTop = scroll;
   quickNavigation.disabled = !state.report;
   if (state.report) byId('content').replaceChildren(...render[name]().flat().filter(Boolean));
+  setShown();
   if (focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
 }
 
