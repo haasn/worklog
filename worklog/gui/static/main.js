@@ -270,16 +270,19 @@ function showMessages() {
     el('button', {type: 'button', class: 'quiet', 'aria-label': 'Dismiss', onclick: dismiss}, '×')].filter(Boolean) : []));
 }
 
-// Replacing an element while it is being clicked would lose the click.
 let pressed = false;
 let postponed = false;
+/** Whether replacing elements would lose a click, what a popover or dialog belongs to, or what is being typed. */
+const inUse = () => pressed || popoverOpen() || !!document.querySelector('dialog[open]') || !!document.activeElement?.matches('#content input:not([type=checkbox])');
+const resume = () => setTimeout(() => { if (postponed && !inUse()) show(); });
 const release = () => setTimeout(() => {
   pressed = false;
-  if (postponed) show();
+  resume();
 });
 window.addEventListener('pointerdown', () => { pressed = true; }, true);
 window.addEventListener('pointerup', release, true);
 window.addEventListener('pointercancel', release, true);
+for (const type of ['toggle', 'close', 'focusout']) window.addEventListener(type, resume, true);
 
 moveTasks(byId('navigation'), id => {
   if (!collapsed.delete(id)) return;
@@ -288,8 +291,10 @@ moveTasks(byId('navigation'), id => {
 });
 
 onChange(() => {
-  if (pressed) postponed = true;
-  else show();
+  if (inUse()) {
+    postponed = true;
+    showMessages();
+  } else show();
 });
 window.addEventListener('popstate', () => { closePopover(); load(); });
 window.addEventListener('focus', () => {
